@@ -388,3 +388,99 @@ async def test_a_sensitive_field_is_never_settled_on(db_session, matcher_on):
         )
     )
     assert rows == []
+
+
+async def test_a_settled_answer_never_replaces_a_different_kept_one(
+    client, db_session, matcher_on
+):
+    """A taught answer is kept as a catalog field's only when that field has
+    nothing yet or already says the same: a different value would replace
+    the user's own without the "Update your profile?" tap. The rules read
+    "City of the office you're applying to" as the home city, so settling it
+    would put an office's city in every later application's home city."""
+    await write.set_answer(
+        db_session, matcher_on.id, "address.city", "Harborview", source="you"
+    )
+    await write.set_answer(
+        db_session, matcher_on.id, "app.how_heard", "Indeed", source="you"
+    )
+    await db_session.commit()
+    # The same value as the kept one settles (nothing changes); a different
+    # one doesn't.
+    assert (
+        await write.settled_field(
+            db_session,
+            matcher_on.id,
+            HEARD,
+            kind="select",
+            options=None,
+            value="Indeed",
+        )
+        == "app.how_heard"
+    )
+    assert (
+        await write.settled_field(
+            db_session,
+            matcher_on.id,
+            HEARD,
+            kind="select",
+            options=None,
+            value="LinkedIn",
+        )
+        is None
+    )
+    office = "City of the office you're applying to"
+    assert (await _one(db_session, matcher_on.id, office)).field_key == "address.city"
+    r = await client.put(
+        "/v1/users/me/custom-answers",
+        json={
+            "answers": [
+                {
+                    "question_key": "city of the office you re applying to",
+                    "question_text": office,
+                    "answer": "Lakeport",
+                },
+                {
+                    "question_key": "please tell us how you heard about this opportunity",
+                    "question_text": HEARD,
+                    "answer": "LinkedIn",
+                },
+            ]
+        },
+    )
+    assert r.status_code == 200
+    r = await client.post(
+        "/v1/profile/form-answers",
+        headers=PASS,
+        json={
+            "site": "jobs.example.com",
+            "items": [{"wording": office, "kind": "text", "value": "Mill Creek"}],
+        },
+    )
+    assert r.status_code == 200
+    assert r.json()["results"][0]["field_key"] != "address.city"
+    city = await store.get_answer(db_session, matcher_on.id, "address.city")
+    heard = await store.get_answer(db_session, matcher_on.id, "app.how_heard")
+    assert city.value == "Harborview"
+    assert heard.value == "Indeed"
+
+
+async def test_a_forgotten_field_is_never_brought_back_by_settling(
+    db_session, matcher_on
+):
+    await write.set_answer(
+        db_session, matcher_on.id, "app.how_heard", "Indeed", source="you"
+    )
+    await write.forget_answer(db_session, matcher_on.id, "app.how_heard")
+    await db_session.commit()
+    assert (
+        await write.settled_field(
+            db_session,
+            matcher_on.id,
+            HEARD,
+            kind="select",
+            options=None,
+            value="LinkedIn",
+        )
+        is None
+    )

@@ -18,6 +18,7 @@ nine rules of ``set_answer``:
 Functions only flush; the caller owns the commit.
 """
 
+import json
 import re
 import uuid
 from dataclasses import dataclass
@@ -845,7 +846,27 @@ async def settled_field(
         check_column(f.id, stored)
     except BadValue:
         return None
+    # Only a field with nothing kept yet, or one already saying the same: a
+    # different value would replace the user's own without the "Update your
+    # profile?" tap (D49), and a forgotten one stays forgotten. ("City of the
+    # office you're applying to" reads as the home city.)
+    kept = await store.get_answer(db, user_id, f.id)
+    if kept is not None and (
+        kept.forgotten_at is not None or not _same_stored(kept.value, stored)
+    ):
+        return None
     return f.id
+
+
+def _same_stored(a: Any, b: Any) -> bool:
+    """Two kept values that say the same (case and spacing aside)."""
+
+    def norm(v: Any) -> str:
+        if isinstance(v, dict | list):
+            return json.dumps(v, sort_keys=True, default=str).casefold()
+        return " ".join(str(v).split()).casefold()
+
+    return norm(a) == norm(b)
 
 
 async def save_form_answers(
