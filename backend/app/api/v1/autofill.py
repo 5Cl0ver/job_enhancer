@@ -36,6 +36,7 @@ from app.services import (
     cover_letters,
     resume_blocks,
     resume_history,
+    work_follow_ups,
 )
 from app.services import autofill_bundle as svc
 from app.services.extension_connect import TOKEN_PREFIX
@@ -83,6 +84,10 @@ async def get_bundle(
     # The shared rule map's ETag and switch (072 D1): Job Catcher fetches the
     # map again when it changes, so turning it off reaches every browser fast.
     rules = await fill_rules.bundle_part(db)
+    # Work experience (spec 085 part C): this user's switch and, with it on,
+    # the answers kept per past job. Said every time, so a new answer (or the
+    # switch turned off) reaches Job Catcher at its next check.
+    work = await work_follow_ups.bundle_part(db, user)
     if version and version == current:
         return {
             "changed": False,
@@ -91,6 +96,7 @@ async def get_bundle(
             "smart_boost": boost,
             "rules": rules,
             "matcher": matcher,
+            "work": work,
         }
     if on:
         bundle = await profile_read.autofill_bundle(
@@ -108,6 +114,7 @@ async def get_bundle(
     bundle["smart_boost"] = boost
     bundle["rules"] = rules
     bundle["matcher"] = matcher
+    bundle["work"] = work
     # Not read into work history yet: read it after responding; the next change
     # check picks it up (the version includes when it was read).
     resume_id = bundle.pop("resume_id", None)

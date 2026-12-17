@@ -485,6 +485,10 @@ async def export_data(
     from app.profile import shadow
 
     shadow_reports = await shadow.export_rows(db, user.id)
+    # Spec 085 part C: the answers kept per past job.
+    from app.services import work_follow_ups
+
+    follow_ups = await work_follow_ups.export_rows(db, user.id)
     apply_runs = (
         (await db.execute(select(ApplyRun).where(ApplyRun.user_id == user.id)))
         .scalars()
@@ -771,6 +775,8 @@ async def export_data(
         "profile": profile_block,
         # Spec 084 (research D42): what shadow mode compared, per page.
         "profile_matcher_shadow": shadow_reports,
+        # Spec 085 part C: "Reason for leaving" and the like, per past job.
+        "work_follow_ups": follow_ups,
         "assistant_confirmations": [
             {
                 "action": c.action,

@@ -38,6 +38,7 @@ Base path: **`/v1`**. All routes require auth (`CurrentUser`) unless noted.
 | `v1/about.py` | `/about` | `GET /about/credits` (public): the O*NET® credit and license (spec 049 B) |
 | `v1/router.py` | — | aggregates all routers under `/v1` |
 | `v1/apply.py` | `/v1/apply/*` (the app: start (with a picked résumé, spec 025), open, runs for a job, one run, answers, help-done, resume-decision, decision, sent, stop, photos; Job Catcher with its pass: active, claim, photo, result, event, live (spec 026); spec 033: fixes (add, `PATCH` / `DELETE fixes/{id}`, `fixes/send` = Send now), continue (Page by page), `PATCH mode`; start takes `mode`; spec 036: a 409 on start also carries `open_title` / `open_company`) and `/v1/profile-facts` (list, edit, delete) — spec 022 |
+| `v1/work_follow_ups.py` | `/v1/autofill/work-follow-ups` | Spec 085 part C: `GET` the user's answers kept per past job, `PUT` merge one job's (`job_key`, `job_label`, `answers`: one short line each, `may_contact` Yes, No or the user's own exact choice such as N/A, never read as Yes or No; Job Catcher's pass may), `DELETE /{id}` (the app; another user's is 404). The bundle carries them as `work` while the `work_experience` switch is on for the user; admin `GET` / `PUT /v1/admin/work-experience` |
 
 ## Auth pattern (`middleware/auth.py`)
 - **`CurrentUser`** — verifies the Supabase **ES256** token via the project **JWKS**; lazy-creates the User on first login.

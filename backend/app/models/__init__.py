@@ -80,6 +80,7 @@ from app.models.taught_field import TaughtField  # noqa: E402, F401
 from app.models.title_link import TitleLink  # noqa: E402, F401
 from app.models.usage import AppSetting, UsageCounter  # noqa: E402, F401
 from app.models.user import User  # noqa: E402, F401
+from app.models.work_follow_up import WorkFollowUp  # noqa: E402, F401
 
 # The career profile's tables live with their package (spec 083); imported
 # here so create_all and Alembic see them.

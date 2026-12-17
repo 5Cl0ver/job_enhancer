@@ -12,6 +12,7 @@ import { combine } from "./classify/combine.js";
 import { fingerprintOf, matchTaught } from "./fingerprint.js";
 import { factFor, isHealthQuestion, isLegalQuestion, meaningAnswer, meaningKeyFor } from "./classify/learnMeaning.js";
 import { PERSONAL, classifySections, createJobBlocks, eduPart, eduValues, jobPart, jobValues } from "./classify/jobHistory.js";
+import { followUpAnswer, followUpChoice, followUpNote, followUpPlaces, followUpValues, jobLabel, sameChoice as sameFollowUp, workKey } from "./classify/workFollowUps.js";
 import { siteKey } from "./hosts.js";
 import { rulesHere } from "./rulesSchema.js";
 import { voteFor } from "./votes.js";
@@ -1201,6 +1202,8 @@ export function createSession(deps) {
     // Boxes the shared rule map knows on this site (072 D1), after the taught ones.
     let ruled = new Map();
     let places = new Map();
+    // A past job's follow-up boxes (085 C, work_experience on): which job's block each is in.
+    let follow = null;
     // Where each box sits: taught boxes, and which past job or school each
     // "retype your résumé" box belongs to (spec 018, 020) — worked out over
     // the whole page in order, so a box that shows up later finds its block.
@@ -1218,6 +1221,7 @@ export function createSession(deps) {
           return [field.id, { section, part, block }];
         }),
       );
+      follow = copy.work?.mode === "on" ? followUpPlaces(all, places) : null;
     };
     // "Confirm email" says what the page's own Email box holds (spec 041).
     const confirmCopy = (field) => {
@@ -1225,6 +1229,33 @@ export function createSession(deps) {
       const typed = pageEmail();
       return typed ? { ...copy, values: { ...copy.values, email_confirm: [typed] } } : copy;
     };
+
+    /** One follow-up box of a past job's block (085 C): its job's kept answer, or a card. */
+    async function followUpBox(field, fu) {
+      // No résumé's jobs on this fill (the panel's one tap still to come): nothing asked yet.
+      if (!copy.history?.work?.length) return;
+      const job = fu.block == null ? null : copy.history.work[fu.block];
+      // The block's company box holding another employer (the user's own
+      // edit): whose block this is can't be told, so it's asked, never kept.
+      const there = fu.company ? readField(fu.company).trim() : "";
+      const key = there && job && !agrees(fu.company, there, job.company) ? "" : workKey(job);
+      const kept = key ? followUpValues(fu.kind, copy.work?.follow_ups?.[key]?.[fu.kind])[0] || "" : "";
+      // A box with choices: only its option saying exactly the kept answer
+      // ("N/A" never into "No"), else a card. Never a near one.
+      const value = kept ? followUpChoice(field, kept) : "";
+      if (value) {
+        const pick = field.kind === "combobox" && !field.pick;
+        if (pick) field.pick = (opts) => opts.findIndex((o) => sameFollowUp(o.label, kept));
+        const res = await putSection(field, [value], { correct: false });
+        if (pick) delete field.pick;
+        if (res?.ok || res?.skipped) return;
+      }
+      leave(field, "work_follow_up", undefined, undefined, followUpNote(fu.kind, key ? job : null));
+      // Its answer is kept for this job only (`key` "": the block's job can't
+      // be told, so it's kept nowhere); never offered to the AI (`personal`).
+      const left = needYou.get(field.id);
+      if (left) Object.assign(left.item, { personal: true, work: { key, kind: fu.kind, label: key ? jobLabel(job) : "" } });
+    }
 
     async function fillBox(field) {
       const { section, part, block } = places.get(field.id) || { section: "", part: "", block: 0 };
@@ -1250,6 +1281,11 @@ export function createSession(deps) {
       // A box the user emptied stays empty, after a re-draw, a step change or
       // a reload too (spec 036: the Phone Extension refilled on a revisit).
       if (!prefilled && field.kind !== "file" && userEdited(field.el)) return;
+      // "Reason for leaving", "Supervisor", "May we contact?" in a past job's
+      // block (085 C, work_experience on): that job's own kept answer, else a
+      // card naming the job. Never a custom answer. A box the page filled stays.
+      const fu = follow?.get(field.id);
+      if (fu) return prefilled ? undefined : followUpBox(field, fu);
       const fieldCopy = confirmCopy(field);
       // (Only on a press: on a step filled by itself, a filled box stays as it is.)
       if (prefilled && (auto || !part || taught.has(field.id) || userEdited(field.el))) {
@@ -2575,6 +2611,15 @@ export function createSession(deps) {
     if (checkedEntry?.verify) res = { ...res, verify: checkedEntry.verify, check_note: checkedEntry.check_note || "" };
     // An answer the site says isn't valid is never kept for next time.
     if (!remember || res.verify === "invalid") return res;
+    // A past job's follow-up (085 C): kept for that job only, never as a
+    // custom answer (that would fill another job's block); none when the
+    // block's job couldn't be told.
+    const work = asked?.item?.work;
+    if (work) {
+      const answer = followUpAnswer(work.kind, res.actual || value);
+      if (work.key && answer) await send({ type: "saveWorkFollowUp", key: work.key, label: work.label, kind: work.kind, answer }).catch(() => null);
+      return res;
+    }
     // An answer picked from a list is kept with that list (spec 060).
     const answers = ownKeyHere ? ownFixAnswers(field, ownKeyHere, String(res.actual || value)) : fixAnswers(field, String(res.actual || value)).map((a) => (LIST_KINDS.has(field.kind) ? { ...a, ...listOf(field) } : a));
     if (answers.length) {
