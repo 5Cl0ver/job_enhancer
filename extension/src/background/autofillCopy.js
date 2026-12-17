@@ -75,9 +75,9 @@ const TEXT_RETRY_MS = 10 * 60_000; // a résumé's text that couldn't be read: a
  * time; `rules` gives the map a fill uses (null: none). `onWipe`: the
  * account's other copies go with this one (084: the match index and the
  * resolve cache).
- * @param {{api: string, token: () => Promise<string|null>, wakeFetch: Function, toB64: (buf: ArrayBuffer) => string, onFresh?: (copy: object) => Promise<void>, onRules?: (part: object) => Promise<unknown>, rules?: () => Promise<object|null>, onWipe?: () => Promise<void>}} deps
+ * @param {{api: string, token: () => Promise<string|null>, wakeFetch: Function, toB64: (buf: ArrayBuffer) => string, onFresh?: (copy: object) => Promise<void>, onRules?: (part: object) => Promise<unknown>, rules?: () => Promise<object|null>, knowHow?: () => Promise<object[]>, onWipe?: () => Promise<void>}} deps
  */
-export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh, onRules, rules, onWipe }) {
+export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh, onRules, rules, knowHow, onWipe }) {
   let inFlight = null;
   // Bumped by wipe(): a refresh that started before a sign-out (or another
   // account's sign-in) must never write the old account's data back.
@@ -310,6 +310,8 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh, onRu
     const letter = coverLetterId ? await coverLetter(t, coverLetterId).catch(() => null) : null;
     // The shared rule map (072 D1): the page works out which of its rules are this site's.
     const ruleMap = rules ? await rules().catch(() => null) : null;
+    // Shared know-how (085-D, background/fillKnowHow.js): [] when off or never fetched.
+    const hints = knowHow ? await knowHow().catch(() => []) : [];
     return {
       signedIn: true,
       waited,
@@ -327,6 +329,7 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh, onRu
         history,
         years_experience: held.years_experience ?? null,
         rules: ruleMap,
+        knowHow: hints,
         // The answer matcher's part (084): `off` unless the bundle says otherwise.
         matcher: held.matcher || OFF,
         fields: held.fields || {},

@@ -12,7 +12,7 @@ from app.database import get_db
 from app.middleware.auth import require_admin
 from app.models.user import User
 from app.schemas.user import AdminUserRow, AdminUserUpdate, AllowancesIn, UserProfile
-from app.services import admin_service, ai_boost, allowance
+from app.services import admin_service, ai_boost, allowance, fill_know_how, fill_score
 from app.services.fill_rules import service as fill_rules
 from app.services.users import soft_delete_user
 
@@ -175,6 +175,61 @@ async def put_fill_rules(
     )
     await db.commit()
     return await fill_rules.admin_view(db)
+
+
+# --------------------------------------------------------------------------- #
+# Learning (spec 085-D): shared know-how's switch and the "boxes touched" score.
+# --------------------------------------------------------------------------- #
+class FillKnowHowIn(BaseModel):
+    """The owner's switch over shared know-how, and the hints kept out."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: StrictBool
+    # None: as they were.
+    blocked: (
+        list[
+            Annotated[
+                str,
+                StringConstraints(pattern=fill_know_how.KEY.pattern, max_length=80),
+            ]
+        ]
+        | None
+    ) = Field(None, max_length=fill_know_how.MAX_BLOCKED)
+
+
+@router.get("/fill-know-how")
+async def get_fill_know_how(
+    _user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Shared know-how: the switch (off by default) and every tally with its
+    verdict. Counts only, never who or which site."""
+    return await fill_know_how.admin_view(db)
+
+
+@router.put("/fill-know-how")
+async def put_fill_know_how(
+    data: FillKnowHowIn,
+    _user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Turn shared know-how on or off, or block single hints. Job Catcher
+    picks it up on its next ask (every 6 hours, and when the browser starts)."""
+    await fill_know_how.save_setting(db, data.enabled, data.blocked)
+    await db.commit()
+    return await fill_know_how.admin_view(db)
+
+
+@router.get("/fill-score")
+async def get_fill_score(
+    days: int = Query(fill_score.DEFAULT_DAYS, ge=1, le=fill_score.MAX_DAYS),
+    _user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Boxes the user had to touch per application, per hiring system and
+    day (aiming at zero), and today's fill-rate drops. Counts only."""
+    return await fill_score.summary(db, days)
 
 
 # --------------------------------------------------------------------------- #

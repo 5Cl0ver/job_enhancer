@@ -172,8 +172,10 @@ export function savesFor(msg, { copy = null, index = null, links = null, today, 
     // A first answer is saved at once; a different one waits for the tap (D49).
     // With no copy of the profile at hand, it can't be told: it waits too. So
     // does a sensitive answer waiting for its confirmation (`needs_confirm`):
-    // the profile has one, the bundle only leaves it out.
-    const waiting = Array.isArray(copy?.needs_confirm) && copy.needs_confirm.includes(key);
+    // the profile has one, the bundle only leaves it out. A sensitive field
+    // (self-ID, health, legal: the index says so) always waits, a first
+    // answer too (085-D: sensitive fields still need the tap).
+    const waiting = (Array.isArray(copy?.needs_confirm) && copy.needs_confirm.includes(key)) || fields[key]?.sensitive === true;
     if (copy && !waiting && !heldAnswer(copy, key, { savedJobId, companyKey })) entries.push(save);
     else pending[key] = { ...save, label: String(fields[key]?.label || key).slice(0, 120), owner: owner || null };
   }

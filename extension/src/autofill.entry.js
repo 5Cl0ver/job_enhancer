@@ -651,6 +651,8 @@ async function loadCopy({ auto = false, nonce = null } = {}) {
     taught: copy.taught || [],
     // The shared rule map (072 D1): which box here asks for which profile answer.
     rules: copy.rules || null,
+    // Shared know-how (085-D): which boxes on which system hold only when typed.
+    knowHow: copy.knowHow || [],
     history: copy.history || null,
     languages: copy.profile?.languages || [],
     resumeFile,

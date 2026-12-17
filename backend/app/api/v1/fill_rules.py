@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.middleware.auth import get_user_or_pass
 from app.models.user import User
-from app.services import allowance
+from app.services import allowance, fill_know_how
 from app.services.fill_rules import service as svc
 from app.services.fill_rules import votes
 from app.services.fill_rules.schema import ALLOWED_MEANINGS, GENERIC
@@ -39,6 +39,27 @@ async def get_fill_rules(
         return Response(status_code=304, headers=headers)
     return Response(
         content=json.dumps(body, separators=(",", ":"), ensure_ascii=False),
+        media_type="application/json",
+        headers=headers,
+    )
+
+
+@router.get("/know-how")
+@_limiter.limit("60/minute")
+async def get_know_how(
+    request: Request, db: AsyncSession = Depends(get_db)
+) -> Response:
+    """Shared know-how (085-D): on which hiring system a kind of box holds
+    only when typed. Public like the map: system, widget, driver and the rung
+    to start at, never anyone's data. ``{"enabled": false, "hints": []}``
+    while the owner's switch is off (the default)."""
+    body, etag = await fill_know_how.build(db)
+    headers = {"ETag": etag, "Cache-Control": CACHE}
+    wanted = [t.strip() for t in request.headers.get("if-none-match", "").split(",")]
+    if etag in wanted or f"W/{etag}" in wanted:
+        return Response(status_code=304, headers=headers)
+    return Response(
+        content=json.dumps(body, separators=(",", ":")),
         media_type="application/json",
         headers=headers,
     )

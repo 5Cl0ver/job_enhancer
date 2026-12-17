@@ -3,7 +3,9 @@ import { api } from "@/lib/api";
 import type {
   AdminUserRow,
   Allowances,
+  FillKnowHowView,
   FillRulesView,
+  FillScoreView,
   MatcherSetting,
   ProfileMatcherView,
   UserProfile,
@@ -107,6 +109,31 @@ export function useSaveFillRules() {
     mutationFn: (body: { enabled: boolean; disabled_ids: string[]; blocked_votes?: string[] }) =>
       api.put<FillRulesView>("/v1/admin/fill-rules", body),
     onSuccess: (saved) => qc.setQueryData(["admin", "fill-rules"], saved),
+  });
+}
+
+/** Boxes the user had to touch per application, per system and day (085-D). */
+export function useFillScore(days = 30) {
+  return useQuery<FillScoreView>({
+    queryKey: ["admin", "fill-score", days],
+    queryFn: () => api.get<FillScoreView>(`/v1/admin/fill-score?days=${days}`),
+  });
+}
+
+/** Shared know-how (085-D): the switch (off by default) and every tally. */
+export function useFillKnowHow() {
+  return useQuery<FillKnowHowView>({
+    queryKey: ["admin", "fill-know-how"],
+    queryFn: () => api.get<FillKnowHowView>("/v1/admin/fill-know-how"),
+  });
+}
+
+export function useSaveFillKnowHow() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { enabled: boolean; blocked?: string[] }) =>
+      api.put<FillKnowHowView>("/v1/admin/fill-know-how", body),
+    onSuccess: (saved) => qc.setQueryData(["admin", "fill-know-how"], saved),
   });
 }
 

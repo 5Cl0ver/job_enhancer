@@ -14,6 +14,7 @@ import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
+import { cleanQuestion } from "../../src/autofill/profile/clean.js";
 
 // ---- The answer matcher (spec 084, T030) ------------------------------------
 // The applicant above as the career profile holds them (the bundle's `fields`),
@@ -200,6 +201,11 @@ export async function startFakeApi() {
     // every reply; PUT /v1/autofill/work-follow-ups merges into it.
     work: null,
     workSaves: [], // each PUT body, as sent
+    // 085-D: keep what the new path saves, as the server does (off: only
+    // listed in profileSaves, as before). A field's answer becomes the
+    // bundle's; a new question becomes a custom field whose wording the
+    // match index links (layer user_wording), so the next page finds it.
+    keepSaves: false,
   };
   const log = []; // {method, path, body, at}
   const overrides = new Map(); // path -> {status, body, delay} | (req, body) => {status, body}
@@ -322,6 +328,7 @@ export async function startFakeApi() {
     },
     "PUT /v1/profile/fields/:key": (b, req) => {
       state.profileSaves.push({ method: "PUT", path: req.url.split("?")[0], body: b });
+      if (state.keepSaves) keepField(decodeURIComponent(req.url.split("?")[0].split("/").pop()), b?.value);
       return { body: { field_key: decodeURIComponent(req.url.split("?")[0].split("/").pop()), changed: true } };
     },
     "POST /v1/profile/wordings": (b) => {
@@ -336,6 +343,7 @@ export async function startFakeApi() {
     },
     "POST /v1/profile/form-answers": (b) => {
       state.profileSaves.push({ method: "POST", path: "/v1/profile/form-answers", body: b });
+      if (state.keepSaves) keepForms(b?.items || []);
       return { body: { results: (b?.items || []).map((_, n) => ({ n, field_key: `custom.e2e${n}`, created: true, changed: true })) } };
     },
     "POST /v1/autofill/taught": (b) => {
@@ -758,6 +766,26 @@ export async function startFakeApi() {
   }
 
   /** The match index's ETag: its own content (a test that changes the index moves it). */
+  /** 085-D (`keepSaves`): a field's answer, kept as the server keeps a typed one (confirmed, everywhere). */
+  function keepField(key, value) {
+    if (!key || value == null) return;
+    state.fields = { ...state.fields, [key]: { value, value_text: String(value), source: "form", confirmed: true, scope: "everywhere", company_key: null } };
+    state.bundleVersion++;
+  }
+
+  /** 085-D (`keepSaves`): new questions become custom fields, their wordings linked as the user's own. */
+  function keepForms(items) {
+    items.forEach((it, n) => {
+      // The server cleans the wording the same way (083's cleaner, kept equal by its vectors).
+      const cleaned = cleanQuestion(String(it?.wording || ""));
+      if (!cleaned || it.value == null) return;
+      const key = `custom.e2e${n}`;
+      keepField(key, it.value);
+      const fields = { ...state.matchIndex.fields, [key]: { type: "text", reuse: "everywhere", sensitive: false, label: String(it.wording || key).slice(0, 120), legacy_key: null, legacy_not_key: null, legacy_keys: [] } };
+      state.matchIndex = { ...state.matchIndex, fields, wordings: { ...state.matchIndex.wordings, [cleaned]: [key, "user_wording"] } };
+    });
+  }
+
   function indexEtag() {
     return `"${createHash("sha256").update(JSON.stringify(state.matchIndex)).digest("hex").slice(0, 32)}"`;
   }
