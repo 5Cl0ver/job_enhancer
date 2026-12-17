@@ -2165,6 +2165,8 @@ try {
     if (!info.url) return;
     // Any change of address, the #part too: a choice of files was for that page.
     tabJobs.moved(tabId).catch(() => {});
+    // The one-tap résumé choice ends on another posting with no page load too (085 C).
+    workChoice.loaded({ ...tab, id: tabId, url: info.url }).catch(() => {});
     // The job this tab knew ends on a page the carry refuses (spec 054), with the panel closed too.
     dropTabJob(tabId, { ...tab, id: tabId, url: info.url }).catch(() => {});
     clearFillSession(tabId);

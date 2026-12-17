@@ -44,6 +44,25 @@ describe("heldFor", () => {
     expect(heldFor(held, "https://acme.wd5.myworkdayjobs.com/en-US/careers/job/x/apply", T0)).toBe(null);
     expect(heldFor(null, APP, T0)).toBe(null);
   });
+
+  // A one-page app (Workday) moves to another posting with no page load, so
+  // `loaded` never runs: the confirm must be checked against the posting
+  // every time it is read, or A's résumé fills R9999 with no tap.
+  it("is not used on another posting of the same site, page load or not", () => {
+    const A = "https://acme.wd5.myworkdayjobs.com/en-US/careers/job/Seattle-WA/Data-Analyst_R1234/apply";
+    const B = "https://acme.wd5.myworkdayjobs.com/en-US/careers/job/Seattle-WA/Data-Analyst_R9999/apply";
+    const wd = { tieId: "A", jobId: "A", site: siteOf(A), posting: "r1234", at: T0 };
+    expect(siteOf(B)).toBe(wd.site);
+    expect(heldFor(wd, A, T0 + 60_000)).toBe(wd);
+    expect(heldFor(wd, B, T0 + 60_000)).toBe(null);
+    expect(workStep({ on: true, tieId: null, held: heldFor(wd, B, T0 + 60_000) })).toEqual({ step: "none" });
+    // A later step of the same application with no posting id keeps it.
+    expect(heldFor(wd, "https://acme.wd5.myworkdayjobs.com/en-US/careers/apply/myExperience", T0 + 60_000)).toBe(wd);
+  });
+
+  it("is not used on a board, a search or the app", () => {
+    expect(heldFor({ ...held, site: siteOf("https://www.linkedin.com/jobs/view/4100000111/") }, "https://www.linkedin.com/jobs/view/4100000111/", T0)).toBe(null);
+  });
 });
 
 function fakeChrome(copy) {
@@ -105,6 +124,10 @@ describe("createWorkChoice", () => {
     await ok();
     await w.closed(1);
     expect(await w.held(tab)).toBe(null);
+
+    // A one-page app's move to another posting (no page load) is never filled from it.
+    await ok();
+    expect(await w.held({ id: 1, url: OTHER })).toBe(null);
 
     // Another tab never shares it.
     await ok();

@@ -31,9 +31,22 @@ export function workStep({ on, tieId, held }) {
   return { step: "none" };
 }
 
-/** The confirm, when it still holds on this page. */
+/**
+ * Has the application this confirm was for ended on this page? A board,
+ * search or the app, another site, or another posting of the same site.
+ */
+function endsOn(held, url) {
+  const posting = postingLevelId(url);
+  return onHub(url) || siteOf(url) !== held.site || !!(held.posting && posting && posting !== held.posting);
+}
+
+/**
+ * The confirm, when it still holds on this page. Checked on every read, not
+ * only on a page load: a one-page app (Workday) moves to another posting
+ * with no load, and the confirm must never follow it there.
+ */
 export function heldFor(held, url, now = Date.now()) {
-  if (!held || now - (held.at || 0) > WORK_MS || siteOf(url) !== held.site) return null;
+  if (!held || now - (held.at || 0) > WORK_MS || endsOn(held, url)) return null;
   return held;
 }
 
@@ -79,13 +92,14 @@ export function createWorkChoice({ chrome: c = globalThis.chrome, now = () => Da
   /** "Change": the panel asks again. */
   const clear = (tabId) => put(tabId, null);
 
-  /** A page finished loading: the confirm ends where the application ends. */
+  /**
+   * A page finished loading, or a one-page app changed its address: the
+   * confirm ends where the application ends (a sign-in on the way keeps it).
+   */
   async function loaded(tab) {
     if (tab?.id == null || !isWebPage(tab.url) || isSignIn(tab.url)) return;
     const h = (await all())[tab.id];
-    if (!h) return;
-    const posting = postingLevelId(tab.url);
-    if (onHub(tab.url) || siteOf(tab.url) !== h.site || (h.posting && posting && posting !== h.posting)) await put(tab.id, null);
+    if (h && endsOn(h, tab.url)) await put(tab.id, null);
   }
 
   return { isOn, held, confirm, clear, loaded, submitted: clear, closed: clear };
