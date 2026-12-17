@@ -189,7 +189,9 @@ export function questionFor(el) {
   const near = nearbyText(el, 4, true);
   if (!/[\p{L}\p{N}]/u.test(near.text)) near.text = ""; // ":" or "*" alone is no label
   if (near.text && (near.depth <= 1 || !placeholder)) return near.text;
-  return placeholder || near.text || clean(el.getAttribute?.("title"));
+  // Nothing beside it: a label in the wrapper that holds only this box
+  // (Pinpoint's react-select "Country", its label beside the whole list, 085 E).
+  return placeholder || near.text || clean(el.getAttribute?.("title")) || nearLabel(el) || blockQuestion(el);
 }
 
 /**
@@ -305,10 +307,40 @@ function groupTitleLabel(members) {
 /** The question for a group of choices (radios, checkboxes, buttons). */
 const ICIMS_SELF_ID = { veteran: "Veteran status", disability: "Disability status", gender: "Gender", race: "Race", ethnicity: "Ethnicity" };
 
+/**
+ * A fieldset that is a section of the form, not this group's own box: it
+ * holds another question's choices or more than a couple of other boxes
+ * (085 E: Pinpoint's "3. Questions" fieldset around every Yes/No question,
+ * whose legend named all eight). A fieldset holding this group and a box
+ * beside it ("Custom" pronouns) is still the group's.
+ */
+function sectionFieldset(fs, members) {
+  const mine = new Set(members);
+  const name = members[0].getAttribute?.("name") || "";
+  let others = 0;
+  for (const el of fs.querySelectorAll("input:not([type=hidden]), select, textarea, [role=combobox]")) {
+    if (mine.has(el)) continue;
+    const t = (el.getAttribute("type") || "").toLowerCase();
+    if ((t === "radio" || t === "checkbox") && (el.getAttribute("name") || "") !== name) return true;
+    if (++others > 2) return true;
+  }
+  return false;
+}
+
 function groupQuestion(members, optionLabels) {
   const first = members[0];
-  const legend = first.closest?.("fieldset")?.querySelector?.("legend");
-  if (legend && textOf(legend)) return textOf(legend);
+  const fs = first.closest?.("fieldset");
+  const legend = fs?.querySelector?.("legend");
+  const legendText = legend ? textOf(legend) : "";
+  // A section's legend over many questions is this group's only when nothing closer names it.
+  const section = !!legendText && sectionFieldset(fs, members);
+  if (legendText && !section) return legendText;
+  const own = groupQuestionNear(members, optionLabels);
+  return own || legendText;
+}
+
+function groupQuestionNear(members, optionLabels) {
+  const first = members[0];
   const outer = outerLegend(members);
   if (outer) return outer;
   const group = first.closest?.("[role=radiogroup], [role=group]");
@@ -958,7 +990,7 @@ export function collectFields(root, opts = {}) {
       // A box with no words of its own says only its value ("on"): its
       // group's or the nearest question's words, else none (0.55.1).
       const own = questionFor(el) || options[0].label;
-      const question = VALUE_WORD.test(own) ? groupTitle(el) || nearbyText(el, 6) || "" : own;
+      const question = VALUE_WORD.test(own) ? hiddenAnswerLabel(el) || groupTitle(el) || nearbyText(el, 6) || "" : own;
       add({ id: fieldId(el), kind: "checkbox", el, mark: el.closest("label") || el, options, question, hints: hintsOf(el) });
       continue;
     }
@@ -1336,6 +1368,59 @@ function comboQuestion(el) {
   return (legend && textOf(legend)) || questionFor(el);
 }
 
+/**
+ * The question of a Yes / No pair of tick boxes whose answer the page keeps
+ * in a hidden field (085 E: JazzHR's "Are you comfortable working 100%
+ * onsite?" labels its hidden answer, then "Yes" and "No" boxes follow, each
+ * read "Unlabelled field"): the label naming that hidden field, at most 3
+ * levels up, in the part of the page that holds no other question. "" when none.
+ */
+function hiddenAnswerLabel(el) {
+  const root = el.getRootNode?.() || el.ownerDocument;
+  let n = el.parentElement;
+  for (let hop = 0; n && hop < 3; hop++, n = n.parentElement) {
+    if (n.matches?.("form, fieldset, body")) return "";
+    for (const label of [...n.children].filter((c) => c.tagName === "LABEL" && c.getAttribute("for"))) {
+      const target = root.getElementById?.(label.getAttribute("for"));
+      if (target?.tagName === "INPUT" && target.type === "hidden" && n.contains(target)) {
+        const t = textOf(label);
+        if (t.length >= 4 && t.length <= 300) return t;
+      }
+    }
+  }
+  return "";
+}
+
+/**
+ * The question above a box's own block, however deep the box sits in it
+ * (085 E: Rippling draws each custom question as "<div><p>Question</p></div>"
+ * beside "<div data-testid=field>" with its list 6 levels down, so every one
+ * read "Unlabelled field"). Only through wrappers that hold this one box, at
+ * most 8 levels up; a long note above it (a certification) gives its first
+ * paragraph, the question it asks. "" when none.
+ */
+function blockQuestion(el) {
+  let node = el;
+  for (let depth = 0; node && depth < 8; depth++, node = node.parentElement) {
+    const parent = node.parentElement;
+    if (!parent || parent.matches?.("form, fieldset, body")) return "";
+    for (let sib = node.previousElementSibling; sib; sib = sib.previousElementSibling) {
+      if (holdsValue(sib)) continue;
+      if (sib.matches?.(CONTROL) || sib.querySelector?.(CONTROL)) return "";
+      const t = textOf(sib);
+      if (!t || !/[\p{L}\p{N}]/u.test(t)) continue;
+      if (t.length <= 300) return t;
+      const first = sib.querySelector?.("p, h1, h2, h3, h4, h5, h6, label, legend");
+      const ft = first ? textOf(first) : "";
+      return ft.length >= 4 && ft.length <= 300 ? ft : "";
+    }
+    // The next wrapper up holds another box too: its text isn't this box's.
+    const boxes = [...parent.querySelectorAll(ONE_CONTROL)].filter((c) => c !== el && !(c.tagName === "INPUT" && /^(hidden|file)$/i.test(c.getAttribute("type") || "")) && !hiddenSelect(c));
+    if (boxes.some((c) => !el.contains(c) && !c.contains(el))) return "";
+  }
+  return "";
+}
+
 const ONE_CONTROL = 'input:not([type=hidden]), select, textarea, button, [role=combobox], [role=listbox], [role=radio], [role=checkbox], [contenteditable=""], [contenteditable=true]';
 
 /**
@@ -1358,11 +1443,22 @@ function boxLabel(el, root) {
 
 const DATE_PART = /^\W*(month|year|day|mm|dd|yy|yyyy)\W*$/i;
 
+/** A <select> the page doesn't render (display:none): a copy for small screens, never a second question. */
+function hiddenSelect(el) {
+  if (el.tagName !== "SELECT") return false;
+  const style = el.ownerDocument?.defaultView?.getComputedStyle?.(el);
+  return !!style && style.display === "none";
+}
+
 /** A label (with no `for`, or for this box) in a wrapper around a list that holds only that list, at most 3 levels up. */
 function nearLabel(el) {
-  let n = el.parentElement;
+  // A react-select sits 3 levels deep in its own boxes (Pinpoint's "Country",
+  // 085 E): its label is beside the whole list, so the look starts there.
+  const rs = el.closest?.('[class*="select__control"]')?.parentElement;
+  let n = rs && rs.contains(el) ? rs.parentElement : el.parentElement;
   for (let hop = 0; n && hop < 3; hop++, n = n.parentElement) {
-    if (n.matches?.("fieldset, form, body") || n.querySelectorAll(ONE_CONTROL).length > 1) return "";
+    // (The page's phone-sized copy of the list, a <select> it doesn't show, is no other box.)
+    if (n.matches?.("fieldset, form, body") || [...n.querySelectorAll(ONE_CONTROL)].filter((c) => !hiddenSelect(c)).length > 1) return "";
     const label = [...n.children].find((c) => c.tagName === "LABEL" && !c.querySelector(ONE_CONTROL) && (!c.htmlFor || c.htmlFor === el.id));
     const t = label ? textOf(label) : "";
     if (t) return t;
@@ -1522,6 +1618,9 @@ const PERSON_AUTOCOMPLETE = /\b(name|given-name|family-name|email|tel|tel-nation
  * page, unless it's one of the sign-up-and-apply forms with 6+ other fields,
  * or an applicant system's Create Account page (spec 034).
  */
+// A gate's one box: a list or a set of choices (never a lone text box, a search or a sign-up email).
+const GATE_KINDS = new Set(["select", "combobox", "radio"]);
+
 export function hasFormHere(fields, { isApplication }) {
   const root = fields[0]?.el?.ownerDocument;
   if (!root) return false;
@@ -1535,6 +1634,11 @@ export function hasFormHere(fields, { isApplication }) {
   if (own.filter((f) => PERSON_AUTOCOMPLETE.test(f.hints?.autocomplete || "")).length >= 2) return true;
   const onSystem = applicantHost(root.defaultView?.location?.href || "");
   if (own.length >= 2 && onSystem) return true;
+  // A gate step on an applicant system's own application address: Jobvite's
+  // "Data Consent" page asks only "Location of Residence and Language"
+  // before the form (085 E). One box there is the application's first step.
+  const href = root.defaultView?.location?.href || "";
+  if (own.length === 1 && onSystem && isApplyUrl(href) && GATE_KINDS.has(own[0].kind)) return true;
   // iCIMS's "Enter Your Information" login step: one email box and nothing
   // else is a form to fill (spec 044) — never a job-alert or newsletter
   // sign-up. It's offered for a press only: it never counts as an

@@ -22,6 +22,8 @@ const WORD_PART = { month: "month", mm: "month", mo: "month", day: "day", dd: "d
 // (Never "yearsOfExperience" or "birthday": the part's word stands alone.)
 const NAME_PART = /(?:^|[^a-zA-Z])(month|day|year)(?:[^a-zA-Z]|$)|[a-z](Month|Day|Year)(?:[^a-zA-Z]|$)/;
 // A past job's or a school's dates: the résumé sections' (jobHistory.js), never joined here.
+// …except a date the user is available from ("What date would you be available for employment?").
+const AVAILABLE = /\bavailab(le|ility)\b/i;
 const HISTORY = /employ|work|experience|\bjob|position|education|school|degree|college|universit|academ|graduat/i;
 
 const tidy = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
@@ -29,6 +31,14 @@ const partOfWord = (s) => {
   const m = PART_WORD.exec(tidy(s));
   return m ? WORD_PART[m[1].toLowerCase()] : "";
 };
+
+/** A box's words that are the group's question followed by one part's name ("… - Day"), or "". */
+function partAfter(own, question) {
+  const t = tidy(own);
+  const q = tidy(question);
+  if (!q || !t.toLowerCase().startsWith(q.toLowerCase())) return "";
+  return partOfWord(t.slice(q.length).replace(/^\s*[-–—:|,]\s*/, ""));
+}
 
 /** A month's number from a list's choice ("March", "Mar", "Mar.", "03"), or 0. */
 export function monthOf(label) {
@@ -103,8 +113,11 @@ export function dateGroups(fields, nameOf) {
       const question = tidy(nameOf(box, group));
       if (!question || PART_WORD.test(question)) continue;
       // Each box's own words: its part's name, or the group's question (a legend read for every box).
-      if (!group.every((f) => partOfWord(f.question) || tidy(f.question) === question || !tidy(f.question))) continue;
-      if (HISTORY.test([question, group[0].hints?.section, group[0].hints?.group].join(" "))) continue;
+      // (Or the group's question with its part after it: Pinpoint's "What date
+      // would you be available for employment? - Day", 085 E.)
+      if (!group.every((f) => partOfWord(f.question) || tidy(f.question) === question || !tidy(f.question) || partAfter(f.question, question))) continue;
+      // ("Available for employment" asks when you can start: no past job's date, 085 E.)
+      if (HISTORY.test([question, group[0].hints?.section, group[0].hints?.group].join(" ")) && !AVAILABLE.test(question)) continue;
       const parts = {};
       group.forEach((f, k) => (parts[names[k]] = { el: f.el, kind: f.kind, maxLength: f.hints?.maxLength || 0, placeholder: f.hints?.placeholder || "" }));
       out.push({ box, question, parts, fields: group });

@@ -19,7 +19,7 @@ const PHONE_TYPE_WORDS = { mobile: ["Mobile", "Cell"], home: ["Home", "Landline"
 
 /** Protected self-identification: the user's to answer, always. */
 export const SELF_ID =
-  /ethnic|\brace\b|racial|gender|\bsex\b|hispanic|latin[ox]|veteran|military|armed forces|disab(?:led|ilit)|handicap|sexual orientation|lgbtq?|transgender|\bpronouns?\b|voluntary (self[- ]?)?(identification|disclosure)|self[- ]identif|date of birth|birth ?date|\bdob\b|marital|religio|pregnan/i;
+  /ethnic|\brace\b|racial|gender|\bsex\b|hispanic|latin[ox]|veteran|military|armed forces|disab(?:led|ilit)|handicap|sexual orientation|lgbtq?|transgender|\bpronouns?\b|voluntary (self[- ]?)?(identification|disclosure)|self[- ]identif|date of birth|birth ?date|\bdob\b|marital|religio|pregnan|\bage (bracket|range|group|band|category)\b/i;
 
 /** Private numbers and documents: never filled, never remembered. */
 export const PRIVATE =
@@ -39,7 +39,7 @@ export const OTHER_PERSON =
  * updates", "I'd like to receive emails"): agreeing to be contacted.
  */
 export const CONSENT =
-  /\bdeclare\b|\bhereby\b|\bi confirm\b|\bverify\b|\baccurate\b|\bcorrect\b|\bhonest(ly)?\b|\bby (selecting|ticking|checking|clicking|submitting)\b|to the best of my knowledge|\b(text|sms|e-?mail|call|contact|message) me\b|\bopt[\s-]?in\b|\breceive (text|sms|e-?mail|messages|updates|communications|alerts|news)|\bi (have read|agree|accept|acknowledge|certify|attest|consent|understand|confirm that|authori[sz]e)|\b(agree|accept)\b.*\b(terms|conditions|policy|polic(y|ies))|terms (of|and|&)|terms\b|conditions\b|privacy|\bpolic(y|ies)\b|consent|acknowledg|attest|certif(y|ication that)|true,? (and|&) (complete|correct|accurate)|authori[sz]e .*(background|credit|drug|check|verification)|background check|by (checking|clicking|submitting)|e-?signature|electronic signature|\bsignature\b/i;
+  /\bdeclare\b|\bhereby\b|\bi confirm\b|\bverify\b|\baccurate\b|\bcorrect\b|\bhonest(ly)?\b|\bby (selecting|ticking|checking|clicking|submitting)\b|to the best of my knowledge|\b(text|sms|e-?mail|call|contact|message) me\b|\bopt[\s-]?in\b|\breceive (text|sms|e-?mail|messages|updates|communications|alerts|news)|\bi (have read|agree|accept|acknowledge|certify|attest|consent|understand|confirm that|authori[sz]e)|\b(agree|accept)\b.*\b(terms|conditions|policy|polic(y|ies))|terms (of|and|&)|terms\b|conditions\b|privacy|\bpolic(y|ies)\b|consent|acknowledg|attest|certif(y|ication that)|true,? (and|&) (complete|correct|accurate)|authori[sz]e .*(background|credit|drug|check|verification)|background check|by (checking|clicking|submitting)|e-?signature|electronic signature|\bsignature\b|\b(process|processing|store|storing|retain|retaining|hold|holding)\b[^.?!]{0,40}\bpersonal (information|data|details)\b/i;
 
 /** Essays: a person writes these (Write in the panel helps). */
 export const ESSAY =
@@ -63,7 +63,7 @@ export const MARKETING =
 // An agreement in so many words (any kind of box, or a choice's own label).
 // ("Experience with electronic signature tools?" is not one.)
 const AGREEING =
-  /\bi (agree|accept|certify|attest|acknowledge|authori[sz]e)|signature(?!\s*(tools?|software|platforms?|apps?|solutions?)\b)|\b(agree|accept)\b.*\b(terms|conditions|polic)|background check|authori[sz]e .*(background|credit|drug|check)/i;
+  /\bi (agree|accept|certify|attest|acknowledge|authori[sz]e)|\bby typing my (full |legal )?name\b|\btype your (full |legal )?name\b[^.?!]{0,80}\b(certify|attest|confirm|agree|acknowledge)|signature(?!\s*(tools?|software|platforms?|apps?|solutions?)\b)|\b(agree|accept)\b.*\b(terms|conditions|polic)|background check|authori[sz]e .*(background|credit|drug|check)/i;
 const CHOICES = new Set(["checkbox_list", "radio", "buttons", "select", "combobox"]);
 
 // A choice that IS an agreement, by its phrasing — never a bare word
@@ -262,7 +262,7 @@ const RULES = [
   { key: "start_date_month", re: /(start|available|availability)[\s\S]*\bmonth\W*$/i },
   { key: "start_date_day", re: /(start|available|availability)[\s\S]*\bday\W*$/i },
   { key: "start_date_year", re: /(start|available|availability)[\s\S]*\byear\W*$/i },
-  { key: "start_date", re: /(earliest|available|desired|possible|preferred)[\s_-]*(start|availab|date)|start[\s_-]*date|date[\s_-]*available|when (can|could|would) you (start|begin)|availability to start/i },
+  { key: "start_date", re: /(earliest|available|desired|possible|preferred)[\s_-]*(start|availab|date)|start[\s_-]*date|date[\s_-]*available|when (can|could|would) you (start|begin)|how soon (can|could|would|will) you (be able to )?(start|begin)\b|availability to start/i },
   { key: "notice_period", re: /notice[\s_-]*period|how much notice|^\W*availability\W*$/i },
   // The form's own date only, as the whole label (spec 056): never "Current
   // Date of Hire", "Date Available" or a birth, start or end date.
@@ -480,6 +480,31 @@ function profileKeyOf(field) {
     const asked = CONTACT_KEYS.has(key) ? q.replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim() : q;
     if (SHORT_ONLY.has(key) && asked.length > 45) continue;
     return inPreferredBlock(field, key);
+  }
+  return labelAtEnd(q, field);
+}
+
+/**
+ * A short label read after the words of its section's note (085 E: Rippling's
+ * "Please provide the information below for your current mailing address" +
+ * "Street Address" read as one question): the label's own key, by its last
+ * words only — a typed box, never a question asked in a sentence (a "?",
+ * "Is your mailing address the same as…").
+ */
+// Only these whole labels, capitalised as a label is, after a note's last (lower-case) word.
+const END_LABELS = [
+  [/^Street Address$/, "address_line1"],
+  [/^Address Line 1$/i, "address_line1"],
+  [/^(Zip|Postal) Code$/, "postal_code"],
+];
+function labelAtEnd(q, field) {
+  if (!q || (field.kind && field.kind !== "text") || /\?/.test(q) || YES_NO_START.test(q) || q.length <= 45) return null;
+  const words = q.trim().split(/\s+/);
+  for (let n = 2; n <= 3 && n < words.length; n++) {
+    if (!/^[a-z]/.test(words[words.length - n - 1])) continue;
+    const tail = words.slice(-n).join(" ");
+    const hit = END_LABELS.find(([re]) => re.test(tail));
+    if (hit) return hit[1];
   }
   return null;
 }
