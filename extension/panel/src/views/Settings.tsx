@@ -123,6 +123,10 @@ function ShareMeaningsSetting() {
         sent, never its words, its choices or what you typed, and never for questions about work authorization,
         sponsorship, pay or who you are.
       </Muted>
+      <Muted>
+        Off, your fills never count toward how Job Catcher learns which way a kind of box takes an answer on a hiring
+        site.
+      </Muted>
     </Card>
   );
 }

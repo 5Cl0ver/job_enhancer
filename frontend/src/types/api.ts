@@ -197,6 +197,62 @@ export interface FillRulesView {
   rules: FillRuleRow[];
 }
 
+/** One day of one hiring system's score (085-D): counts only. */
+export interface FillScoreDay {
+  day: string;
+  applications: number;
+  /** Boxes the user had to touch per application (aiming at 0). */
+  touched_mean: number;
+  touched_median: number;
+  /** Boxes the "never" rules keep for the user, per application. */
+  kept_for_you_mean: number;
+  answer_known: number;
+  verified_rate: number | null;
+}
+
+export interface FillScoreSystem {
+  system: string;
+  applications: number;
+  touched_mean: number;
+  kept_for_you_mean: number;
+  verified_rate: number | null;
+  /** Fill reports (085 B): today's rate well under the last 7 days'. */
+  drop: { today: number; before: number } | null;
+  series: FillScoreDay[];
+}
+
+/** "Boxes touched per application" (085-D), per hiring system and day. */
+export interface FillScoreView {
+  days: number;
+  since: string;
+  applications: number;
+  touched_mean: number | null;
+  systems: FillScoreSystem[];
+}
+
+/** One shared know-how tally (085-D): enums and counts, never who or which site. */
+export interface KnowHowRow {
+  key: string;
+  system: string;
+  widget: string;
+  driver: string | null;
+  held: number;
+  typed: number;
+  people: number;
+  share: number;
+  served: boolean;
+  why: "" | "blocked" | "too_few" | "set_holds";
+}
+
+export interface FillKnowHowView {
+  enabled: boolean;
+  blocked: string[];
+  min_people: number;
+  min_share: number;
+  days: number;
+  hints: KnowHowRow[];
+}
+
 /** The answer matcher's switch (spec 084, research D41). */
 export type MatcherMode = "off" | "shadow" | "pilot" | "on";
 

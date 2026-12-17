@@ -29,6 +29,7 @@ export const HOLD_MS = 20 * 60_000;
  *   install: () => Promise<{install_id: string, version: string}>,
  *   jobFor?: (tabId: number) => Promise<{saved_job_id: string|null, job_confidence: string}|null>,
  *   owner?: () => Promise<string>,
+ *   sharing?: () => Promise<boolean>,
  *   steps?: {get: (tabId: number) => Promise<object|null>, set: (tabId: number, v: object) => Promise<void>, remove: (tabId: number) => Promise<void>},
  *   now?: () => number,
  * }} deps
@@ -36,10 +37,16 @@ export const HOLD_MS = 20 * 60_000;
  *   it survives the worker sleeping); in memory when not given (tests).
  *   owner: the account signed in now ("" when none). A record is only ever
  *   sent under the account that made it: another account's waits for its own.
+ *   sharing: whether the user shares now (Settings, "Help others fill
+ *   faster": the switch shared meaning votes obey). Asked when a record is
+ *   made and again when it goes: the record says `shared: true` only when
+ *   both said yes, and only such records ever feed what everyone learns
+ *   (085-D shared know-how). Not given, or failing: false.
  *   post: "sent" (kept by the server, or already there), "refused" (it will
  *   never take this one: dropped) or "later" (offline, asleep, signed out).
  */
-export function createFillRecords({ store, post, install, jobFor = async () => null, owner = async () => "", steps = memorySteps(), now = Date.now }) {
+export function createFillRecords({ store, post, install, jobFor = async () => null, owner = async () => "", sharing = async () => false, steps = memorySteps(), now = Date.now }) {
+  const shares = async () => (await sharing().catch(() => false)) === true;
   // One change at a time: frames reporting together never lose each other's record.
   let chain = Promise.resolve();
   const queued = (fn) => (chain = chain.catch(() => {}).then(fn));
@@ -87,9 +94,9 @@ export function createFillRecords({ store, post, install, jobFor = async () => n
       if (had?.final) return false; // done is done: a late copy changes nothing
       const mine = had ? null : await install().catch(() => null);
       const job = had ? null : await jobFor(tabId).catch(() => null);
-      const body = had
-        ? { ...had.body, ...clean, step_index: had.body.step_index }
-        : withInstall({ ...clean, step_index: await stepIndex(tabId, clean.host, `${load}:${Number(seq) || 0}`) }, { ...(mine || {}), ...(job || {}) });
+      const made = had ? null : withInstall({ ...clean, step_index: await stepIndex(tabId, clean.host, `${load}:${Number(seq) || 0}`) }, { ...(mine || {}), ...(job || {}) });
+      // Shared when made (085-D)? Kept from the first time: a later copy never turns it on.
+      const body = had ? { ...had.body, ...clean, step_index: had.body.step_index } : made && { ...made, shared: await shares() };
       if (!body) return false;
       const next = list.filter((r) => r.id !== clean.client_record_id);
       const who = had ? had.who || "" : await owner().catch(() => "");
@@ -125,7 +132,8 @@ export function createFillRecords({ store, post, install, jobFor = async () => n
         if (!r.final && now() - r.at < HOLD_MS) continue;
         // Made under another account: never sent under this one.
         if ((r.who || "") !== me) continue;
-        const out = await post(r.body).catch(() => "later");
+        // Shared when made AND now: turned off meanwhile, it's not (085-D).
+        const out = await post({ ...r.body, shared: r.body.shared === true && (await shares()) }).catch(() => "later");
         if (out === "later") {
           // Not now (offline, asleep, a server error): it goes to the back
           // of the line, so one record that keeps failing never holds the

@@ -14,6 +14,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     DateTime,
     ForeignKey,
     Index,
@@ -81,6 +82,11 @@ class FillRecord(Base):
     # Left with something to check (the page's own value differs, a suggestion).
     left_unsure: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     changed_by_user: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Whether the person shared when this record was made (085-D: Job
+    # Catcher's "Help others fill faster" in its Settings). Only records that
+    # say True ever feed what everyone learns (shared know-how); None is a
+    # Job Catcher before 085-D, which never said.
+    shared: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -134,5 +140,9 @@ class FillBoxOutcome(Base):
     # stored as None (api/v1/fill_records.py).
     field_key: Mapped[str | None] = mapped_column(String(80), nullable=True)
     match_layer: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # 085-D: True when the box was typed first because a shared know-how hint
+    # said so. Such a box says nothing about whether the hint is right (it is
+    # its own echo), so the know-how tally never counts it.
+    hinted: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
 
     record: Mapped[FillRecord] = relationship(back_populates="boxes")

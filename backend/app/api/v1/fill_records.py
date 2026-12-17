@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Literal, get_args
 
 from fastapi import APIRouter, Depends, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from slowapi import Limiter
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -100,6 +100,9 @@ class BoxIn(BaseModel):
     driver: str | None = Field(None, pattern=_DRIVER)
     field_key: str | None = Field(None, max_length=80, pattern=_FIELD_KEY)
     match_layer: str | None = Field(None, pattern=_LAYER)
+    # 085-D: typed first because a shared know-how hint said so (never
+    # counted for that hint: services/fill_know_how.py). Absent: no hint.
+    hinted: StrictBool | None = None
 
     @field_validator("field_key")
     @classmethod
@@ -129,6 +132,10 @@ class FillRecordIn(BaseModel):
     trigger: Literal["press", "next_step"] = "press"
     duration_ms: int = Field(0, ge=0, le=3_600_000)
     boxes_seen: int = Field(0, ge=0, le=5000)
+    # 085-D: whether the person shared ("Help others fill faster" in Job
+    # Catcher's Settings) when this record was made. Only True feeds shared
+    # know-how; absent (a Job Catcher before 085-D) never does.
+    shared: StrictBool | None = None
     boxes: list[BoxIn] = Field(max_length=svc.MAX_BOXES)
 
 

@@ -130,6 +130,16 @@ describe("the background's half: what is saved, linked and held", () => {
     expect(Object.keys(pending)).toEqual(["selfid.gender"]);
   });
 
+  it("085-D: a sensitive field's FIRST typed answer waits for the tap too, never saved as confirmed by itself", () => {
+    const index = { fields: { ...INDEX.fields, "selfid.veteran": { label: "Veteran status", reuse: "everywhere", type: "choice", sensitive: true } } };
+    const copy = { fields: {}, needs_confirm: [], job_fields: [] };
+    const { entries, pending } = savesFor({ ...MSG, typed: [{ field_key: "selfid.veteran", wording: "Are you a protected veteran?", value: "No" }] }, { copy, index, today: TODAY, owner: OWNER });
+    expect(entries).toEqual([]);
+    expect(pending["selfid.veteran"]).toMatchObject({ field_key: "selfid.veteran", value: "No", label: "Veteran status", owner: OWNER });
+    // An ordinary field's first answer is still saved at once.
+    expect(savesFor({ ...MSG, typed: [{ field_key: "avail.start_date", wording: "Start date", value: "2027-01-04" }] }, { copy, index, today: TODAY }).entries).toHaveLength(1);
+  });
+
   it("a held answer belongs to the account it was typed for: another account's is never sent", () => {
     const { pending } = savesFor({ ...MSG, typed: [{ field_key: "contact.phone", wording: "Phone", value: "503-555-0199" }] }, { copy: COPY, index: INDEX, today: TODAY, owner: OWNER });
     expect(pending["contact.phone"].owner).toBe(OWNER);
