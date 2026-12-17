@@ -94,6 +94,23 @@ def _aware(dt: datetime | None) -> datetime:
     return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
+# A site's own job search box ("Start your job search here", "Search jobs",
+# a bare "Keywords"): page furniture, never an application question, so an
+# answer once typed there is never imported (085-E round 2: Hyland's iCIMS
+# search box got an old "analyst" kept from another site's search box).
+_SITE_SEARCH = re.compile(
+    r"\b(start|begin) your (job )?search\b"
+    r"|^\W*search (all |our |open )?(jobs|openings|positions|roles|careers|vacancies)\b"
+    r"|^\W*(job )?(search|keywords?)\W*$",
+    re.IGNORECASE,
+)
+
+
+def site_search(wording: str | None) -> bool:
+    """Is this wording a site's own search box, not a question?"""
+    return bool(wording) and bool(_SITE_SEARCH.search(str(wording)))
+
+
 def _empty(value: Any) -> bool:
     return value is None or (isinstance(value, str | list | dict) and not value)
 
@@ -165,7 +182,11 @@ async def plan(db, user: User) -> list[Row]:
         )
         if is_secret_answer(a.question_key, a.question_text):
             row.skip = "secret"
-        elif not (a.answer or "").strip() or has_page_break_words(a.answer):
+        elif (
+            not (a.answer or "").strip()
+            or has_page_break_words(a.answer)
+            or site_search(a.question_text)
+        ):
             row.skip = "junk"
         else:
             row.place = await legacy.key_to_field(
@@ -234,7 +255,11 @@ async def plan(db, user: User) -> list[Row]:
         )
         if is_secret_question(label):
             row.skip = "secret"
-        elif not (t.answer or "").strip() or has_page_break_words(t.answer or ""):
+        elif (
+            not (t.answer or "").strip()
+            or has_page_break_words(t.answer or "")
+            or site_search(label)
+        ):
             row.skip = "junk"
         else:
             row.place = await legacy.key_to_field(

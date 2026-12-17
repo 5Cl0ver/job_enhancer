@@ -24,7 +24,7 @@
 // the page marks `personal` (a private number, a legal or health question,
 // an agreement: what today's path never remembers) is never a new question.
 import { yesNo } from "../classify/answers.js";
-import { LEGAL_KEYS } from "../classify/profileKeys.js";
+import { KEPT_EMPTY, LEGAL_KEYS } from "../classify/profileKeys.js";
 import { cleanQuestion } from "./clean.js";
 
 /** The layers whose wording is already the user's or shared (D33: only counted, never linked again). */
@@ -77,6 +77,7 @@ export function flipped(value) {
  *   chosen?: boolean,             // the user picked its field in "Which is this?"
  *   essay?: boolean,
  *   personal?: boolean,           // a private, legal or health question no field names: never a new question
+ *   legacy_key?: string|null,     // today's profile key for the box (a key the profile keeps empty: never linked)
  * }>} boxes
  */
 export function noticeFrom(boxes) {
@@ -84,7 +85,11 @@ export function noticeFrom(boxes) {
   for (const b of boxes || []) {
     const wording = String(b?.wording || "").trim().slice(0, WORDING_MAX);
     if (!wording || b.decision === "never") continue;
-    const key = typeof b.field_key === "string" && b.field_key ? b.field_key : null;
+    // A box today's path reads as a key the profile keeps empty ("Name
+    // Pronunciation": 085-E round 2) never links its wording to a field, nor
+    // saves what is typed there as one: at most a new question of its own.
+    const empty = !b.chosen && KEPT_EMPTY.has(String(b.legacy_key || ""));
+    const key = typeof b.field_key === "string" && b.field_key && !empty ? b.field_key : null;
     if (b.chosen && key) out.chosen.push({ field_key: key, wording });
     else if (b.kept && key && CONFIRMABLE.has(b.decision) && b.layer !== "ai" && linkedBy(b.layer)) out.kept.push({ field_key: key, wording, layer: b.layer });
     const value = String(b.value ?? "").trim();

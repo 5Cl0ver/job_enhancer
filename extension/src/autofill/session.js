@@ -3096,6 +3096,7 @@ export function createSession(deps) {
         typed,
         essay: field.kind === "textarea",
         ...(personal ? { personal: true } : {}),
+        legacy_key: profileKeyFor(field) || null,
       });
     }
     return out;

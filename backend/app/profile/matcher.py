@@ -1230,16 +1230,51 @@ class RulesMatcher:
 # certifications (085-E, W2): the list says what the user has, not how they
 # used it. Only the catalog's and the seed's own wordings name such a field.
 _EXPERIENCE_STEMS = ("experien", "familiar", "proficien", "expertise")
+# A question asking for ONE thing ("What is your primary programming
+# language?", "your main tool", "favorite framework", 085-E round 2: GitLab's
+# box got the whole skills list, directory tools first): never a whole list.
+_SINGLE_STEMS = ("primary", "main", "favorit", "favourit", "strongest", "single")
+# Words of a question that asks for a list ("List your skills", "Which
+# certifications do you hold?", "Technical skills", "Languages spoken").
+_LIST_ASK_STEMS = (
+    "list",
+    "skill",
+    "certificat",
+    "licen",
+    "credential",
+    "tool",
+    "technolog",
+    "languag",
+    "all",
+    "any",
+)
 _LIST_TRUSTED = frozenset(("catalog_example", "seed_wording"))
+
+
+def _is_list(field_key: str) -> bool:
+    f = catalog.field(field_key)
+    return f is not None and f.type == "list"
 
 
 def list_for_experience(field_key: str, words) -> bool:
     """A list field (skills, certifications) named for a question about
-    experience with something: never filled."""
-    f = catalog.field(field_key)
-    if f is None or f.type != "list":
+    experience with something, or for a question asking for one thing
+    (primary, main, favorite): never filled."""
+    if not _is_list(field_key):
         return False
-    return any(str(w).startswith(_EXPERIENCE_STEMS) for w in words)
+    w = [str(x) for x in words]
+    return any(x.startswith(_EXPERIENCE_STEMS + _SINGLE_STEMS) for x in w) or (
+        "which" in w and "one" in w
+    )
+
+
+def list_asked(field_key: str, words) -> bool:
+    """Does the question ask for a list (for a list field), or is the field
+    no list at all? The AI's list answer to any other question is only
+    offered (``ask``), never filled to check (085-E round 2)."""
+    if not _is_list(field_key):
+        return True
+    return any(str(x).startswith(_LIST_ASK_STEMS) for x in words)
 
 
 def ai_keeps(q: Question, field_key: str, d: MatchData | None = None) -> bool:

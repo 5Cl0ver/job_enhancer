@@ -858,8 +858,9 @@ def refused(q: Question, m: Match, labels: frozenset[str] = frozenset()) -> bool
 
 
 def _ai_match(q: Question, m: Match, s: Suggestion) -> Match:
-    """The AI's answer as a match: ``check`` when sure, ``ask`` when not,
-    never ``fill`` (D32). An answer the matcher's checks refuse
+    """The AI's answer as a match: ``check`` when sure, ``ask`` when not
+    (a list field for a question that asks for no list too), never ``fill``
+    (D32). An answer the matcher's checks refuse
     (``matcher.ai_keeps``) leaves the question at ``fallback``. A field
     kept for no one (``reuse: never``, a statement the user makes) is
     ``never`` as step 10 makes it, and an unsure guess at one names no
@@ -870,12 +871,15 @@ def _ai_match(q: Question, m: Match, s: Suggestion) -> Match:
         if not s.sure:
             return replace(m, ai=s.status)
         return Match(m.id, s.field_key, "ai", SURE_SCORE, decision="never", ai=s.status)
+    # A whole list (skills, certifications) for a question that doesn't ask
+    # for one is only offered, never filled to check (085-E round 2).
+    sure = s.sure and matcher.list_asked(s.field_key, clean_question(q.text).split())
     return Match(
         m.id,
         s.field_key,
         "ai",
-        SURE_SCORE if s.sure else UNSURE_SCORE,
-        decision="check" if s.sure else "ask",
+        SURE_SCORE if sure else UNSURE_SCORE,
+        decision="check" if sure else "ask",
         ai=s.status,
     )
 

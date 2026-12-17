@@ -2594,6 +2594,54 @@
     "answer": null
    }
   },
+  "d68081532ce7942548d22b0cdeb4bf509726243a": {
+   "question": {
+    "text": "How did you hear about Bramble Labs?",
+    "kind": "checkbox_list",
+    "options": [
+     "Other source (indicate in Additional Information)",
+     "Wonder Women Tech",
+     "Underdog",
+     "Twitter",
+     "The Plug - TP Insights",
+     "Techqueria",
+     "Bramble Labs Employee",
+     "Bramble Labs Blog",
+     "LinkedIn",
+     "Jopwell",
+     "Hacker News",
+     "Glassdoor",
+     "GirlGeekX",
+     "DiversityX",
+     "Conference - other",
+     "Conference - Scale Transform 2021",
+     "Conference - NeurIPS",
+     "Conference - ICPR",
+     "Conference - ICML",
+     "Conference - ICLR",
+     "Conference - AI for Good",
+     "Breakout List",
+     "80,000 Hours"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "Other source (indicate in Additional Information)",
+     "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174616004[]-labeled-checkbox-0"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": "app.how_heard",
+    "layer": "pattern",
+    "score": 0.94,
+    "decision": "fill",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
   "db46e5c1a554a24424f36ae2f0262501c544d68a": {
    "question": {
     "text": "I confirm I have read the above.",

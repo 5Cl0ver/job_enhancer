@@ -24,7 +24,7 @@
     }
   },
   "ashby-a-2": {
-    "press": "filled 8, left 12",
+    "press": "filled 8, left 13",
     "boxes": [
       "Overview Application | file | would fill: profile (resume_file)",
       "Name | text | filled (profile)",
@@ -40,29 +40,7 @@
       "Where can we find your publications, papers or research? | text | left for you (unknown)",
       "Are there areas of research you are particularly interested in? If so, please l… | text | left for you (unknown)",
       "How many years of relevant experience do you have outside internships/academia? | radio (4) | left for you (unknown)",
-      "Other source (indicate in Additional Information) | checkbox (1) | would leave: unknown",
-      "Wonder Women Tech | checkbox (1) | would leave: unknown",
-      "Underdog | checkbox (1) | would leave: unknown",
-      "Twitter | checkbox (1) | would leave: unknown",
-      "The Plug - TP Insights | checkbox (1) | would leave: unknown",
-      "Techqueria | checkbox (1) | would leave: unknown",
-      "Bramble Labs Employee | checkbox (1) | would leave: unknown",
-      "Bramble Labs Blog | checkbox (1) | would leave: unknown",
-      "LinkedIn | checkbox (1) | would leave: unknown",
-      "Jopwell | checkbox (1) | would leave: unknown",
-      "Hacker News | checkbox (1) | would leave: unknown",
-      "Glassdoor | checkbox (1) | would leave: unknown",
-      "GirlGeekX | checkbox (1) | would leave: unknown",
-      "DiversityX | checkbox (1) | would leave: unknown",
-      "Conference - other | checkbox (1) | would leave: unknown",
-      "Conference - Scale Transform 2021 | checkbox (1) | would leave: unknown",
-      "Conference - NeurIPS | checkbox (1) | would leave: unknown",
-      "Conference - ICPR | checkbox (1) | would leave: unknown",
-      "Conference - ICML | checkbox (1) | would leave: unknown",
-      "Conference - ICLR | checkbox (1) | would leave: unknown",
-      "Conference - AI for Good | checkbox (1) | would leave: unknown",
-      "Breakout List | checkbox (1) | would leave: unknown",
-      "80,000 Hours | checkbox (1) | would leave: unknown",
+      "How did you hear about Bramble Labs? | checkbox_list (23) | left for you (unknown)",
       "Are you authorized to work lawfully in the US? | radio (3) | filled (profile)",
       "When can you start a new role? | text | filled (profile)",
       "Are you able to work from our San Francisco HQ 3 days per week? | buttons (2) | left for you (unknown)",
@@ -73,7 +51,7 @@
       "Veteran Status | radio (3) | left for you (sensitive)"
     ],
     "matcher_on": {
-      "press": "filled 8, left 12",
+      "press": "filled 8, left 13",
       "filled": 8
     }
   },

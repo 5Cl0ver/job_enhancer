@@ -1,0 +1,14 @@
+<!doctype html>
+<!-- Recruitee (bunq) application, structure of the live run's recorded page
+     (085-E round 2): a phone box with its own separate "Country code" picker
+     button showing another country's code. Values replaced with placeholders. -->
+<html><body>
+<form>
+<div id="form-field"><div><label id="label-name-x1" for="input-name-x1">What is your full name?<span aria-hidden="true">*</span></label></div>
+<div><input id="input-name-x1" type="text" name="name" autocomplete="name" required aria-labelledby="label-name-x1"></div></div>
+<div id="form-field"><div><label id="label-phone-x2" for="input-phone-x2">What is your phone number?<span aria-hidden="true">*</span></label></div>
+<div style="position: relative; width: 100%;"><div id="input-phone"><input type="hidden" name="phone" value="">
+<div style="display: flex;"><button type="button" aria-label="Country code: Netherlands +31" aria-expanded="false" aria-haspopup="listbox"><div role="presentation"><svg width="20" height="20"></svg></div><span>+31</span></button><input id="input-phone-x2" type="tel" inputmode="tel" autocomplete="tel" placeholder="+31000000000" required aria-labelledby="label-phone-x2" value=""></div>
+</div></div></div>
+</form>
+</body></html>
