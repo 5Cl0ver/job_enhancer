@@ -177,6 +177,45 @@ describe("W5: a phone box with intl-tel-input's code picker (Teamtailor)", () =>
   });
 });
 
+describe("W3 and W5 on the matcher's path (the live fills came through a match)", () => {
+  // As recorded: the CC-305 "Name" matched contact.full_name (catalog_example),
+  // Teamtailor's phone matched contact.phone (user_wording).
+  const server = { Name: "contact.full_name", Date: "app.today_date", Phone: "contact.phone", "First Name": "contact.first_name" };
+  const fields = {
+    "contact.full_name": { value: "Wren Calloway", source: "you", confirmed: true },
+    "contact.first_name": { value: "Wren", source: "you", confirmed: true },
+    "contact.phone": { value: "(503) 555-0142", source: "you", confirmed: true },
+  };
+  async function fillMatched(doc) {
+    const session = createSession({ doc, send: vi.fn(async () => ({})), visible: () => true });
+    const send = vi.fn(async (msg) => ({
+      ok: true,
+      ai: "off",
+      matches: msg.questions.map((q) => {
+        const key = server[String(q.text).replace(/\*/g, "").trim()] || null;
+        return { id: q.id, transform: null, runner_up: null, ai: null, answer: null, field_key: key, layer: "catalog_example", score: 1, decision: key ? "fill" : "unknown" };
+      }),
+    }));
+    const decider = createResolveClient({ send, index: INDEX, site: "jobs.example", system: "generic" });
+    await session.fillKnown(copyOf({ matcher: { mode: "on", index_etag: '"e1"', ai: "off" }, fields, job_fields: [], needs_confirm: [] }), { decider });
+    return session;
+  }
+
+  it("JazzHR's CC-305 Name and Date are left though the match says full name and today's date", async () => {
+    const doc = page("jazzhr-cc305-085e.html");
+    await fillMatched(doc);
+    expect(doc.querySelector("#resumator-firstname-value").value).toBe("Wren");
+    expect(doc.querySelector("#resumator-eeoc_disability_signature-value").value).toBe("");
+    expect(doc.querySelector("#resumator-eeoc_disability_date-value").value).toBe("");
+  });
+
+  it("Teamtailor's phone with +46 shown is left though the match says phone", async () => {
+    const doc = page("teamtailor-iti-085e.html");
+    await fillMatched(doc);
+    expect(doc.querySelector("#candidate_phone").value).toBe("");
+  });
+});
+
 describe("W1: a cover letter box is never filled from a match (Breezy)", () => {
   const index = { ...INDEX, fields: { ...INDEX.fields, "custom.cover_pick": { label: "Cover letter", legacy_key: null, legacy_keys: [], legacy_not_key: null, reuse: "everywhere", sensitive: false, type: "text" } } };
   const fields = { "custom.cover_pick": { value: "Apply without a cover letter", value_text: "Apply without a cover letter", source: "you", confirmed: true } };
