@@ -5,7 +5,9 @@
 //     application and nothing is chosen yet (until then: one page at a time).
 //   - StepModeChoice: the choice itself (Settings, and under This page).
 //   - NextPage: One page at a time's big "Next page" button, why it isn't
-//     there yet, or "Review page reached".
+//     there yet, or "Review page reached" — and under it the application's
+//     review (086 C, views/Review.tsx): the whole list at the review stop,
+//     else a "Review this application" button.
 // Self-contained: each reads the setting itself and follows its changes.
 import * as React from "react";
 import { ArrowRight } from "lucide-react";
@@ -14,7 +16,8 @@ import { send } from "@/lib/chrome";
 import { HELP } from "@/lib/help";
 import { UPDATE_TO_FILL } from "@/lib/update";
 import { cn } from "@/lib/utils";
-import type { NextPage as NextPageState } from "@/lib/store";
+import type { FillStatus, NextPage as NextPageState } from "@/lib/store";
+import { ReviewArea } from "@/views/Review";
 import { OLD_KEEP_GOING_KEY, STEP_MODE_KEY, chosenStepMode, saveStepMode } from "../../../src/autofill/stepMode.js";
 
 export type StepMode = "page" | "whole";
@@ -209,23 +212,46 @@ function refusedSays(why: string | undefined): string {
  * the user's own; the page's Next is pressed with the same safe picker as
  * Keep going, then the next page fills.
  */
-export function NextPage({ next, tabId, filling }: { next: NextPageState | null | undefined; tabId: number | null; filling: boolean }) {
+export function NextPage({
+  next,
+  tabId,
+  filling,
+  going,
+  reviewPage = false,
+}: {
+  next: NextPageState | null | undefined;
+  tabId: number | null;
+  filling: boolean;
+  /** Keep going's stop (the whole application): at "review", the review list shows open (086 C). */
+  going?: FillStatus["going"];
+  /** The tab shows a "Review your application" page (spec 056). */
+  reviewPage?: boolean;
+}) {
   const [busy, setBusy] = React.useState(false);
   const [said, setSaid] = React.useState("");
   React.useEffect(() => setSaid(""), [next?.ready, next?.why, next?.review]);
-  if (!next || tabId == null || (filling && !busy)) return null;
+  if (tabId == null || (filling && !busy)) return null;
+  // 086 C: every box of every page and where it came from; open at the review stop.
+  const review = <ReviewArea tabId={tabId} stop={going?.stopped === "review" || !!next?.review || reviewPage} />;
+  if (!next) return review;
   if (next.review) {
     return (
-      <div data-testid="next-page-review">
-        <Alert tone="success">Review page reached: check everything and press Submit yourself.</Alert>
-      </div>
+      <>
+        <div data-testid="next-page-review">
+          <Alert tone="success">Review page reached: check everything and press Submit yourself.</Alert>
+        </div>
+        {review}
+      </>
     );
   }
   if (!next.ready) {
     return (
-      <div data-testid="next-page-why">
-        <Alert tone="warning">{nextWhy(next)}</Alert>
-      </div>
+      <>
+        <div data-testid="next-page-why">
+          <Alert tone="warning">{nextWhy(next)}</Alert>
+        </div>
+        {review}
+      </>
     );
   }
   async function press() {
@@ -247,6 +273,7 @@ export function NextPage({ next, tabId, filling }: { next: NextPageState | null 
           {said}
         </span>
       )}
+      {review}
     </div>
   );
 }

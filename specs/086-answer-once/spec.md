@@ -51,9 +51,29 @@ carried by meaning.
 
 ## C. Review with sources (`review_sources`)
 
-Before Submit, every box from every page of the application is listed with
-where its answer came from (your profile, your answer on <site>, AI draft,
-résumé, typed by you, left for you). Nothing is ever submitted for the user.
+Every reused answer carries where it came from (`origin`: `profile`,
+`your_answer`, `ai_guess`, `ai_draft`, `ai_draft_edited`, `resume`,
+`letter`, `you_typed`, `left_for_you`), defined in
+`extension/panel/src/lib/sources.ts`.
+
+- Kept in the browser only (`chrome.storage.session`), one record per
+  application: keyed by the saved job picked for the fill (a Workday hop
+  between hosts stays one record), else the host. A new job or host, or two
+  hours idle, starts a new one.
+- For every page: each box's question, what it shows now, and its source.
+  What the user typed or changed is "Typed by you"; a required box left empty
+  is "Left for you".
+- Passwords and secrets show as "••••"; self-ID, health and criminal answers
+  as "(your saved answer)", never the value.
+- A page with a frame Job Catcher can't read says "partly seen" instead of
+  wrong counts.
+- The list shows open at the review page (Keep going's stop, or a review
+  page); any other time a "Review this application" button opens it. Guesses
+  come first, grouped by page. AI rows open "What the AI saw" for their step.
+  Rows reusing the user's earlier answer have Right and Not the same question.
+  Fix shows the box on the page on show; an earlier page says to use the
+  site's Back button. The last line: "Check everything, then press Submit
+  yourself."
 
 ## Built
 
@@ -66,3 +86,11 @@ résumé, typed by you, left for you). Nothing is ever submitted for the user.
   unemployment", "time off between jobs", "out of the workforce", "career
   break"), on "by typing your name" attestations, or on "H1-B" (app and Job
   Catcher both).
+- **C (086-review-sources):** the review log (`extension/src/autofill/reviewSnap.js`,
+  `extension/src/background/reviewLog.js`), the shared sources
+  (`extension/panel/src/lib/sources.ts`), the panel's Review
+  (`extension/panel/src/views/Review.tsx`, under `NextPage` in `StepMode.tsx`),
+  "What the AI saw" per step (`seenForPage`), and the `review_sources` switch
+  (`backend/app/services/review_switch.py`, `GET`/`PUT /v1/review/switch`,
+  admin card). Right / Not the same question are kept on the row and sent to
+  the page as `meaningVerdict`; A's link to the server is A's.

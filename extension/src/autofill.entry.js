@@ -15,8 +15,10 @@ import { claimPage, runtimeGone, sweepLegacy } from "./orphan.js";
 import { removeUi } from "./ui/onpage.js";
 import { guardTrusted, hasValue, readField, setTrustedDriver, shownValue, trustedFor, writingNow, writtenValue } from "./autofill/widgets.js";
 import { isPlaceholderOption } from "./autofill/classify/answers.js";
-import { fieldGuard, profileKeyFor, profileValues } from "./autofill/classify/profileKeys.js";
-import { withoutSecrets } from "./autofill/classify/secrets.js";
+import { LEGAL_QUESTION, PRIVATE, fieldGuard, profileKeyFor, profileValues } from "./autofill/classify/profileKeys.js";
+import { isHealthQuestion, isLegalQuestion } from "./autofill/classify/learnMeaning.js";
+import { hiddenFrameCount, reviewBoxes } from "./autofill/reviewSnap.js";
+import { secretField, withoutSecrets } from "./autofill/classify/secrets.js";
 import { fingerprintOf, matchTaught } from "./autofill/fingerprint.js";
 import { createPicker } from "./autofill/pick.js";
 import { frameReport } from "./autofill/report.js";
@@ -24,7 +26,7 @@ import { bareUrl, snapshotHtml } from "./autofill/recording.js";
 import { collectFields, fieldId, hasOwnQuestion, questionFor, rowHeadingOnly, shadowOf } from "./autofill/scan.js";
 import { companyKnown, learnsHere, siteKey } from "./autofill/hosts.js";
 import { learnKeyFor, resolve } from "./autofill/resolve.js";
-import { createSession, keptAnswers, pointRefusal, ruleDecisionFor } from "./autofill/session.js";
+import { createSession, keptAnswers, ownQuestionKey, pointRefusal, ruleDecisionFor } from "./autofill/session.js";
 import { buildVotes } from "./autofill/votes.js";
 import { cleanRecord, hostOf, newRecordId, stepKindOf, systemOf } from "./autofill/fillRecord.js";
 import { createResolveClient, matcherMode } from "./autofill/profile/resolveClient.js";
@@ -596,7 +598,45 @@ function report({ action = false, refresh = false } = {}) {
   send({ type: "sessionUpdate", session: action ? { ...r, action: true } : refresh ? { ...r, refresh: true } : r });
   // One page at a time (085): a box answered from the panel may make the step ready.
   if (action || refresh) pageAgainSoon();
+  sayReview();
   return r;
+}
+
+// ---- The application's review (spec 086 C) -----------------------------------
+// What every box of this step shows now and who put it there, for the
+// panel's "Review this application" (background/reviewLog.js): said after a
+// fill or a panel action, and again as the user changes boxes. A secret is
+// never read out; a self-ID, health or legal answer goes as "(your saved
+// answer)". Only to this browser's background, only after a fill here.
+let reviewSaid = "";
+let reviewTimer = null;
+const reviewSensitive = (f) => {
+  const q = String(f.question || "");
+  return fieldGuard(f) === "sensitive" || !!ownQuestionKey(f) || LEGAL_QUESTION.test(q) || isLegalQuestion(q, f.kind) || isHealthQuestion(q);
+};
+function sayReview() {
+  if (!usedHere || !isCurrent()) return;
+  clearTimeout(reviewTimer);
+  reviewTimer = setTimeout(() => {
+    if (!isCurrent() || state === "busy") return;
+    let body;
+    try {
+      const boxes = reviewBoxes(session.scan(), {
+        read: (f) => (f.kind === "file" ? session.filledEntry(f.id)?.value || "" : readField(f)),
+        filledEntry: (id) => session.filledEntry(id),
+        secret: (f) => !!secretField(f) || PRIVATE.test(String(f.question || "")),
+        sensitive: reviewSensitive,
+      });
+      if (!boxes.length && !TOP) return;
+      body = { url: location.href, title: document.title, step: stepName(document) || "", boxes, ...(TOP ? { hiddenFrames: hiddenFrameCount(document) } : {}) };
+    } catch {
+      return; // a page mid-change: the next look says it
+    }
+    const said = JSON.stringify(body);
+    if (said === reviewSaid) return;
+    reviewSaid = said;
+    send({ type: "reviewBoxes", ...body });
+  }, 250);
 }
 
 // ---- Fill records (spec 060, US2) ----------------------------------------------
@@ -1432,6 +1472,7 @@ function snapTyped(wait = 0) {
     } catch {
       /* a page mid-redraw: the next change reads it again */
     }
+    sayReview(); // 086 C: the review shows what the user changed
   };
   if (wait > 0) snapTimer = setTimeout(read, wait);
   else read();

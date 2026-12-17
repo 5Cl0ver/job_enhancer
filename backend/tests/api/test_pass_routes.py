@@ -97,6 +97,8 @@ PASS_ROUTES = {
     ("POST", "/v1/answers/essay-draft"),
     ("POST", "/v1/answers/essay-used"),
     ("GET", "/v1/answers/essay/switch"),
+    # Whether "Review this application" is on for this user (086 C): read only.
+    ("GET", "/v1/review/switch"),
     # What happened to every box on a Fill press: ids and counts, never a
     # value (spec 060).
     ("POST", "/v1/extension/fill-records"),
