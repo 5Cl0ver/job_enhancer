@@ -845,7 +845,7 @@ async function writeTrustedNow(field, values) {
   if (stopped || !(await trustedType(el, text))) return { ok: false, reason: "rejected" };
   // Its calendar closed, as a person does: Escape.
   // (Only while its calendar shows: an Escape with none open could close a pop-up window.)
-  if (picker && calendarOpen(el.ownerDocument, field) && focusOn(el)) await drive([{ op: "key", key: "Escape" }]);
+  if (picker && calendarOpen(el, field) && focusOn(el)) await drive([{ op: "key", key: "Escape" }]);
   // Left, as a person moving on: the page keeps (or drops) it on leaving.
   try {
     if (focused(el.ownerDocument) === el) el.blur?.();
@@ -1274,8 +1274,33 @@ function pickerHeld(field, answer) {
   return tidy(actual) === answer.text ? { ok: true, actual, ...(answer.note ? { note: answer.note } : {}) } : { ok: false, reason: "rejected", actual };
 }
 
-/** A picker's calendar showing on the page (any library's, for a typed date box: 085 B1). */
-const calendarOpen = (doc, field = null) => [...doc.querySelectorAll(field?.typedDate ? typedDate.popup : reactDatepicker.popup)].some(shown);
+/** The pop-ups a box names as its own (aria-controls / aria-owns ids). */
+function ownPopups(el) {
+  const doc = el.ownerDocument;
+  const ids = ["aria-controls", "aria-owns"].flatMap((a) => (el.getAttribute?.(a) || "").split(/\s+/)).filter(Boolean);
+  return ids.map((id) => doc.getElementById(id)).filter(Boolean);
+}
+
+// A grid matched only by where it sits (a dialog's, a popper's) is a calendar
+// only when that dialog / popper is not the one holding the box itself.
+const GRID_HOST = "[role=dialog], [role=alertdialog], .MuiPopper-root";
+
+/**
+ * This box's calendar showing on the page (react-datepicker's; any library's
+ * for a typed date box, 085 B1). Only a calendar that belongs to this box:
+ * one it names (aria-controls / aria-owns), or one beside it — never the
+ * dialog the form itself sits in, nor any grid in it (an Escape sent for that
+ * would close the modal and lose the user's form).
+ */
+const calendarOpen = (el, field = null) => {
+  const own = ownPopups(el);
+  return [...el.ownerDocument.querySelectorAll(field?.typedDate ? typedDate.popup : reactDatepicker.popup)].some((p) => {
+    if (!shown(p)) return false;
+    if (own.some((o) => o === p || o.contains(p) || p.contains(o))) return true;
+    const host = p.getAttribute?.("role") === "grid" ? p.closest(GRID_HOST) || p : p;
+    return !host.contains(el);
+  });
+};
 
 async function writePickerDate(field, [value]) {
   const el = field.el;
@@ -1286,9 +1311,9 @@ async function writePickerDate(field, [value]) {
   setNativeValue(el, text, { blur: false });
   if (tidy(el.value) !== text) await typeLikePersonNow({ ...field, kind: "text" }, text);
   // Its calendar closed, as a person does: Escape (then away from the box).
-  if (calendarOpen(el.ownerDocument, field)) {
+  if (calendarOpen(el, field)) {
     key(el, "Escape");
-    await until(() => !calendarOpen(el.ownerDocument, field), 300);
+    await until(() => !calendarOpen(el, field), 300);
   }
   fire(el, "FocusEvent", "blur", { bubbles: false });
   fire(el, "FocusEvent", "focusout");

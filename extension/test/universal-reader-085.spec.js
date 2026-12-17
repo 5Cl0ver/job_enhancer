@@ -294,3 +294,51 @@ describe("in a fill: guarded like any box, and a box no driver works is listed w
     expect(JSON.stringify(boxes)).not.toMatch(/travel|Anything/i);
   });
 });
+
+// 085 B1 review: the form itself sits in a modal (role=dialog) with a
+// role=grid that is no calendar. Typing a date there never sends Escape (it
+// would close the modal and lose the form); each box's own calendar is still
+// closed with Escape.
+describe("a typed date in a form inside a modal: Escape only for this box's own calendar (review repro)", () => {
+  const modalBox = (start) => find(scan("modal-date-085.html"), start);
+
+  it("no calendar of this box shows (only the form's dialog and an unrelated grid): no Escape, the modal stays", async () => {
+    const f = modalBox("When can you start");
+    expect(f.kind).toBe("date");
+    expect(await writeField(f, ["2026-12-08"])).toMatchObject({ ok: true, actual: "12/08/2026" });
+    expect(window.__escapes).toEqual([]);
+    expect(document.getElementById("modal")).not.toBeNull();
+  });
+
+  it("a flatpickr box's own calendar is closed with Escape, at the box; the modal stays", async () => {
+    const f = modalBox("Preferred interview date");
+    expect(await writeField(f, ["2026-12-08"])).toMatchObject({ ok: true, actual: "08.12.2026" });
+    expect(window.__escapes).toEqual(["interview"]);
+    expect(document.getElementById("fp-cal").classList.contains("open")).toBe(false);
+    expect(document.getElementById("modal")).not.toBeNull();
+  });
+
+  it("a calendar the box names as its own (aria-controls), drawn inside the modal, is closed with Escape", async () => {
+    const f = modalBox("Date of your last day");
+    expect(await writeField(f, ["2026-12-08"])).toMatchObject({ ok: true, actual: "2026-12-08" });
+    expect(window.__escapes).toEqual(["lastday"]);
+    expect(document.getElementById("lastday-cal")).toBeNull();
+    expect(document.getElementById("modal")).not.toBeNull();
+  });
+
+  it("a react-datepicker box's own popper is closed with Escape, at the box; the modal stays", async () => {
+    const f = modalBox("Date you can interview on site");
+    expect(await writeField(f, ["2026-12-08"])).toMatchObject({ ok: true, actual: "12/08/2026" });
+    expect(window.__escapes).toEqual(["onsite"]);
+    expect(document.getElementById("onsite-cal")).toBeNull();
+    expect(document.getElementById("modal")).not.toBeNull();
+  });
+
+  it("a calendar in its own small dialog (outside the form's) is closed with Escape", async () => {
+    const f = modalBox("Earliest shift date");
+    expect(await writeField(f, ["2026-12-08"])).toMatchObject({ ok: true, actual: "12/08/2026" });
+    expect(window.__escapes).toEqual(["shift"]);
+    expect(document.getElementById("shift-cal")).toBeNull();
+    expect(document.getElementById("modal")).not.toBeNull();
+  });
+});
