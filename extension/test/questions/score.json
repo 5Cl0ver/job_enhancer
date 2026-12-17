@@ -1,17 +1,17 @@
 {
- "questions": 503,
- "answerable": 178,
- "right": 176,
- "left": 2,
+ "questions": 518,
+ "answerable": 184,
+ "right": 178,
+ "left": 6,
  "wrong": 0,
  "wrong_answers": 0,
  "filled_left_boxes": 0,
- "leave": 50,
+ "leave": 59,
  "skipped": 275,
  "unjudged": 0,
- "pct_right": 98.9,
+ "pct_right": 96.7,
  "pct_wrong": 0,
- "pct_left": 1.1,
+ "pct_left": 3.3,
  "per_meaning": {
   "needs_sponsorship": {
    "answerable": 30,
@@ -45,6 +45,14 @@
    "leave": 0,
    "filled_wrongly": 0
   },
+  "worked_here_before": {
+   "answerable": 23,
+   "right": 17,
+   "wrong": 0,
+   "left": 6,
+   "leave": 0,
+   "filled_wrongly": 0
+  },
   "citizen": {
    "answerable": 20,
    "right": 20,
@@ -53,12 +61,12 @@
    "leave": 0,
    "filled_wrongly": 0
   },
-  "worked_here_before": {
-   "answerable": 17,
-   "right": 15,
+  "other_employer": {
+   "answerable": 0,
+   "right": 0,
    "wrong": 0,
-   "left": 2,
-   "leave": 0,
+   "left": 0,
+   "leave": 19,
    "filled_wrongly": 0
   },
   "based_in_country": {
@@ -83,14 +91,6 @@
    "wrong": 0,
    "left": 0,
    "leave": 0,
-   "filled_wrongly": 0
-  },
-  "other_employer": {
-   "answerable": 0,
-   "right": 0,
-   "wrong": 0,
-   "left": 0,
-   "leave": 10,
    "filled_wrongly": 0
   },
   "work_auth_status": {
@@ -296,27 +296,27 @@
  },
  "per_site": {
   "generic": {
-   "answerable": 105,
-   "right": 104,
+   "answerable": 109,
+   "right": 105,
    "wrong": 0,
-   "left": 1,
-   "leave": 40,
+   "left": 4,
+   "leave": 46,
    "filled_wrongly": 0
   },
   "workday": {
-   "answerable": 32,
-   "right": 31,
+   "answerable": 33,
+   "right": 32,
    "wrong": 0,
    "left": 1,
-   "leave": 2,
+   "leave": 3,
    "filled_wrongly": 0
   },
   "greenhouse": {
-   "answerable": 30,
+   "answerable": 31,
    "right": 30,
    "wrong": 0,
-   "left": 0,
-   "leave": 1,
+   "left": 1,
+   "leave": 2,
    "filled_wrongly": 0
   },
   "icims": {
@@ -324,7 +324,7 @@
    "right": 11,
    "wrong": 0,
    "left": 0,
-   "leave": 7,
+   "leave": 8,
    "filled_wrongly": 0
   }
  },
@@ -340,22 +340,22 @@
    "wrong": 0
   },
   "B": {
-   "questions": 181,
+   "questions": 190,
    "answerable": 1,
    "right": 1,
    "left": 0,
    "either": 65,
-   "leave": 115,
+   "leave": 124,
    "missing": 0,
    "wrong": 0
   },
   "C": {
-   "questions": 75,
+   "questions": 84,
    "answerable": 0,
    "right": 0,
    "left": 0,
    "either": 2,
-   "leave": 73,
+   "leave": 82,
    "missing": 0,
    "wrong": 0
   }

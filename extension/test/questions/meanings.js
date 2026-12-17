@@ -100,8 +100,9 @@ export const MEANINGS = {
   // A question only the user can answer (no profile fact says it).
   custom: { leave: "needs_you" },
   // A question about ANOTHER employer (a competitor, a client, an agency, a
-  // government, other positions): never this company's "worked / applied /
-  // relatives / referred here" answer (spec 085, O3).
+  // government, a nonprofit, other positions) or about no employer at all
+  // ("Have you worked remotely before?"): never this company's "worked /
+  // applied / relatives / referred here" answer (spec 085, O3).
   other_employer: { leave: "needs_you" },
   // Page furniture: a site menu, a language picker, a visibility setting.
   noise: { leave: "noise" },

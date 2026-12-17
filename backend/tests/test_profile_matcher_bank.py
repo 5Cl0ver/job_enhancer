@@ -1,8 +1,8 @@
 """The rules matcher over Job Catcher's question bank (spec 084, T008;
 data-model section 2.5; research D50 to D52).
 
-``extension/test/questions/public-bank.json`` (spec 057) holds 503 invented
-wordings (13 added by spec 085 O3: other employers, and this one), 275 of
+``extension/test/questions/public-bank.json`` (spec 057) holds 518 invented
+wordings (28 added by spec 085 O3: other employers, and this one), 275 of
 them look-alikes judged per invented applicant. Today's Job
 Catcher answers it with no wrong answer; the new path must not either. This
 runs ``RulesMatcher`` over every wording with the page's company "Larkspur"
@@ -293,8 +293,8 @@ def _score(run) -> tuple[dict, dict, list]:
 
 def test_the_bank_is_here():
     items = _items()
-    assert len(items) == 503
-    assert len({it["id"] for it in items}) == 503
+    assert len(items) == 518
+    assert len({it["id"] for it in items}) == 518
     assert sum(it["meaning"] == "trick" for it in items) == 275
 
 

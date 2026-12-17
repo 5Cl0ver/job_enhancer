@@ -1,6 +1,6 @@
 {
  "_note": "Spec 084 (T030): the server's rules (backend/tests/support/matcher_stub.py) on every question Job Catcher asked on test/real/*.html and test/fixtures/look-alikes-084.html, for the invented applicant e2e/support/applicant-084.json. Written by e2e/support/fake-api.js with REAL_RESOLVE=update; replayed in CI. Do not edit by hand.",
- "data_version": "279eea42cfbd868d3b8a17256ae6e3681e2b69e8e3dba3a5d268f5a920ba4c9b",
+ "data_version": "65d8f2fe5fcdeacc110fa0aea34561b92506a413d6d979acc93f20e68a1296d1",
  "answers": {
   "016581c11b5c84790359573ab95304166635c66c": {
    "question": {

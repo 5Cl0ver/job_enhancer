@@ -200,6 +200,11 @@
    "Have you ever worked for us before?",
    "Have you previously been employed by this company?"
   ],
+  "app.applied_before": [
+   "Have you applied before?",
+   "Have you ever applied before?",
+   "Have you previously applied?"
+  ],
   "app.why_company": [
    "Why are you interested in working here?",
    "What excites you about this role?",

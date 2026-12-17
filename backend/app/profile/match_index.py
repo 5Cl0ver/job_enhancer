@@ -140,6 +140,12 @@ async def build(db, user_id: uuid.UUID, rows: UserRows | None = None) -> dict:
     for cleaned, key in catalog.cleaned_examples().items():
         wordings[cleaned] = [key, "catalog_example"]
     for cleaned, key in shared:
+        # A shared wording for a field about this company (worked, applied,
+        # relatives, referred here) fills only when the question points at
+        # this company (spec 085, O3): the server reads the page's wording
+        # and company for that, Job Catcher's local match can't.
+        if key in d.here_fields:
+            continue
         if matcher.plain_link(cleaned, key, d):
             wordings[cleaned] = [key, "shared_wording"]
     for _, cleaned, key, _ in words:

@@ -7101,6 +7101,155 @@
    "kind": "combobox",
    "question": "Have you previously worked here?",
    "meaning": "worked_here_before"
+  },
+  {
+   "id": "other_employer-346",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you ever worked for a nonprofit before?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "other_employer"
+  },
+  {
+   "id": "other_employer-347",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Have you ever worked for a startup before?",
+   "meaning": "other_employer"
+  },
+  {
+   "id": "other_employer-348",
+   "site": "generic",
+   "kind": "select",
+   "question": "Have you ever worked for a hospital before?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "other_employer"
+  },
+  {
+   "id": "other_employer-349",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you ever worked for a contractor before?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "other_employer"
+  },
+  {
+   "id": "other_employer-350",
+   "site": "icims",
+   "kind": "select",
+   "question": "Have you previously worked for a partner company?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "other_employer"
+  },
+  {
+   "id": "other_employer-351",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Have you ever worked for a rival firm before?",
+   "meaning": "other_employer"
+  },
+  {
+   "id": "other_employer-352",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you worked remotely before?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "other_employer"
+  },
+  {
+   "id": "other_employer-353",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you ever worked for a subsidiary of Larkspur?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "other_employer"
+  },
+  {
+   "id": "other_employer-354",
+   "site": "generic",
+   "kind": "select",
+   "question": "Have you ever worked for a contractor of Larkspur?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "other_employer"
+  },
+  {
+   "id": "worked_here_before-355",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Have you ever worked for Larkspur as an employee, contractor, or through a staffing agency?",
+   "meaning": "worked_here_before"
+  },
+  {
+   "id": "worked_here_before-356",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you previously worked for Larkspur, including as a contractor through an agency?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "worked_here_before"
+  },
+  {
+   "id": "worked_here_before-357",
+   "site": "generic",
+   "kind": "select",
+   "question": "Have you previously worked for this agency?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "worked_here_before"
+  },
+  {
+   "id": "worked_here_before-358",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you ever been employed by this agency before?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "worked_here_before"
+  },
+  {
+   "id": "worked_here_before-359",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Have you ever worked for Larkspur under any other name?",
+   "meaning": "worked_here_before"
+  },
+  {
+   "id": "worked_here_before-360",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you previously worked for Larkspur or any of its clients?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "worked_here_before"
   }
  ]
 }
