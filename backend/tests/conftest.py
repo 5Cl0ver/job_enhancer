@@ -136,7 +136,7 @@ async def anon_client(db_session: AsyncSession):
 
 @pytest_asyncio.fixture
 async def ai_on(monkeypatch):
-    """AI is paused by default (spec 019 R13); tests of the AI routes turn it on."""
+    """AI writing on (the default since 2026-12-17); kept so tests say they need it."""
     from app.config import settings
 
     monkeypatch.setattr(settings, "ai_writing_on", True)

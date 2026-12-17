@@ -274,7 +274,12 @@ async def test_a_search_with_nothing_here_spends_nothing_and_skips_jsearch(
     assert used == 0
 
 
-async def test_paused_ai_is_refused_and_nothing_is_spent(client: AsyncClient):
+async def test_paused_ai_is_refused_and_nothing_is_spent(
+    client: AsyncClient, monkeypatch
+):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "ai_writing_on", False)  # paused on the server
     resume_id = await _resume(client)
     r = await client.post(
         "/v1/ai/generate",

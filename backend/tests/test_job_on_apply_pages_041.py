@@ -67,6 +67,7 @@ async def test_a_pass_never_writes_on_someone_elses_job(
 async def test_the_bundle_says_whether_ai_writing_is_on(
     client: AsyncClient, monkeypatch
 ):
+    monkeypatch.setattr(settings, "ai_writing_on", False)  # paused on the server
     first = (await client.get("/v1/autofill/bundle")).json()
     assert first["ai_writing"] is False
     monkeypatch.setattr(settings, "ai_writing_on", True)
