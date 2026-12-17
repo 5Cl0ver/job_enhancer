@@ -67,7 +67,8 @@ most.
 **Sure means all of these:** the AI picked that past question, sure, with the
 same polarity; the answer types fit; nothing tells the two apart locally
 (a number, a currency, a time zone, a place, a skill, who is asked about, a
-verb like relocate vs travel); no one-sided "not"/"unwilling" on a yes/no; the
+verb like relocate vs travel, a degree or kind of job, a name the short lists
+do not know such as Snowflake vs Databricks); no one-sided "not"/"unwilling" on a yes/no; the
 answer isn't a time-bound one older than 60 days; it is not an essay or over
 200 characters; and on the page it fits the box's own choices exactly (the
 same label, a decline, or a bare Yes/No; every item of a list; a plain number
@@ -94,3 +95,8 @@ AI pass; a box A has nothing for still does.
   session's answer-once step, the card (`AnswerOnceCard.tsx`); the app's admin
   switch and the My answers list. Real-key check:
   `backend/scripts/check_answer_once.py`.
+- **A review fix (same PR)**: the local check now also tells apart a degree
+  or kind of job (Bachelor's vs Master's, full-time vs part-time) and a name
+  the short lists don't know (Snowflake vs Databricks, React vs React
+  Native), so a model that wrongly calls them the same gives a card, never a
+  fill. The same tool in other words still fills.
