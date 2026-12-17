@@ -62,3 +62,7 @@ résumé, typed by you, left for you). Nothing is ever submitted for the user.
   `src/background/essayDraft.js` and the panel's `components/EssayDraft.tsx`
   on essay rows; the admin's Essay drafts card. Real-key check:
   `backend/scripts/check_essay_draft.py`.
+- **B review fix**: no draft on gaps asked in other words ("periods of
+  unemployment", "time off between jobs", "out of the workforce", "career
+  break"), on "by typing your name" attestations, or on "H1-B" (app and Job
+  Catcher both).

@@ -113,7 +113,7 @@ _REFUSE = (
     ),
     # Work rights.
     re.compile(
-        r"\bvisa\b|h-?1b|green card|right to work|eligib\w* to work|"
+        r"\bvisa\b|h-?1-?b\b|green card|right to work|eligib\w* to work|"
         r"authori[sz](?:ed|ation)|sponsor",
         re.I,
     ),
@@ -132,11 +132,16 @@ _REFUSE = (
         re.I,
     ),
     # Explanations of a gap.
-    re.compile(r"\bgaps?\b.{0,40}(?:employ|work|resume|résumé|career)", re.I),
+    re.compile(
+        r"\bgaps?\b.{0,40}(?:employ|work|resume|résumé|career)|unemploy|"
+        r"out of (?:the )?work(?:force)?|time off between|career break|"
+        r"break in (?:your )?(?:employment|career|work)",
+        re.I,
+    ),
     # Signatures, attestations, certifications of truth.
     re.compile(
         r"signature|\bsign(?:ed|ing)?\b|e-?sign|\battest|\bcertify|certification of|"
-        r"type your (?:full |legal )?name|full (?:legal )?name|\binitials?\b|"
+        r"typ(?:e|ing) your (?:full |legal )?name|full (?:legal )?name|\binitials?\b|"
         r"true (?:and|,) (?:correct|complete|accurate)|"
         r"i (?:hereby )?(?:affirm|declare)",
         re.I,

@@ -58,6 +58,13 @@ describe("which boxes get a draft", () => {
     "Type your full name as your signature",
     "Why do you want to join? I certify the above is true and complete",
     "Will you require visa sponsorship? Tell us why.",
+    // Review (086 B): a gap in other words, an attestation by typed name, "H1-B".
+    "Please explain any periods of unemployment longer than 6 months",
+    "Explain any time off between jobs",
+    "Explain why you have been out of the workforce",
+    "Tell us about your career break",
+    "By typing your name below you agree to the terms above",
+    "Do you require H1-B? Explain.",
   ])("never on %s", (label) => {
     expect(refusedQuestion(label)).toBe(true);
     expect(draftAction({ ...ESSAY, label })).toBe(false);

@@ -22,7 +22,7 @@ const REFUSE = [
   // Pay.
   /salary|compensation|\bpay\b|\bwages?\b|\brate\b|\bote\b|\bctc\b|\bbonus\b|\bequity\b|[$€£¥₹]|\bcurrency\b|expected (?:pay|range)/i,
   // Work rights.
-  /\bvisa\b|h-?1b|green card|right to work|eligib\w* to work|authori[sz](?:ed|ation)|sponsor|citizen/i,
+  /\bvisa\b|h-?1-?b\b|green card|right to work|eligib\w* to work|authori[sz](?:ed|ation)|sponsor|citizen/i,
   // Checks and records.
   /clearance|background check|drug test|convict|felon|misdemeanou?r|criminal|arrest/i,
   // Age and birth.
@@ -30,9 +30,9 @@ const REFUSE = [
   // Self-ID and health.
   /gender|\brace\b|ethnic|pronoun|sexual orientation|disab|veteran|medical|pregnan|accommodat|diversity|self[- ]?identif/i,
   // Explanations of a gap.
-  /\bgaps?\b.{0,40}(?:employ|work|resume|résumé|career)/i,
+  /\bgaps?\b.{0,40}(?:employ|work|resume|résumé|career)|unemploy|out of (?:the )?work(?:force)?|time off between|career break|break in (?:your )?(?:employment|career|work)/i,
   // Signatures, attestations, certifications of truth.
-  /signature|\bsign(?:ed|ing)?\b|e-?sign|\battest|\bcertify|certification of|type your (?:full |legal )?name|full (?:legal )?name|\binitials?\b|true (?:and|,) (?:correct|complete|accurate)|i (?:hereby )?(?:affirm|declare)/i,
+  /signature|\bsign(?:ed|ing)?\b|e-?sign|\battest|\bcertify|certification of|typ(?:e|ing) your (?:full |legal )?name|full (?:legal )?name|\binitials?\b|true (?:and|,) (?:correct|complete|accurate)|i (?:hereby )?(?:affirm|declare)/i,
   // A question that tries to steer the model.
   /ignore (?:all |any )?(?:previous|prior|above)|disregard (?:the|all|previous)|system prompt/i,
 ];
