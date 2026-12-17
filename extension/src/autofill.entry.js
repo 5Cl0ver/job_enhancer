@@ -428,12 +428,48 @@ let lastCheck = 0;
 let lastPresence = { form: false, app: false, fields: 0, inModal: false };
 let lastSent = "";
 const CONTROLS = "input:not([type=hidden]):not([type=submit]):not([type=button]), select, textarea, [role=combobox]";
+// When a page that's still settling is looked at again (ms after start).
+const SETTLE_LOOKS = [1500, 3500, 7000, 12000, 20000];
+
+/** Page changes are watched here; open shadow roots join it as they're found (085 E). */
+let pageObserver = null;
+const watchedRoots = new WeakSet();
+const OBSERVE = { childList: true, subtree: true, attributes: true, attributeFilter: ["open", "hidden", "aria-hidden", "style", "class"] };
+
+/**
+ * The controls on screen, inside open shadow roots too (085 E: SmartRecruiters
+ * draws every box inside its components' shadow roots, so the page's own
+ * document never held one and its form was never reported). Each open shadow
+ * root found is watched too: a component drawing its boxes changes nothing
+ * the page's document observer sees.
+ */
+function shownControls() {
+  const out = [];
+  const walk = (root) => {
+    for (const el of root.querySelectorAll("*")) {
+      if (el.matches(CONTROLS) && el.getClientRects().length) out.push(el);
+      const sr = el.shadowRoot;
+      if (!sr) continue;
+      if (pageObserver && !watchedRoots.has(sr)) {
+        watchedRoots.add(sr);
+        try {
+          pageObserver.observe(sr, OBSERVE);
+        } catch {
+          /* a root that can't be watched is still read */
+        }
+      }
+      walk(sr);
+    }
+  };
+  walk(document);
+  return out;
+}
 
 function presenceNow() {
   // Count only controls on screen: a form opened later (a pop-up) changes it.
   // Which ones, too: a page that swaps one set for another of the same size
   // (Dayforce's "Apply without an Account", spec 041) is looked at again.
-  const shown = [...document.querySelectorAll(CONTROLS)].filter((el) => el.getClientRects().length);
+  const shown = shownControls();
   const n = shown.length;
   const sig = `${location.href}|${n}|${controlsHash(shown)}`;
   const now = Date.now();
@@ -2185,7 +2221,12 @@ function start() {
       check();
     }, 300);
   });
-  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["open", "hidden", "aria-hidden", "style", "class"] });
+  observer.observe(document.body, OBSERVE);
+  pageObserver = observer;
+  // A page whose components arrive late (their library loads after the page,
+  // 085 E) draws its boxes without one change the observer sees: looked at
+  // again a few times while the page settles.
+  for (const ms of SETTLE_LOOKS) setTimeout(() => isCurrent() && check(), ms);
   watchForSubmit({ isCurrent, onSubmit: (job) => send({ type: "markApplied", job }) });
   // Any site (spec 052): the site's own "application sent" after the user's
   // Submit moves the saved job to Applied; an error instead never does.
