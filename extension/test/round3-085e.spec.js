@@ -18,7 +18,7 @@ import { ownDial, pickerDial } from "../src/autofill/classify/dial.js";
 import { readMeaning } from "../src/autofill/classify/meaningLibrary.js";
 import { pickCodeNote } from "../src/autofill/classify/precedence.js";
 import { asksForSeveral, profileKeyFor, profileValues } from "../src/autofill/classify/profileKeys.js";
-import { CHECK_NOTE, createResolveClient } from "../src/autofill/profile/resolveClient.js";
+import { createResolveClient } from "../src/autofill/profile/resolveClient.js";
 import { shownFields } from "../src/autofill/profile/save.js";
 import { collectFields } from "../src/autofill/scan.js";
 import { createSession } from "../src/autofill/session.js";
@@ -197,7 +197,9 @@ describe("a profile link never answers a request for several contributions (Hugg
     expect(valOf(doc, AREA)).toBe("");
   });
 
-  it("an AI link match on a plain link box is only \"please check\"", async () => {
+  // 087 FR-14: an AI match is never written, not even as "please check";
+  // it is only offered ("Which is this?"), never the value.
+  it("an AI link match on a plain link box is only offered, never written", async () => {
     const doc = new DOMParser().parseFromString(`<form><label for="gh">Where can we see your code?</label><input id="gh" type="text"></form>`, "text/html");
     const [field] = collectFields(doc.body, { visible: () => true });
     const send = vi.fn(async (msg) => ({ ok: true, ai: "used", matches: msg.questions.map((q) => ({ id: q.id, field_key: "links.github", layer: "ai", score: 0.9, decision: "fill", transform: null, runner_up: null, ai: null, answer: null })) }));
@@ -206,7 +208,8 @@ describe("a profile link never answers a request for several contributions (Hugg
     await d.wait();
     const fields = { "links.github": { value: GITHUB, value_text: GITHUB, source: "you", confirmed: true } };
     const got = d.decide(field, copyOf({ matcher: MATCHER, fields, job_fields: [], needs_confirm: [] }), () => null);
-    expect(got).toMatchObject({ values: [GITHUB], check: CHECK_NOTE });
+    expect(got).toMatchObject({ skip: "unsure_match", key: "links.github" });
+    expect(got.values).toBeUndefined();
   });
 });
 

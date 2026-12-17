@@ -222,3 +222,14 @@ def _no_real_database_for_smart_boost(monkeypatch):
         raise RuntimeError("no real database in tests")
 
     monkeypatch.setattr(ai_boost, "_sessions", _refuse)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_ai_bucket():
+    """The one shared AI bucket and its breaker (spec 087, ai_bucket) are
+    process-wide: every test starts with them full and closed."""
+    from app.services import ai_bucket
+
+    ai_bucket.reset()
+    yield
+    ai_bucket.reset()

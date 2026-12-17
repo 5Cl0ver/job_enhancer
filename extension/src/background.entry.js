@@ -1112,7 +1112,11 @@ async function postApp(path, body, signal) {
   });
   return res.ok ? await res.json().catch(() => null) : null;
 }
-const answerOnce = createAnswerOnce({ post: (body, signal) => postApp("/v1/answers/answer-once", body, signal) });
+// Two calls a page (087 FR-18): the rules fast, then the AI's cards later.
+const answerOnce = createAnswerOnce({
+  post: (body, signal) => postApp("/v1/answers/answer-once", body, signal),
+  postAi: (body, signal) => postApp("/v1/answers/answer-once/ai", body, signal),
+});
 /** One pair's verdict (086 A): never a value. */
 function sendOnceVerdict(v, site) {
   if (!v?.question || !v.field_key || !["same", "different"].includes(v.verdict) || !["ai", "you"].includes(v.by)) return Promise.resolve(null);
@@ -4178,6 +4182,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const job = tabId != null ? fillJobs.get(tabId) : null;
         const about = { saved_job_id: job?.saved_job_id || msg.saved_job_id || null, company: msg.company || null };
         sendResponse({ ok: true, ...(await answerOnce.ask(Array.isArray(msg.rows) ? msg.rows : [], about)) });
+      } else if (msg.type === "answerOnceAi") {
+        // Phase 2 (087): the AI's cards for the same page, later; never a fill.
+        const tabId = sender.tab?.id;
+        const job = tabId != null ? fillJobs.get(tabId) : null;
+        const about = { saved_job_id: job?.saved_job_id || msg.saved_job_id || null, company: msg.company || null };
+        sendResponse({ ok: true, ...(await answerOnce.askAi(Array.isArray(msg.rows) ? msg.rows : [], about)) });
       } else if (msg.type === "answerOnceNoticed") {
         // Meaning fills kept or changed as the user moved on: `ai` only.
         const list = (Array.isArray(msg.verdicts) ? msg.verdicts : []).filter((v) => v?.by === "ai").slice(0, 50);

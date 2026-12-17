@@ -2,8 +2,10 @@
 data-model 2.3 step 11, research D30 to D32).
 
 Only questions the rules left at ``fallback`` are asked, only when
-``may_suggest`` allows them and the AI switch is on. A sure answer gives
-``check``, an unsure one ``ask``, never ``fill``. Step 2's fit check, step 8's
+``may_suggest`` allows them and the AI switch is on. Every AI answer is
+``ask`` (spec 087 FR-14: a sure one used to be ``check``; the AI said "sure,
+same" on 26% of hard negatives, so it never fills or fills to check), a sure
+one with the higher score; never ``fill``. Step 2's fit check, step 8's
 subject drop and the negation guard apply to the AI's answer too; every other
 question's decision is the matcher's, unchanged.
 
@@ -155,7 +157,7 @@ SHOE = _q("s", "Shoe size", kind="select", options=("8", "9"))
 # ── sure, unsure, none ─────────────────────────────────────────────────────
 
 
-async def test_a_sure_answer_is_check_with_the_answer(client, ai_on, fake, db_session):
+async def test_a_sure_answer_is_only_ask(client, ai_on, fake, db_session):
     await write.set_answer(db_session, ai_on.id, "avail.on_site", True, source="you")
     await db_session.commit()
     f = fake(pick=lambda q: ("avail.on_site", True))
@@ -166,12 +168,12 @@ async def test_a_sure_answer_is_check_with_the_answer(client, ai_on, fake, db_se
         "field_key": "avail.on_site",
         "layer": "ai",
         "score": 0.8,
-        "decision": "check",
+        "decision": "ask",
         "transform": None,
         "runner_up": None,
         "ai": "used",
     }
-    assert m["answer"]["value"] is True
+    assert m["answer"] is None  # an offer carries no value (087)
     assert body["ai"] == "used"
     assert len(f.calls) == 1
 
@@ -206,14 +208,14 @@ async def test_none_stays_fallback(client, ai_on, fake):
 
 
 async def test_the_ai_never_fills(client, ai_on, fake):
-    """Whatever the model says, an AI match is check or ask (D32)."""
+    """Whatever the model says, an AI match is ask (D32, 087 FR-14)."""
     fake(pick=lambda q: ("contact.first_name", True))
     qs = [
         _q(1, "Name you'd like on your badge", kind="text", options=()),
         _q(2, "Which team would you like to join?", kind="text", options=()),
     ]
     for m in (await _resolve(client, *qs))["matches"]:
-        assert m["layer"] == "ai" and m["decision"] == "check"
+        assert m["layer"] == "ai" and m["decision"] == "ask"
 
 
 async def test_a_second_call_is_served_from_the_cache(client, ai_on, fake):
@@ -222,7 +224,7 @@ async def test_a_second_call_is_served_from_the_cache(client, ai_on, fake):
     body = await _resolve(client, ONSITE)
     assert len(f.calls) == 1
     assert body["ai"] == "cache" and body["matches"][0]["ai"] == "cache"
-    assert body["matches"][0]["decision"] == "check"
+    assert body["matches"][0]["decision"] == "ask"
 
 
 # ── the AI's answer passes the matcher's checks ────────────────────────────

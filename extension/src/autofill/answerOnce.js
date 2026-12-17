@@ -11,7 +11,8 @@
 //   of ticks: every stored item must fit. A plain number into ranges: only
 //   inside exactly one range. Free text: 200 characters at most.
 // - `decideBox(box, d)`: `fill` only for the app's fill AND a closed fit;
-//   anything less is a card (the user taps "Use it").
+//   anything less is a card (the user taps "Use it"). A row the AI offered
+//   (`source: "ai"`) is a card at most, whatever it says (spec 087 FR-14).
 // - `cardOf(d)` / `cardText(card)`: "On <site> (<date>) you answered
 //   "<past question>": <answer>. Use it here?"
 // - `originOf(d)`: where a reused answer came from (`your_answer`).
@@ -132,6 +133,7 @@ export function decideBox(box, d) {
   if (!d || (d.decision !== "fill" && d.decision !== "card")) return { action: "none" };
   if (!d.field_key || d.value == null) return { action: "none" };
   if (d.decision === "card") return { action: "card", why: d.why || "card" };
+  if (d.source === "ai") return { action: "card", why: "ai" }; // the AI never fills (087)
   const fit = fitValue(box, d);
   return fit.ok ? { action: "fill", value: fit.value } : { action: "card", why: fit.why };
 }

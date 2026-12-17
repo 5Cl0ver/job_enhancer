@@ -1999,7 +1999,12 @@ export function createSession(deps) {
   // and it fits the box closed-world (autofill/answerOnce.js), else gets a
   // card ("On <site> (<date>) you answered …: … Use it here?"). A box filled
   // or carded here is never sent to the AI pass (`onceTaken`).
+  // Two calls (spec 087 FR-18): the rules' answer comes at once; when the
+  // app says the AI may add cards (`ai: "later"`), a second call is made
+  // without holding up the fill, and its cards (never a fill) are put on the
+  // rows still open when they arrive (`later`, a promise of how many).
   const onceTaken = new Set();
+  let onceRun = 0;
   /** id → {field, question, field_key, value}: the meaning fills of the last press. */
   const onceFilled = new Map();
   /** Verdicts already sent for this page (question + field). */
@@ -2008,6 +2013,7 @@ export function createSession(deps) {
   async function answerOnce(leftovers, about = {}, { busy = null } = {}) {
     onceTaken.clear();
     onceFilled.clear();
+    const run = ++onceRun;
     const rows = [];
     for (const f of leftovers || []) {
       if (rows.length >= 50) break;
@@ -2025,6 +2031,7 @@ export function createSession(deps) {
     if (!res?.ok || !res.on) return { asked: rows.length, filled: 0, carded: 0, reason: res?.reason || "unavailable" };
     let n = 0;
     let cards = 0;
+    const filledNow = new Set();
     for (const { f, row } of rows) {
       const d = res.decisions?.[row.id];
       const act = decideBox(row, d);
@@ -2044,6 +2051,7 @@ export function createSession(deps) {
           const e = filled.get(f.id)?.entry;
           if (e) Object.assign(e, { origin: originOf(d), once: cardOf(d) });
           onceFilled.set(f.id, { field: f, question: row.question, field_key: d.field_key, value: act.value });
+          filledNow.add(f.id);
           continue;
         }
       }
@@ -2054,7 +2062,28 @@ export function createSession(deps) {
         cards++;
       }
     }
-    return { asked: rows.length, filled: n, carded: cards };
+    const rest = rows.filter((x) => !filledNow.has(x.f.id));
+    const later = res.ai === "later" && rest.length ? onceAiCards(run, rest, about) : null;
+    return { asked: rows.length, filled: n, carded: cards, ...(later ? { later } : {}) };
+  }
+
+  /** Phase 2 (087): the AI's cards, put on the rows still open. Never fills. */
+  async function onceAiCards(run, rest, about) {
+    const res = await send({ type: "answerOnceAi", rows: rest.map((x) => x.row), saved_job_id: about.saved_job_id || null, company: about.company || null }).catch(() => null);
+    if (run !== onceRun || !res?.ok || !res.on) return 0;
+    let cards = 0;
+    for (const { f, row } of rest) {
+      const d = res.decisions?.[row.id];
+      if (!d || d.decision !== "card") continue;
+      // Still open: not filled since, nothing typed, not the user's.
+      if (filled.has(f.id) || hasValue(f) || userEdited(f.el)) continue;
+      const left = needYou.get(f.id);
+      if (!left) continue;
+      onceTaken.add(f.id);
+      Object.assign(left.item, { once: { ...cardOf(d), question: row.question, ...(d.source === "ai" ? { source: "ai" } : {}) } });
+      cards++;
+    }
+    return cards;
   }
 
   /** When the user moves on (086 A): each meaning fill kept as it was (`same` by `ai`) or changed (`different` by `ai`), once a page. */

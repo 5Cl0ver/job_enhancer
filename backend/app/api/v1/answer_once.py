@@ -1,10 +1,15 @@
 """Answer once (spec 086 A): a past answer reused by meaning on any site.
 
-POST /v1/answers/answer-once — one call a page from Job Catcher: the open
-boxes (a short id, the question, the box kind, its choices) → per box
-``fill`` / ``card`` / ``none`` with the user's own past answer and where
-and when it was given. The AI sees the new question and the user's past
-QUESTION wordings only, never a value (``app.profile.answer_once``).
+POST /v1/answers/answer-once — phase 1, one call a page from Job Catcher:
+the open boxes (a short id, the question, the box kind, its choices) → per
+box ``card`` / ``none`` with the user's own past answer and where and when
+it was given, from the rules only (no AI call, fast). ``ai: "later"`` says
+phase 2 may add cards.
+
+POST /v1/answers/answer-once/ai — phase 2 (spec 087 FR-18): the same boxes,
+the rules and then the AI's cards (8 s at most for the page). The AI sees
+the new question and the user's past QUESTION wordings only, never a value,
+and never fills (``app.profile.answer_once``). The switch is read again.
 
 POST /v1/answers/answer-once/verdict — what the user (``you``: "Use it",
 "Not the same question") or a kept fill (``ai``) says a pair means.
@@ -62,6 +67,23 @@ async def answer_once(
     user: User = Depends(get_user_or_pass),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    return await _phase(db, user, body, svc.run_rules)
+
+
+@router.post("/answer-once/ai")
+@_limiter.limit("30/minute")
+async def answer_once_ai(
+    request: Request,
+    body: AnswerOnceIn,
+    user: User = Depends(get_user_or_pass),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    return await _phase(db, user, body, svc.run)
+
+
+async def _phase(db, user: User, body: AnswerOnceIn, run) -> dict:
+    # Read at every call (087): admin's switch or the AI kill takes effect
+    # between a page's two calls.
     state = await sw.state_for(db, user)
     if not state["on"] or not await store_switch.uses_store(db, user):
         return {"on": False, "ai": "off", "past": 0, "boxes": []}
@@ -74,7 +96,7 @@ async def answer_once(
         )
         for b in body.boxes
     ]
-    out = await svc.run(
+    out = await run(
         db,
         user,
         boxes,

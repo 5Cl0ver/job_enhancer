@@ -84,6 +84,30 @@ test("a sure match fills with where it came from; a close one is a card, and Use
   await Promise.all([page.close(), panel.close()]);
 });
 
+// 087 PR 1: the AI's rows come from the second call, later, and only ever
+// as cards: an AI "fill" (planted in the fake) is never written.
+test("the AI's card arrives later on its own call, and an AI fill is never written", async () => {
+  api.state.answerOnce = {
+    "Series 7": { decision: "fill", why: "sure", source: "ai", field_key: "custom.seriesaa", value: "Yes", from: { site: SITE_A, wording: "Do you hold a Series 7?", answered_at: "2026-12-02T10:00:00+00:00" } },
+    [HOURS]: { decision: "card", why: "ai", source: "ai", field_key: "custom.hoursaaa", value: ZONE, from: { site: SITE_A, wording: "Which hours can you work?", answered_at: "2026-12-02T10:00:00+00:00" } },
+  };
+  const page = await ext.context.newPage();
+  await page.goto(lab.url("/fixtures/answer-once-wealthfront-r2.html"));
+  const res = await ext.autofill(page);
+  expect(res.ok).toBe(true);
+  await expect.poll(() => api.calls(`${ONCE}/ai`).length, { timeout: 15000 }).toBe(1);
+  expect(api.calls(ONCE)).toHaveLength(1);
+  expect(JSON.stringify(api.calls(`${ONCE}/ai`)[0].body)).not.toContain(PERSON.email);
+  const panel = await panelFor(page);
+  await openList(panel, /^Need you/);
+  const row = panel.getByRole("listitem").filter({ hasText: HOURS });
+  await expect(row.getByTestId("once-card")).toContainText(`you answered "Which hours can you work?": ${ZONE}. Use it here?`, { timeout: 10000 });
+  // The AI's "fill": never written, and no card for it either.
+  await expect(panel.getByRole("listitem").filter({ hasText: SERIES }).getByTestId("once-card")).toHaveCount(0);
+  await expect(page.locator('input[type="checkbox"][value="Yes"]')).not.toBeChecked();
+  await Promise.all([page.close(), panel.close()]);
+});
+
 test("switched off: nothing filled or offered, the boxes stay the user's", async () => {
   api.state.answerOnce = null;
   const page = await ext.context.newPage();

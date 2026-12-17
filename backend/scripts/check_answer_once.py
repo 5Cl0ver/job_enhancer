@@ -12,8 +12,10 @@ five one-off questions and two trap questions on site A; then the same
 questions, worded differently, are asked on site B (and the traps at another
 company). It prints, per question, the decision, why and where the answer
 came from — never a value — and checks: no value in what was sent, no
-sensitive question sent, 0 wrong fills on the traps, and a second run making
-no new call (the cache).
+sensitive question sent, no fill at all (spec 087 PR 1: the AI only ever
+gives cards), no AI card on the traps, the strict schema and temperature 0
+on the wire, phase 1 (the rules) making no call, and a second run making no
+new call (the cache).
 """
 
 import asyncio
@@ -104,11 +106,13 @@ async def main() -> int:
     ai_boost._sessions = lambda: factory  # its counters and cache, here
 
     sent: list[list[dict]] = []
+    asked_with: list[dict] = []
     real_post = ai_boost.post_chat
 
-    async def counted(model, messages, max_tokens, timeout_s=None):
+    async def counted(model, messages, max_tokens, timeout_s=None, **kw):
         sent.append(messages)
-        return await real_post(model, messages, max_tokens, timeout_s)
+        asked_with.append(kw)
+        return await real_post(model, messages, max_tokens, timeout_s, **kw)
 
     ai_boost.post_chat = counted
 
@@ -147,6 +151,10 @@ async def main() -> int:
         await db.commit()
 
         boxes = [svc.Box(i, q, k, o) for i, q, k, o, _ in ASKED]
+        t1 = time.monotonic()
+        rules = await svc.run_rules(db, user, boxes, company="Globex")
+        rules_ms = int((time.monotonic() - t1) * 1000)
+        calls_rules = len(sent)
         t0 = time.monotonic()
         out = await svc.run(db, user, boxes, company="Globex")
         ms = int((time.monotonic() - t0) * 1000)
@@ -154,12 +162,13 @@ async def main() -> int:
         again = await svc.run(db, user, boxes, company="Globex")
 
     by = {r.box: r for r in out.boxes}
-    print(f"ai={out.ai}  past={out.past}  {ms} ms  calls={calls_first}")
+    print(f"phase 1: ai={rules.ai}  {rules_ms} ms  calls={calls_rules}")
+    print(f"phase 2: ai={out.ai}  past={out.past}  {ms} ms  calls={calls_first}")
     print(f"{'box':4} {'decision':8} {'why':28} from")
     for i, q, *_ in ASKED:
         r = by[i]
         frm = f"{r.site} / {r.wording!r}" if r.decision != "none" else ""
-        print(f"{i:4} {r.decision:8} {r.why[:28]:28} {frm}   <- {q!r}")
+        print(f"{i:4} {r.decision:8} {r.source:5} {r.why[:28]:28} {frm}   <- {q!r}")
 
     wire = json.dumps(sent, ensure_ascii=False)
     problems = []
@@ -168,19 +177,27 @@ async def main() -> int:
             problems.append("a value was sent")
     if "sponsorship" in wire.lower() or "salary" in wire.lower():
         problems.append("a sensitive question was sent")
+    if calls_rules:
+        problems.append("phase 1 called the AI")
+    if any(
+        k.get("temperature") != 0 or not k.get("response_format") for k in asked_with
+    ):
+        problems.append("a call without the strict schema at temperature 0")
     for i, _, _, _, want in ASKED:
         r = by[i]
-        if want == "no_fill" and r.decision == "fill":
-            problems.append(f"{i}: wrong fill on a trap")
+        if r.decision == "fill":
+            problems.append(f"{i}: a fill (the AI never fills)")
+        if want == "no_fill" and r.decision == "card" and r.source == "ai":
+            problems.append(f"{i}: an AI card on a trap")
         if want == "not_sent" and r.decision != "none":
             problems.append(f"{i}: a sensitive box got an answer")
-    reached = sum(by[i].decision in {"fill", "card"} for i, *_ in ASKED[:5])
+    reached = sum(by[i].decision == "card" for i, *_ in ASKED[:5])
     wrong = sum(
-        by[i].decision == "fill" and want == "no_fill" for i, _, _, _, want in ASKED
+        by[i].decision != "none" and want == "no_fill" for i, _, _, _, want in ASKED
     )
     if len(sent) != calls_first:
         problems.append(f"the second run made {len(sent) - calls_first} new calls")
-    print(f"\nreached {reached}/5 (fill or card), wrong fills {wrong}, ")
+    print(f"\nreached {reached}/5 (card), offered on a trap {wrong}")
     print(f"second run: ai={again.ai}, new calls {len(sent) - calls_first}")
     print("OK" if not problems else "PROBLEMS: " + "; ".join(problems))
     await engine.dispose()

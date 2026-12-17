@@ -4,6 +4,12 @@ Every test fakes NVIDIA (``ai_boost._transport`` is an httpx.MockTransport
 whose "model" reads the packet and answers like a model would), so nothing
 reaches the network. Each test fails on origin/main (the route, the module
 and the guard don't exist there).
+
+Spec 087 PR 1 (test_answer_once_safe_087.py): the AI never fills, so every
+"fill" these tests expected from the AI is now a "card" (FR-14), and a local
+veto (verb, name, negation, an opposite polarity) is now nothing at all
+instead of a card (US4: a local veto always wins). The AI step is phase 2,
+``POST …/answer-once/ai``: ``ask`` calls it.
 """
 
 import json
@@ -28,6 +34,7 @@ from app.services import ai_boost
 from app.services.users import create_user
 
 URL = "/v1/answers/answer-once"
+AI_URL = "/v1/answers/answer-once/ai"
 VERDICT = "/v1/answers/answer-once/verdict"
 UNIQUE = "ZQX-unique-7731"
 SITE_A = "jobs.alpha-hire.example"
@@ -161,7 +168,8 @@ async def teach_job(
 
 
 async def ask(client, *boxes, **body) -> dict:
-    r = await client.post(URL, json={"boxes": list(boxes), **body})
+    """Phase 2 (the rules, then the AI's cards): what these tests are about."""
+    r = await client.post(AI_URL, json={"boxes": list(boxes), **body})
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -191,7 +199,7 @@ async def _saved_job(db, user, company, title="Engineer"):
 
 
 # ── 1. Pacific Time ───────────────────────────────────────────────────────
-async def test_pacific_time_fills_across_sites_and_no_value_is_sent(
+async def test_pacific_time_is_a_card_across_sites_and_no_value_is_sent(
     client, on, db_session, brain
 ):
     await _saved_job(db_session, on, "Larkspur Quillworks")
@@ -208,7 +216,7 @@ async def test_pacific_time_fills_across_sites_and_no_value_is_sent(
     brain.think = pick_by("comfortable working Pacific")
     body = await ask(client, box("b1", "Can you work PST business hours?"))
     (r,) = body["boxes"]
-    assert r["decision"] == "fill", r
+    assert r["decision"] == "card" and r["source"] == "ai", r  # 087: never a fill
     assert r["value"] == UNIQUE
     assert r["from"]["site"] == SITE_A
     assert r["from"]["wording"] == "Are you comfortable working Pacific Time hours?"
@@ -242,7 +250,7 @@ async def test_relocate_is_never_filled_into_travel(client, on, db_session, brai
             client, box("b1", "Are you willing to travel?", "radio", ["Yes", "No"])
         )
     )["boxes"]
-    assert r["decision"] == "card" and "verb" in r["why"]
+    assert r["decision"] == "none" and "verb" in r["why"]  # 087: a veto wins
 
 
 # ── 3. Worked here before ─────────────────────────────────────────────────
@@ -255,7 +263,7 @@ async def test_worked_here_only_at_that_company(client, on, db_session, brain):
     (r,) = (await ask(client, q, company="Globex"))["boxes"]
     assert r["decision"] == "none" and brain.calls == []
     (r,) = (await ask(client, q, company="Acme Corp"))["boxes"]
-    assert r["decision"] == "fill" and r["value"] == "No"
+    assert r["decision"] == "card" and r["value"] == "No"  # 087: never a fill
 
 
 # ── 4. Spouse vs you ──────────────────────────────────────────────────────
@@ -271,7 +279,7 @@ async def test_a_spouse_question_is_dropped(client, on, db_session, brain):
 
 # ── 5. Polarity ───────────────────────────────────────────────────────────
 @pytest.mark.parametrize("polarity", ["same", "opposite"])
-async def test_a_negation_flip_is_a_card(client, on, db_session, brain, polarity):
+async def test_a_negation_flip_is_nothing(client, on, db_session, brain, polarity):
     await teach(
         db_session,
         on,
@@ -283,7 +291,8 @@ async def test_a_negation_flip_is_a_card(client, on, db_session, brain, polarity
     brain.think = pick_by("travel", polarity=polarity)
     q = box("b1", "Are you unwilling to travel?", "radio", ["Yes", "No"])
     (r,) = (await ask(client, q))["boxes"]
-    assert r["decision"] == "card"
+    # 087: a negation (a local veto) or an opposite polarity is nothing.
+    assert r["decision"] == "none"
     assert ("negation" in r["why"]) or ("polarity" in r["why"])
 
 
@@ -494,7 +503,10 @@ async def test_an_invented_or_other_questions_handle_is_ignored(
         box("b1", "Would you work remotely?", "radio", ["Yes", "No"]),
         box("b2", "Earliest date you could begin work?", "date"),
     )
-    assert [r["decision"] for r in body["boxes"]] == ["none", "none"]
+    # 087: an invalid pick is the AI finding nothing; the rules' own card
+    # for a close wording (b2) stands, never one from the AI.
+    assert [r["decision"] for r in body["boxes"]] == ["none", "card"]
+    assert all(r["source"] == "rules" for r in body["boxes"])
 
 
 async def test_another_questions_handle_is_dropped(client, on, db_session, brain):
@@ -696,8 +708,8 @@ async def test_a_changed_value_blocks_fill_and_not_the_same_blocks_all(
     )
     brain.think = pick_by("Pacific")
     q = box("b1", "Can you work PST business hours?")
-    assert (await ask(client, q))["boxes"][0]["decision"] == "fill"
-    # The user changed that fill: "different" by the AI blocks the fill only.
+    assert (await ask(client, q))["boxes"][0]["decision"] == "card"  # 087
+    # The user changed that fill: "different" by the AI marks the card.
     await client.post(
         VERDICT,
         json={
@@ -738,7 +750,7 @@ async def test_a_changed_value_blocks_fill_and_not_the_same_blocks_all(
     assert (
         await client.delete(f"/v1/answers/answer-once/pairs/{pair['id']}")
     ).status_code == 200
-    assert (await ask(client, q))["boxes"][0]["decision"] == "fill"
+    assert (await ask(client, q))["boxes"][0]["decision"] == "card"  # 087
 
 
 async def test_a_private_question_is_never_remembered(client, on, db_session):
@@ -771,13 +783,13 @@ async def test_the_cache_is_per_question_and_per_user(
     )
     brain.think = pick_by("Pacific")
     q = box("b1", "Can you work PST business hours?")
-    assert (await ask(client, q))["boxes"][0]["decision"] == "fill"
-    assert (await ask(client, q))["boxes"][0]["decision"] == "fill"
+    assert (await ask(client, q))["boxes"][0]["decision"] == "card"  # 087
+    assert (await ask(client, q))["boxes"][0]["decision"] == "card"
     assert len(brain.calls) == 1
     # An unrelated answer saved between pages: still no new call.
     await write.set_answer(db_session, on.id, "contact.phone", "555-0100", source="you")
     await db_session.commit()
-    assert (await ask(client, q))["boxes"][0]["decision"] == "fill"
+    assert (await ask(client, q))["boxes"][0]["decision"] == "card"
     assert len(brain.calls) == 1
     # Only handles and verdicts are kept, never a value or a wording.
     rows = list(
@@ -799,7 +811,7 @@ async def test_the_cache_is_per_question_and_per_user(
         db_session, other, "Are you comfortable working Pacific Time hours?", "No"
     )
     out = await svc.run(db_session, other, [svc.Box("b1", q["question"])])
-    assert out.boxes[0].decision == "fill"
+    assert out.boxes[0].decision == "card"
     assert len(brain.calls) == 2
 
 
@@ -953,13 +965,13 @@ async def test_an_unknown_tool_is_never_filled_into_another(
     brain.think = pick_by("Snowflake")  # the model wrongly calls them the same
     q = "How many years of experience do you have with Databricks?"
     (r,) = (await ask(client, box("b1", q)))["boxes"]
-    assert r["decision"] == "card" and "name" in r["why"], r
+    assert r["decision"] == "none" and "name" in r["why"], r  # 087: a veto wins
 
 
-async def test_the_same_tool_in_other_words_still_fills(client, on, db_session, brain):
+async def test_the_same_tool_in_other_words_is_a_card(client, on, db_session, brain):
     await teach(
         db_session, on, "Do you have experience with Snowflake?", "Yes, 3 years"
     )
     brain.think = pick_by("Snowflake")
     (r,) = (await ask(client, box("b1", "Have you worked with Snowflake?")))["boxes"]
-    assert r["decision"] == "fill" and r["value"] == "Yes, 3 years", r
+    assert r["decision"] == "card" and r["value"] == "Yes, 3 years", r  # 087

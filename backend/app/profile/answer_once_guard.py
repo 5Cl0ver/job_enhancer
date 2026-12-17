@@ -33,6 +33,14 @@ _SENSITIVE = re.compile(
     r"\bbonus|\bequity\b|[$€£¥₹]|\busd\b|\beur\b|\bgbp\b|"
     r"\bvisa\b|h-?1b|green card|right to work|eligib\w* to work|authori[sz]\w*|"
     r"\bsponsor|citizen|immigra|"
+    # Residence and visa words (087 T109): "Singapore Citizen or PR",
+    # "permanent resident", work permits and passes, EAD, OPT / CPT, the
+    # visa classes, a stay's "status".
+    r"permanent resid|\bresidency\b|\bpr\b(?=\s*(?:status|holder|card|\?|$|/|,|\)))|"
+    r"work (?:permit|pass)|employment pass|permit to work|\bead\b|"
+    r"\bopt\b(?!\s*-?\s*(?:in|out)\b)|\bcpt\b|"
+    r"\b(?:h-?4|l-?1|l-?2|e-?3|o-?1|j-?1|f-?1)\b|\btn (?:visa|status)\b|"
+    r"\bwork status\b|\bimmigration status\b|"
     r"clearance|background check|drug (?:test|screen)|convict|felon|"
     r"misdemeanou?r|criminal|arrest|\boffen[cs]e|"
     r"\bage\b|\b(?:18|21)\b|\bbirth|\bdob\b|how old|"
@@ -130,11 +138,18 @@ _OTHERS = {
 _WORD = re.compile(r"[a-z]+")
 
 
+# Words that name the user's own details, not another person (087 T109):
+# "Family Name" is the user's last name, "family leave" their own.
+_OWN_PHRASES = re.compile(
+    r"\bfamily[\s-]+name|\bfamily[\s-]+(?:leave|status)\b|\bparent[\s-]+company",
+    re.I,
+)
+
+
 def subject(text: str | None) -> frozenset[str]:
     """Who else the question is about (empty: the user)."""
-    return frozenset(
-        _OTHERS[w] for w in _WORD.findall(str(text or "").lower()) if w in _OTHERS
-    )
+    t = _OWN_PHRASES.sub(" ", str(text or ""))
+    return frozenset(_OTHERS[w] for w in _WORD.findall(t.lower()) if w in _OTHERS)
 
 
 # ── what tells two alike wordings apart (R3) ──────────────────────────────

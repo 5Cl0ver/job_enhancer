@@ -95,12 +95,13 @@ def test_the_ais_list_answer_is_only_offered_unless_a_list_is_asked():
     # No list asked ("Anything else we should know about your background?"): offered.
     m = _ai("Tell us about your background")
     assert (m.field_key, m.decision) == ("exp.skills", "ask")
-    # A list asked: "please check", as before.
+    # A list asked: offered too, at the sure score (087 FR-14: an AI answer
+    # is never "please check" any more, only offered).
     m = _ai("Please list your technical skills")
-    assert (m.field_key, m.decision) == ("exp.skills", "check")
-    # Any other field: as before.
+    assert (m.field_key, m.decision, m.score) == ("exp.skills", "ask", 0.8)
+    # Any other field: offered, never checked (087).
     m = _ai("Website", key="links.portfolio")
-    assert m.decision == "check"
+    assert m.decision == "ask"
 
 
 # ── a site's own job search box ──────────────────────────────────────────

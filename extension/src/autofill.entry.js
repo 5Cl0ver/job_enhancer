@@ -970,15 +970,18 @@ async function fill(auto, nonce = null) {
   // marked to check. Off, a timeout or a failure: those stay for the user.
   // (A run the user isn't at fills the same way, by the same rules; Chrome's
   // own typing stays off there, 071 B.)
-  // Answer once (spec 086 A): what the user answered before, in any wording
-  // on any site, before the AI pass — the app's sure match that fits the box
-  // fills, anything less is a card; neither is ever sent to the AI pass.
+  // Answer once (spec 086 A, 087): what the user answered before, in any
+  // wording on any site, before the AI pass — the rules' sure match that
+  // fits the box fills, anything less is a card; neither is ever sent to the
+  // AI pass. The AI only ever adds cards, later.
   if (leftovers.length) {
     const once = await stillFilling(() => session.answerOnce(leftovers, { saved_job_id: copy.savedJobId || null, company: copy.company || null }, { busy: writingBoxes })).catch(() => null);
     if (once?.filled || once?.carded) {
       if (once.filled) await settled();
       report();
     }
+    // The AI's cards (087), later: never awaited by the fill, never a fill.
+    if (once?.later) once.later.then((n) => n && report()).catch(() => {});
   }
   if (copy.smartBoost && leftovers.length) {
     const out = await stillFilling(() =>

@@ -23,21 +23,27 @@ rules, the user's taught boxes and the catalog left). For each box:
    larger of word overlap and letter-trigram likeness of the cleaned
    wordings; the top 6 at 0.20 or more, or, for a user with 40 or fewer
    past questions, the top 6 whatever the score.
-3. **AI** (once a page, at most 20 questions, 4 s; only with the switch's
-   ``ai`` on and the person's Smart boost): the new wording and choices and
-   the shortlist's wordings and choices — the person and their saved jobs'
-   companies taken out, never a value, never a site — and the AI says which
-   one means the same (``pick``), whether a "yes" means the same on both
-   (``polarity``), ``sure`` and ``topic_sensitive``. Kept per question for 7
-   days, keyed by the user, the question, its choices and its shortlist.
-4. **Decision** (``decide``): ``fill`` only when the AI is sure, the
-   polarity is the same, the types fit, no local veto (numbers, currency,
-   time zone, place, skill, verb, a one-sided negation on a yes/no, an
-   answer gone stale, an essay, a long text, a change the user made after
-   an earlier meaning fill) — the extension still needs the value to fit
-   the box's own choices exactly. Anything less is a ``card`` ("On <site>
-   (<date>) you answered …: … Use it here?"). With no AI, a local score of
-   0.60 or more is a card; nothing below.
+3. **Rules** (phase 1, ``run_rules``, ``POST /v1/answers/answer-once``, no
+   AI, fast): a local score of 0.60 or more is a card; nothing below.
+4. **AI cards** (phase 2, ``run``, ``POST /v1/answers/answer-once/ai``;
+   only with the switch's ``ai`` on and the person's Smart boost; spec 087
+   PR 1): the new wording and choices and the shortlist's wordings and
+   choices — the person and their saved jobs' companies taken out, never a
+   value, never a site, and no box whose shortlist holds anything private —
+   and the AI says which one means the same (``pick``), whether a "yes"
+   means the same on both (``polarity``), ``sure`` and ``topic_sensitive``.
+   One daily-cap unit a page, at most 2 calls of at most 10 questions, 8 s,
+   a strict JSON schema at temperature 0, every call through the shared AI
+   bucket. Kept per question for 7 days, keyed by the user, the question,
+   its choices and its shortlist.
+5. **Decision** (``decide``): never ``fill`` (087 FR-14: with the AI on,
+   #264 made 103 wrong fills in 1,124 hard pairs). The AI's pick is a card
+   unless the AI calls the topic sensitive or the polarity opposite, or a
+   local veto tells the two apart (numbers, currency, time zone, place,
+   skill, verb, level, name, a one-sided negation on a yes/no, types) — a
+   local veto always wins. The card's ``why`` says what to look at
+   (unsure, stale, essay, long, a change the user made after an earlier
+   meaning fill). The rules engine's fill routes are 087 PR 2's.
 
 The value is read only at the end, locally (``read.own_values``), for the
 boxes that get a fill or a card. Logs hold counts only.
@@ -45,6 +51,7 @@ boxes that get a fill or a card. Logs hold counts only.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -76,12 +83,14 @@ HELPER = "answer_once"
 CACHE_HELPER = "answer_once_q"
 MAX_BOXES = 50
 MAX_AI_QUESTIONS = 20
+MAX_AI_CALLS = 2  # a page's AI calls at most (087 FR-19)
+PER_CALL = 10  # questions in one of them
 SHORTLIST = 6
 FLOOR = 0.20
 SMALL_LIST = 40
 CARD_SCORE = 0.60
 FREE_TEXT_MAX = 200
-AI_DEADLINE_S = 4.0
+AI_DEADLINE_S = 8.0  # the AI phase of one page (087 FR-18; phase 1 has no AI)
 WORDING_CHARS = 300
 CHOICE_CHARS = 80
 CHOICES_SENT = 12
@@ -157,12 +166,16 @@ class BoxResult:
     wording: str | None = None
     answered_at: datetime | None = None
     score: float = 0.0
+    # Who offered it: the rules, or the AI's pick. An "ai" row is never a
+    # fill (087 FR-14).
+    source: Literal["rules", "ai"] = "rules"
 
     def out(self) -> dict:
         d: dict[str, Any] = {
             "box": self.box,
             "decision": self.decision,
             "why": self.why,
+            "source": self.source,
         }
         if self.decision != "none":
             d |= {
@@ -201,6 +214,34 @@ class Verdict(BaseModel):
 
 class Reply(BaseModel):
     answers: list[Verdict] = Field(default_factory=list, max_length=40)
+
+
+# The reply's shape, sent as a strict ``json_schema`` with temperature 0
+# (087 T104; 0 broken replies of 70 in the prototypes). Flat, no $refs.
+REPLY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "answers": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "q": {"type": "string"},
+                    "pick": {"type": ["string", "null"]},
+                    "polarity": {"enum": ["same", "opposite", "unclear"]},
+                    "sure": {"type": "boolean"},
+                    "topic_sensitive": {"type": "boolean"},
+                },
+                "required": ["q", "pick", "polarity", "sure", "topic_sensitive"],
+            },
+        }
+    },
+    "required": ["answers"],
+}
+RESPONSE_FORMAT = {
+    "type": "json_schema",
+    "json_schema": {"name": "answer_once", "schema": REPLY_SCHEMA},
+}
 
 
 # ── type fit (R8) ─────────────────────────────────────────────────────────
@@ -620,6 +661,20 @@ def _yes_no_answer(p: Past) -> bool:
     return p.ftype == "yes_no" or p.short_answer.strip(" .") in _YES_NO
 
 
+def vetoes(box: Box, p: Past) -> list[str]:
+    """What tells the box's question and a past one apart, locally (spec
+    087 FR-5, the part #264 had): a number, currency, time zone, place,
+    skill, verb, level or name; a one-sided "not" on a yes/no; types that
+    don't fit. Any of them: the AI's pick is dropped (a local veto always
+    wins, US4)."""
+    out = [d for d in guard.discriminators(box.question, p.wording) if d != "subject"]
+    if _yes_no_answer(p) and guard.negated(box.question) != guard.negated(p.wording):
+        out.append("negation")
+    if not type_ok(p.ftype, box.kind):
+        out.append("type")
+    return out
+
+
 def decide(
     box: Box,
     s: Shortlisted,
@@ -627,22 +682,33 @@ def decide(
     *,
     pair: tuple[str, str] | None = None,
     now: datetime | None = None,
-) -> tuple[str, str]:
-    """(decision, why) for a box and its picked past question. ``v`` None:
-    no AI answer (off, failed, out of time): a card for a close wording."""
+) -> tuple[Literal["card", "none"], str]:
+    """(decision, why) for a box and one past question. Never ``fill``
+    (spec 087 FR-14, D2: the AI said "sure, same" on 26% of hard negatives;
+    #264 with the AI on made 103 wrong fills in 1,124). The rules engine's
+    fill routes come in 087 PR 2.
+
+    ``v`` None (the rules, no AI): a card for a close wording (score 0.60
+    or more), else nothing. ``v`` given (the AI's pick): nothing when the AI
+    calls the topic sensitive or the polarity opposite, or when a local veto
+    tells the two apart; otherwise a card, its ``why`` saying what to look
+    at (unsure, polarity unclear, stale, essay, offer, long, changed before).
+    """
     p = s.past
     if v is None:
-        return ("card", "no_ai") if s.score >= CARD_SCORE else ("none", "no_ai")
+        return ("card", "rules") if s.score >= CARD_SCORE else ("none", "rules")
     if v.topic_sensitive:
         return "none", "topic_sensitive"
-    why: list[str] = []
+    if v.polarity == "opposite":
+        return "none", "polarity_opposite"
+    veto = vetoes(box, p)
+    if veto:
+        return "none", "veto:" + ",".join(veto)
+    why: list[str] = ["ai"]
     if not v.sure:
         why.append("unsure")
     if v.polarity != "same":
         why.append(f"polarity_{v.polarity}")
-    why += [d for d in guard.discriminators(box.question, p.wording) if d != "subject"]
-    if _yes_no_answer(p) and guard.negated(box.question) != guard.negated(p.wording):
-        why.append("negation")
     if guard.stale((box.question, p.wording), p.answered_at, now):
         why.append("stale")
     if p.essay or box.kind in {"textarea", "editable"} and p.ftype in _ESSAY_TYPES:
@@ -653,9 +719,7 @@ def decide(
         why.append("long")
     if pair == ("different", "ai"):
         why.append("changed_before")
-    if not type_ok(p.ftype, box.kind):
-        why.append("type")
-    return ("card", ",".join(why)) if why else ("fill", "sure")
+    return "card", ",".join(why)
 
 
 # ── the whole pass ────────────────────────────────────────────────────────
@@ -678,6 +742,175 @@ def _display(answer: read.Answer) -> tuple[str, list[str] | None]:
     return text, None
 
 
+@dataclass
+class _Page:
+    """What both phases read for one page: the user's past questions that
+    may be offered here, their verdicts, and each box's shortlist."""
+
+    boxes: list[Box]
+    rows: list[Past]
+    pairs: dict[tuple[str, str], tuple[str, str]]
+    shorts: dict[str, list[Shortlisted]]
+    early: dict[str, BoxResult]  # private / no past: decided before anything
+    companies: list[str]
+    company_key: str | None
+    owned_job: uuid.UUID | None
+
+
+async def _page(
+    db,
+    user,
+    boxes: Sequence[Box],
+    *,
+    saved_job_id: uuid.UUID | None,
+    company: str | None,
+) -> _Page:
+    from app.profile.write import company_of
+
+    boxes = list(boxes)[:MAX_BOXES]
+    owned_job = None
+    if saved_job_id is not None:
+        owned = await company_of(db, saved_job_id, user.id)
+        owned_job = saved_job_id if owned is not None else None
+        company = company or owned
+    company_key = (company or "").strip().lower()[:255] or None
+    saved, _titles = await saved_job_names(db, user.id)
+    companies = [*saved, *([company] if company else [])]
+    all_rows = await past(db, user.id)
+    rows = for_this_job(
+        all_rows, company_key=company_key, saved_job_id=owned_job, companies=companies
+    )
+    pairs = await _pairs(db, user.id)
+    blocked = {k for k, v in pairs.items() if v == ("different", "you")}
+    shorts: dict[str, list[Shortlisted]] = {}
+    early: dict[str, BoxResult] = {}
+    for b in boxes:
+        if box_private(b):
+            early[b.id] = BoxResult(b.id, "none", "private")
+            continue
+        s = shortlist(
+            b,
+            rows,
+            company_key=company_key,
+            saved_job_id=owned_job,
+            companies=companies,
+            blocked=blocked,
+        )
+        if not s:
+            early[b.id] = BoxResult(b.id, "none", "no_past")
+            continue
+        shorts[b.id] = s
+    return _Page(boxes, rows, pairs, shorts, early, companies, company_key, owned_job)
+
+
+def _rules(page: _Page, why_off: str | None, now: datetime | None) -> dict[str, tuple]:
+    """Each shortlisted box's rules decision: (decision, why, shortlisted)."""
+    out: dict[str, tuple] = {}
+    for b in page.boxes:
+        s_list = page.shorts.get(b.id)
+        if not s_list:
+            continue
+        top = s_list[0]
+        d, why = decide(b, top, None, now=now)
+        out[b.id] = (d, why_off or why, top, "rules")
+    return out
+
+
+async def _results(db, user, page: _Page, picked: dict[str, tuple], out: Outcome):
+    """The values, read locally only for what is shown, then each box's row."""
+    needed = {s.past.field_key for d, _, s, _src in picked.values() if d != "none"}
+    values = {}
+    for key in needed:
+        got = await read.own_values(
+            db,
+            user.id,
+            [key],
+            company_key=page.company_key,
+            saved_job_id=page.owned_job,
+        )
+        if key in got:
+            values[key] = got[key]
+    for b in page.boxes:
+        if b.id in page.early:
+            out.boxes.append(page.early[b.id])
+            continue
+        if b.id not in picked:
+            continue
+        d, why, s, src = picked[b.id]
+        p = s.past
+        a = values.get(p.field_key)
+        if d == "none" or a is None:
+            out.boxes.append(
+                BoxResult(b.id, "none", why if d == "none" else "no_value", source=src)
+            )
+            continue
+        text, items = _display(a)
+        out.boxes.append(
+            BoxResult(
+                b.id,
+                "card",  # never "fill" (087 PR 1): the rules' fill routes are PR 2's
+                why,
+                field_key=p.field_key,
+                value=text,
+                values=items,
+                site=p.site,
+                wording=p.wording,
+                answered_at=p.answered_at,
+                score=s.score,
+                source=src,
+            )
+        )
+    order = {b.id: n for n, b in enumerate(page.boxes)}
+    out.boxes.sort(key=lambda r: order.get(r.box, 0))
+
+
+def _log(phase: str, out: Outcome, boxes: int) -> None:
+    logger.info(
+        "answer once %s: %d boxes, %d past, %d fill, %d card, ai=%s",
+        phase,
+        boxes,
+        out.past,
+        sum(r.decision == "fill" for r in out.boxes),
+        sum(r.decision == "card" for r in out.boxes),
+        out.ai,
+    )
+
+
+def _ai_possible(user, ai_on: bool) -> bool:
+    from app.services import ai_boost
+
+    return ai_on and ai_boost.is_on(user)
+
+
+async def run_rules(
+    db,
+    user,
+    boxes: Sequence[Box],
+    *,
+    saved_job_id: uuid.UUID | None = None,
+    company: str | None = None,
+    ai_on: bool = True,
+    now: datetime | None = None,
+) -> Outcome:
+    """Phase 1 (spec 087 FR-18, ``POST /v1/answers/answer-once``): the
+    rules only, no AI call, fast. ``ai`` says what the page may do next:
+    ``later`` (phase 2, ``run``, may add AI cards), ``off`` (no AI for this
+    user) or ``none`` (no box has a past question to ask about)."""
+    page = await _page(db, user, boxes, saved_job_id=saved_job_id, company=company)
+    possible = _ai_possible(user, ai_on)
+    out = Outcome(on=True, ai="none", past=len(page.rows))
+    if page.shorts:
+        out.ai = "later" if possible else "off"
+    picked = _rules(page, None if possible else "ai_off", now)
+    await _results(db, user, page, picked, out)
+    _log("rules", out, len(page.boxes))
+    return out
+
+
+def _chunks(items: list, size: int, most: int) -> list[list]:
+    return [items[i : i + size] for i in range(0, len(items), size)][:most]
+
+
 async def run(
     db,
     user,
@@ -688,56 +921,41 @@ async def run(
     ai_on: bool = True,
     now: datetime | None = None,
 ) -> Outcome:
-    """The whole pass for one page. Never raises for the AI: a failure, a
-    cap or a timeout leaves the boxes to the local cards."""
-    from app.profile.write import company_of
+    """Phase 2 (``POST /v1/answers/answer-once/ai``): the rules, then the
+    AI's cards on top. The AI only raises a box to a card or picks a better
+    card (it never fills, never removes a rules card unless it calls the
+    topic sensitive); a local veto always wins. Never raises for the AI: a
+    failure, a cap, a busy bucket or the page's 8 s deadline leaves the
+    rules' result.
+
+    What may go (FR-17, SC-8): the new wording and choices and the
+    shortlist's wordings and choices, the person and their companies taken
+    out, never a value; a box whose shortlist holds anything private is not
+    sent at all. One daily-cap unit a page and at most ``MAX_AI_CALLS``
+    calls (FR-19), all inside ``AI_DEADLINE_S``."""
     from app.services import ai_boost
 
-    boxes = list(boxes)[:MAX_BOXES]
-    owned_job = None
-    if saved_job_id is not None:
-        owned = await company_of(db, saved_job_id, user.id)
-        owned_job = saved_job_id if owned is not None else None
-        company = company or owned
-    company_key = (company or "").strip().lower()[:255] or None
-    companies, _titles = await saved_job_names(db, user.id)
-    here = [company] if company else []
-    all_rows = await past(db, user.id)
-    rows = for_this_job(
-        all_rows,
-        company_key=company_key,
-        saved_job_id=owned_job,
-        companies=[*companies, *here],
-    )
-    pairs = await _pairs(db, user.id)
-    blocked = {k for k, v in pairs.items() if v == ("different", "you")}
-    out = Outcome(on=True, ai="none", past=len(rows))
-    shorts: dict[str, list[Shortlisted]] = {}
-    for b in boxes:
-        if box_private(b):
-            out.boxes.append(BoxResult(b.id, "none", "private"))
+    page = await _page(db, user, boxes, saved_job_id=saved_job_id, company=company)
+    use_ai = _ai_possible(user, ai_on)
+    out = Outcome(on=True, ai="none", past=len(page.rows))
+    picked = _rules(page, None if use_ai else "ai_off", now)
+    # Never sent: a box with any private candidate (T103) is left to the
+    # rules, and its card goes (a private past answer is never offered).
+    asked: list[Box] = []
+    for b in page.boxes:
+        s_list = page.shorts.get(b.id)
+        if not s_list:
             continue
-        s = shortlist(
-            b,
-            rows,
-            company_key=company_key,
-            saved_job_id=owned_job,
-            companies=[*companies, *here],
-            blocked=blocked,
-        )
-        if not s:
-            out.boxes.append(BoxResult(b.id, "none", "no_past"))
+        if any(private_wording(s.past.wording, s.past.choices) for s in s_list):
+            picked[b.id] = ("none", "private_candidate", s_list[0], "rules")
             continue
-        shorts[b.id] = s
-
-    # The AI, once for the page.
-    verdicts: dict[str, Verdict] = {}
-    asked = [b for b in boxes if b.id in shorts][:MAX_AI_QUESTIONS]
-    use_ai = ai_on and bool(asked) and ai_boost.is_on(user)
-    if asked and not use_ai:
+        asked.append(b)
+    asked = asked[:MAX_AI_QUESTIONS]
+    if page.shorts and not use_ai:
         out.ai = "off"
-    if use_ai:
-        keys = {b.id: cache_key(user.id, b, shorts[b.id]) for b in asked}
+    verdicts: dict[str, Verdict] = {}
+    if use_ai and asked:
+        keys = {b.id: cache_key(user.id, b, page.shorts[b.id]) for b in asked}
         cached = await ai_boost.cache_get_many(CACHE_HELPER, list(keys.values()))
         for b in asked:
             hit = cached.get(keys[b.id])
@@ -747,131 +965,128 @@ async def run(
                 except ValueError:
                     continue
                 if v.pick is not None and v.pick not in {
-                    s.past.handle for s in shorts[b.id]
+                    s.past.handle for s in page.shorts[b.id]
                 }:
                     continue  # kept for another shortlist: ask again
                 verdicts[b.id] = v
         missing = [b for b in asked if b.id not in verdicts]
         out.ai = "cache" if not missing else out.ai
         if missing:
-            names, private = await ai_boost.personal_details(db, user)
-            names = list(names)
-            ids = {f"q{n + 1}": b for n, b in enumerate(missing)}
-            blocks = [
-                question_block(
-                    qid, b, shorts[b.id], names, private, [*companies, *here]
-                )
-                for qid, b in ids.items()
-            ]
-            status: dict = {}
-            reply = await ai_boost.ask(
-                user,
-                HELPER,
-                build_messages(blocks),
-                Reply,
-                max_tokens=min(200 * len(missing) + 400, 3000),
-                deadline_s=AI_DEADLINE_S,
-                cache=False,
-                status=status,
-                retry_junk=False,
-            )
-            out.sent = status.get("sent")
-            out.ai = {"ok": "used"}.get(status.get("why", "failed"), status.get("why"))
-            keep: dict[str, dict] = {}
-            # A model that names a question by its words: read by those words.
-            said = {
-                _words(prepare(b.question, names, private, [*companies, *here])): qid
-                for qid, b in ids.items()
-            }
-            for v in reply.answers if reply is not None else []:
-                b = ids.get(v.q) or ids.get(said.get(_words(v.q), ""))
-                if b is None or b.id in verdicts:
-                    continue  # a question that wasn't asked, or twice
-                handles = {s.past.handle for s in shorts[b.id]}
-                if v.pick is not None and v.pick not in handles:
-                    v = v.model_copy(update={"pick": None, "sure": False})  # R13
-                verdicts[b.id] = v
-                keep[keys[b.id]] = v.model_dump(exclude={"q"})
-            if reply is not None:
-                await ai_boost.cache_put_many(CACHE_HELPER, keep)
+            await _ask_page(db, user, page, missing, keys, verdicts, out)
 
-    # Decisions, then the values (locally, only for what is shown).
-    picked: dict[str, tuple[str, str, Shortlisted]] = {}
-    for b in boxes:
-        if b.id not in shorts:
+    for b in asked:
+        v = verdicts.get(b.id)
+        if v is None:
             continue
-        s_list = shorts[b.id]
+        s_list = page.shorts[b.id]
+        if v.topic_sensitive:
+            picked[b.id] = ("none", "topic_sensitive", s_list[0], "ai")
+            continue
+        hit = next((s for s in s_list if s.past.handle == v.pick), None)
+        if hit is None:
+            continue  # the AI found nothing: the rules' result stands
         cleaned = clean_question(b.question)
-        v = verdicts.get(b.id) if b in asked else None
-        answered = use_ai and out.ai in {"used", "cache"} and b in asked
-        if answered and v is None:
-            picked[b.id] = ("none", "ai_none", s_list[0])  # left out: none
-            continue
-        if v is not None and use_ai:
-            if v.topic_sensitive:
-                picked[b.id] = ("none", "topic_sensitive", s_list[0])
-                continue
-            hit = next((s for s in s_list if s.past.handle == v.pick), None)
-            if hit is None:
-                picked[b.id] = ("none", "ai_none", s_list[0])
-                continue
-            d, why = decide(
-                b, hit, v, pair=pairs.get((cleaned, hit.past.field_key)), now=now
-            )
-            picked[b.id] = (d, why, hit)
-        else:
-            top = s_list[0]
-            why = "ai_off" if not use_ai else f"ai_{out.ai}"
-            if b not in asked:
-                why = "over_limit"
-            d, _ = decide(b, top, None, now=now)
-            picked[b.id] = (d, why, top)
-
-    needed = {s.past.field_key for d, _, s in picked.values() if d != "none"}
-    values = {}
-    for key in needed:
-        got = await read.own_values(
-            db, user.id, [key], company_key=company_key, saved_job_id=owned_job
+        d, why = decide(
+            b, hit, v, pair=page.pairs.get((cleaned, hit.past.field_key)), now=now
         )
-        if key in got:
-            values[key] = got[key]
-    for b in boxes:
-        if b.id not in picked:
-            continue
-        d, why, s = picked[b.id]
-        p = s.past
-        a = values.get(p.field_key)
-        if d == "none" or a is None:
-            out.boxes.append(
-                BoxResult(b.id, "none", why if d == "none" else "no_value")
-            )
-            continue
-        text, items = _display(a)
-        out.boxes.append(
-            BoxResult(
-                b.id,
-                d,  # type: ignore[arg-type]
-                why,
-                field_key=p.field_key,
-                value=text,
-                values=items,
-                site=p.site,
-                wording=p.wording,
-                answered_at=p.answered_at,
-                score=s.score,
-            )
-        )
-    order = {b.id: n for n, b in enumerate(boxes)}
-    out.boxes.sort(key=lambda r: order.get(r.box, 0))
-    logger.info(
-        "answer once: %d boxes, %d past, %d fill, %d card, ai=%s",
-        len(boxes),
-        len(rows),
-        sum(r.decision == "fill" for r in out.boxes),
-        sum(r.decision == "card" for r in out.boxes),
-        out.ai,
-    )
+        rules_d, _w, rules_s, _src = picked[b.id]
+        if d == "card":
+            picked[b.id] = (d, why, hit, "ai")
+        elif rules_d == "none" or rules_s.past.handle == hit.past.handle:
+            # Vetoed: nothing, saying why (and a rules card on that very
+            # past question goes too). A rules card on another one stays.
+            picked[b.id] = ("none", why, hit, "ai")
+    await _results(db, user, page, picked, out)
+    _log("ai", out, len(page.boxes))
     return out
+
+
+async def _ask_page(
+    db,
+    user,
+    page: _Page,
+    missing: list[Box],
+    keys: dict[str, str],
+    verdicts: dict[str, Verdict],
+    out: Outcome,
+) -> None:
+    """The AI for one page: one daily-cap unit, at most ``MAX_AI_CALLS``
+    calls of at most ``PER_CALL`` questions, at the same time, all inside
+    ``AI_DEADLINE_S``. Fills ``verdicts`` and ``out.ai`` / ``out.sent``."""
+    from app.services import ai_boost
+
+    period = await ai_boost.take_unit(user, HELPER)
+    if period is None:
+        out.ai = "cap"
+        return
+    names, private = await ai_boost.personal_details(db, user)
+    names = list(names)
+    groups = _chunks(missing, PER_CALL, MAX_AI_CALLS)
+
+    async def one(group: list[Box]) -> tuple[dict, dict[str, Box], Reply | None]:
+        ids = {f"q{n + 1}": b for n, b in enumerate(group)}
+        blocks = [
+            question_block(qid, b, page.shorts[b.id], names, private, page.companies)
+            for qid, b in ids.items()
+        ]
+        status: dict = {}
+        reply = await ai_boost.ask(
+            user,
+            HELPER,
+            build_messages(blocks),
+            Reply,
+            max_tokens=min(200 * len(group) + 400, 3000),
+            deadline_s=AI_DEADLINE_S,
+            cache=False,
+            status=status,
+            retry_junk=False,
+            response_format=RESPONSE_FORMAT,
+            temperature=0,
+            period=period,
+        )
+        return status, ids, reply
+
+    try:
+        async with asyncio.timeout(AI_DEADLINE_S + 0.5):
+            done = await asyncio.gather(*(one(g) for g in groups))
+    except TimeoutError:
+        done = []
+        out.ai = "timeout"
+    sent: list[dict] = []
+    states: list[str] = []
+    keep: dict[str, dict] = {}
+    for status, ids, reply in done:
+        sent += list(status.get("sent") or [])
+        states.append(status.get("why", "failed"))
+        said = {
+            _words(prepare(b.question, names, private, page.companies)): qid
+            for qid, b in ids.items()
+        }
+        for v in reply.answers if reply is not None else []:
+            # A model that names a question by its words: read by those words.
+            b = ids.get(v.q) or ids.get(said.get(_words(v.q), ""))
+            if b is None or b.id in verdicts:
+                continue  # a question that wasn't asked, or twice
+            handles = {s.past.handle for s in page.shorts[b.id]}
+            if v.pick is not None and v.pick not in handles:
+                v = v.model_copy(update={"pick": None, "sure": False})  # R13
+            verdicts[b.id] = v
+            keep[keys[b.id]] = v.model_dump(exclude={"q"})
+    out.sent = sent or None
+    if done:
+        out.ai = (
+            "used"
+            if "ok" in states
+            else next(
+                (w for w in ("timeout", "busy", "failed", "off") if w in states),
+                "failed",
+            )
+        )
+    if keep:
+        await ai_boost.cache_put_many(CACHE_HELPER, keep)
+    # Nothing answered and nothing may have been worked on: the unit goes back.
+    if "ok" not in states and "timeout" not in states and out.ai != "timeout":
+        await ai_boost.refund_unit(user.id, HELPER, period)
 
 
 # ── what the user said (R10, R11) ─────────────────────────────────────────
