@@ -22,7 +22,9 @@
 // word of the never list is checked on its label, aria-label, title and value.
 // A Continue the page says agrees ("By clicking Continue, you agree to…") or
 // one in a cookie / consent banner is never pressed either.
-// The setting is off unless the user switches it on (`je_keep_going`).
+// It runs only when the user chose "The whole application" (085: `je_step_mode`,
+// stepMode.js); One page at a time (the default) uses `nextPageState` below
+// and presses only on the user's own Next page press.
 //
 // PURE (DOM in, a decision out; the press, the clock and the storage are
 // handed in): unit-tested in test/keep-going-085.spec.js. Wired in
@@ -272,6 +274,18 @@ function stillEmpty(el, root) {
  * @returns {Element|null}
  */
 export function emptyRequiredBox(doc, { scope = null } = {}) {
+  return emptyRequiredBoxes(doc, { scope, first: true })[0] || null;
+}
+
+/**
+ * Every shown, required box on the step still empty (emptyRequiredBox's
+ * rules): "2 boxes need you first" counts them (085, One page at a time).
+ * @param {Document} doc
+ * @param {{scope?: Element|null, first?: boolean}} [opts] `first`: stop at the first
+ * @returns {Element[]}
+ */
+export function emptyRequiredBoxes(doc, { scope = null, first = false } = {}) {
+  const out = [];
   const forms = scope ? [] : applicationForms(doc);
   const roots = scope ? [scope] : forms.length ? forms : [doc];
   for (const root of roots) {
@@ -285,10 +299,14 @@ export function emptyRequiredBox(doc, { scope = null } = {}) {
       for (let n = el; n && n.nodeType === 1; n = n.parentElement) if (/^JEC-UI-/i.test(n.tagName)) ours = true;
       if (ours || inBanner(el)) continue;
       if (!isRequired(el) || !(shown(el) || labelShown(el))) continue;
-      if (stillEmpty(el, root)) return el;
+      if (!stillEmpty(el, root)) continue;
+      // A radio group is one box, however many radios it has.
+      if (el.type === "radio" && el.name && out.some((o) => o.type === "radio" && o.name === el.name)) continue;
+      out.push(el);
+      if (first) return out;
     }
   }
-  return null;
+  return out;
 }
 
 // ---- The user working on the page (085 B2 review) ---------------------------
@@ -438,6 +456,43 @@ export function decideAfterFill({ doc, url, report = {}, presence = {}, uploadin
   if (pressedThisStep) return { stop: "no_change" };
   const press = pickStepButton(doc, { scope });
   return press ? { press } : { stop: "unsure" };
+}
+
+/**
+ * One page at a time (085, the owner's 2026-12-16 request): after a step
+ * filled, may the panel show its "Next page" button, and if not, why? The
+ * SAME checks as Keep going (decideAfterFill: every required box answered,
+ * nothing flagged, the user not at work on the page, not a review, sign-in,
+ * CAPTCHA or error page) and the SAME button picker (pickStepButton: never
+ * Submit, Apply, agree, sign, certify; never a Continue the page says agrees).
+ * No step limit and no "pressed once" rule: each press is the user's own.
+ *
+ *   null                         not a step of a multi-step application (no
+ *                                clear step button): nothing shown
+ *   {ready: true, press}         show "Next page"; `press` is the page's own
+ *                                Next / Continue (never sent to the panel)
+ *   {ready: false, why, need?}   say why instead ("2 boxes need you first")
+ *   {review: true}               the review page: the user presses Submit
+ *
+ * @param {Parameters<typeof decideAfterFill>[0] & {moved?: boolean}} at
+ *   `moved`: this step was reached by a Next page press (so a last step with
+ *   only Submit on it is the review, and a page with no Next says why)
+ * @returns {null | {ready: true, press: Element} | {ready: false, why: string, need?: number} | {review: true}}
+ */
+export function nextPageState(at) {
+  const { doc, stepName = "", scope = null, moved = false } = at;
+  const d = decideAfterFill({ ...at, stepsDone: 0, pressedThisStep: false });
+  if (d.press) return { ready: true, press: d.press };
+  if (d.stop === "review") return moved || isReviewPage(doc, stepName) ? { review: true } : null;
+  // Only a page with its own step button is a step of a multi-step application.
+  if (!pickStepButton(doc, { scope })) return moved && d.stop !== "unsure" ? { ready: false, why: d.stop } : null;
+  if (d.stop !== "needs_you") return { ready: false, why: d.stop };
+  const report = at.report || {};
+  const n = (list) => (Array.isArray(list) ? list.length : 0);
+  let need = n(report.need_you) + n(report.check) + n(report.suggestions) + (report.typing || 0) + (report.rule_conflicts || 0) + (at.otherNeeds || 0);
+  if (report.resume != null && !RESUME_OK.has(report.resume)) need += 1;
+  if (!need && !at.uploading) need = emptyRequiredBoxes(doc, { scope }).length;
+  return { ready: false, why: "needs_you", ...(need ? { need } : {}) };
 }
 
 /**

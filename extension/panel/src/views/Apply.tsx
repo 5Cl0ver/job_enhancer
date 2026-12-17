@@ -32,6 +32,7 @@ import { WorkChoice, WorkChoiceLine, useWorkChoice } from "@/views/WorkChoice";
 import { Trouble } from "@/views/Trouble";
 import { SavePage } from "@/views/SavePage";
 import { TypingCard } from "@/views/Typing";
+import { NextPage, StepModeAsk, StepModeChoice } from "@/views/StepMode";
 import { startPointing } from "@/views/Point";
 import { usePanel, type FillAlready, type FillCheck, type FillEntry, type FillNeed, type FillStatus, type FillSuggestion, type Focus, type Presence, type SavedAnswer } from "@/lib/store";
 
@@ -392,6 +393,9 @@ export function Apply({
           </div>
         )}
         <StatusLine presence={fill.presence} busy={busy} filledNow={entries.length} needNow={needYou.length} onlyYouNow={needYou.filter((n) => n.personal || n.only_you).length} alreadyNow={already.length} tabId={tab.id} />
+        {/* One page at a time (085): asked once on a multi-step application, then the Next page button. */}
+        {doneStatus?.phase === "done" && doneStatus.next && !filling && <StepModeAsk />}
+        {doneStatus?.phase === "done" && <NextPage next={doneStatus.next} tabId={tab.id} filling={filling} />}
         {/* The choice above says whose files: no second line about it. */}
         {work.on ? (
           <WorkChoiceLine work={work} />
@@ -526,7 +530,7 @@ export function Apply({
       {markError && <Alert tone="error">{markError}</Alert>}
       <div className="flex flex-col gap-1 border-t border-divider pt-3">
         <SuperAutofill tabId={tab.id} running={fill.keep} />
-        <KeepGoing />
+        <StepModeChoice compact />
         <ShortcutHint />
       </div>
       <p className="text-[13px] leading-relaxed text-quiet" data-testid="never-submits">
@@ -586,55 +590,6 @@ function SuperAutofill({ tabId, running }: { tabId: number | null; running: bool
         </span>
       </div>
       <Switch checked={on} label="Super autofill" onCheckedChange={change} />
-    </div>
-  );
-}
-
-/**
- * Keep going (spec 085 B2): with Super autofill on, a page that filled with
- * nothing left for the user has its own Next / Continue pressed, and the
- * next page fills by itself; it stops at the review page. One setting, kept
- * in chrome.storage.sync (je_keep_going), OFF unless switched on.
- */
-function KeepGoing() {
-  const [on, setOn] = React.useState(false);
-  const [superOn, setSuperOn] = React.useState(true);
-  React.useEffect(() => {
-    const read = () =>
-      chrome.storage.sync
-        .get(["je_keep_going", "je_super"])
-        .then(({ je_keep_going, je_super }) => {
-          setOn(je_keep_going === true);
-          setSuperOn(je_super !== false);
-        })
-        .catch(() => {});
-    read();
-    const onChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
-      if (area === "sync" && ("je_keep_going" in changes || "je_super" in changes)) read();
-    };
-    chrome.storage.onChanged.addListener(onChanged);
-    return () => chrome.storage.onChanged.removeListener(onChanged);
-  }, []);
-  async function change(next: boolean) {
-    setOn(next);
-    await chrome.storage.sync.set({ je_keep_going: next }).catch(() => {});
-  }
-  return (
-    <div className="flex items-start justify-between gap-3 text-xs">
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-1">
-          <b className="font-medium">Keep going</b>
-          <InfoBubble help={HELP.keepGoing} />
-        </div>
-        <span className="block text-muted-foreground" data-testid="keep-going-line">
-          {!on
-            ? "Off: you press Next on each page yourself."
-            : !superOn
-              ? "Works only while Super autofill is on."
-              : "On: presses Next for you and stops at the review page. Never presses Submit."}
-        </span>
-      </div>
-      <Switch checked={on} label="Keep going" onCheckedChange={change} />
     </div>
   );
 }

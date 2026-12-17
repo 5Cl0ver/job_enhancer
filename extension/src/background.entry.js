@@ -57,6 +57,7 @@ import { SUBMIT_FRESH_MS, namesJob } from "./autofill/applied.js";
 import { promotions } from "./autofill/promote.js";
 import { applicationOf, followApplication, sameApplication, siteOf } from "./autofill/application.js";
 import { createKeepGoing } from "./background/keepGoing.js";
+import { chosenStepMode, migrateStepMode, readStepMode } from "./autofill/stepMode.js";
 
 importScripts("/config.js");
 const cfg = self.JOB_ENHANCER_CONFIG;
@@ -1132,11 +1133,13 @@ const presence = createFillPresence({
   idleBadge: () => updateBadge(),
 });
 
-// Keep going (spec 085 B2): the tab's run of Next presses, off unless the
-// user switched it on; never on an Apply for me / Apply with Claude run.
+// Keep going (spec 085 B2): the tab's run of Next presses, only when the
+// user chose "the whole application" (085: je_step_mode, stepMode.js); never
+// on an Apply for me / Apply with Claude run. One page at a time (the
+// default) uses its `page` / `loaded` ops and the panel's `nextPage` below.
 const keepGoing = createKeepGoing({
   storage: chrome.storage.session,
-  setting: async () => (await chrome.storage.sync.get("je_keep_going")).je_keep_going === true,
+  setting: async () => chosenStepMode(await readStepMode(chrome.storage.sync)) === "whole",
   inRun: () => applyRun.inRun(),
   keepFilling: async (tab) => {
     const { [keepKey(tab.id)]: keep } = await chrome.storage.session.get(keepKey(tab.id));
@@ -1147,6 +1150,9 @@ const keepGoing = createKeepGoing({
   pressing: (tabId) => presence.pressingNow(tabId),
   frames: async (tabId) => (await chrome.storage.session.get(fillKey(tabId)))[fillKey(tabId)]?.frames || {},
 });
+// The old Keep going switch becomes the new choice (085): on → the whole
+// application; anything else → not chosen yet (the panel asks once).
+migrateStepMode(chrome.storage.sync).catch(() => {});
 
 // Job Catcher's own failures, for the owner's Bugs & ideas (spec 032): the
 // kind, the page's site and path, Job Catcher's own words and its version;
@@ -3675,8 +3681,46 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (sender.tab?.id != null) await fillRecords.keep(sender.tab.id, sender.frameId ?? 0, msg);
         sendResponse({ ok: true });
       } else if (msg.type === "fillStatus") {
-        if (sender.tab?.id != null) await presence.frameStatus(sender.tab.id, msg.status);
+        // One page at a time (085): the frame that holds the Next page button
+        // is the one its press goes to.
+        const st = msg.status?.next ? { ...msg.status, next: { ...msg.status.next, frameId: sender.frameId ?? 0 } } : msg.status;
+        if (sender.tab?.id != null) await presence.frameStatus(sender.tab.id, st);
         sendResponse({ ok: true });
+      } else if (msg.type === "nextPage") {
+        // One page at a time (085): the panel's Next page, the user's own
+        // press. The frame presses the page's own Next / Continue (the same
+        // safe picker as Keep going: never Submit, Apply, agree, sign or
+        // certify) and waits for the next step; that step then fills like a
+        // press. Only from the panel; never on an Apply for me / Claude run.
+        if (!fromExtension(sender) || msg.tabId == null) {
+          sendResponse({ ok: false });
+          return;
+        }
+        if (await fillBlocked()) {
+          sendResponse({ ok: false, why: "update" });
+          return;
+        }
+        const tab = await chrome.tabs.get(msg.tabId).catch(() => null);
+        if (!tab || (await applyRun.inRun().catch(() => true))) {
+          sendResponse({ ok: false, why: "run" });
+          return;
+        }
+        // A step that loads as a new page (Taleo) is filled when it loads.
+        await keepGoing.markNext(tab);
+        const opts = { frameId: Number.isInteger(msg.frameId) ? msg.frameId : 0 };
+        const out = await toFrame(tab.id, { type: "nextPage" }, opts, 20_000);
+        if (!out) {
+          // The frame went with the page (a new page loading): it fills itself once loaded.
+          sendResponse({ ok: true, moved: true, loading: true });
+          return;
+        }
+        await keepGoing.clearNext(tab.id);
+        sendResponse(out);
+        // Moved in place, and keep filling isn't on to fill it by itself: filled like a press.
+        if (out.moved && !out.fills) {
+          await new Promise((r) => setTimeout(r, 600));
+          pressTab(tab.id).catch(() => {});
+        }
       } else if (msg.type === "stepChanged") {
         // The page moved to another step in place (spec 053): the panel shows
         // only what's on it now.

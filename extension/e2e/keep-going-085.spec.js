@@ -7,6 +7,9 @@
 // (sessionStorage, so a page load keeps it). The Workday review step is the
 // hand-made fixture test/fixtures/workday-review-085.html (none saved yet).
 //
+// Since 085's choice (step-mode-085.spec.js), "on" is "The whole application"
+// (je_step_mode "whole"); not chosen is One page at a time: nothing pressed.
+//
 // Proves: off by default (nothing pressed); on, a step with nothing left for
 // the user is moved on with its own Next, each step pressed at most once, and
 // it stops at the review page, at a box for the user, and at a sign-in page.
@@ -98,10 +101,10 @@ test.beforeEach(async () => {
   api.reset();
   api.state.bundleVersion++;
   await ext.worker.evaluate(() => chrome.storage.local.remove(["je_autofill"]));
-  await ext.worker.evaluate(() => chrome.storage.sync.remove(["je_super", "je_keep_going"]));
+  await ext.worker.evaluate(() => chrome.storage.sync.remove(["je_super", "je_keep_going", "je_step_mode"]));
 });
 
-const keepGoing = (on) => ext.worker.evaluate((v) => chrome.storage.sync.set({ je_keep_going: v }), on);
+const keepGoing = (on) => ext.worker.evaluate((v) => chrome.storage.sync.set({ je_step_mode: v ? "whole" : "page" }), on);
 const presses = (page) => page.evaluate(() => JSON.parse(sessionStorage.getItem("__presses") || "[]"));
 const going = async (page) => (await ext.fillState(page))?.status?.going || null;
 // Never pressed by Job Catcher, on any page.
@@ -134,9 +137,9 @@ test("off by default: a filled step is never moved on", async () => {
   expect(await presses(page)).toEqual([]);
   expect(await page.locator("[data-automation-id=progressBarActiveStep]").textContent()).toContain("Application Questions");
   expect(await going(page)).toBeNull();
-  // The panel's switch says it's off.
+  // The panel says nothing is chosen yet: one page at a time.
   const panel = await panelFor(page);
-  await expect(panel.getByTestId("keep-going-line")).toHaveText(/Off: you press Next on each page yourself/);
+  await expect(panel.getByTestId("keep-going-line")).toHaveText(/Not chosen yet: one page at a time until you pick/);
   await panel.close();
   await page.close();
 });
