@@ -142,8 +142,11 @@ async def test_broken_stored_settings_fall_back(db_session: AsyncSession):
 
 
 async def test_ai_kinds_are_off_while_ai_is_paused(
-    db_session: AsyncSession, test_user: User
+    db_session: AsyncSession, test_user: User, monkeypatch
 ):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "ai_writing_on", False)  # paused on the server
     out = await allowance.usage(db_session, test_user)
     assert out["kinds"]["live_search"]["on"] is True
     assert out["kinds"]["ai_document"]["on"] is False
@@ -169,3 +172,13 @@ async def test_old_daily_counters_are_purged(engine, test_user: User):
     assert await allowance.purge_old_usage(maker, LATE) == 1
     async with maker() as db:
         assert len((await db.scalars(select(UsageCounter))).all()) == 2
+
+
+def test_ai_is_on_by_default():
+    """Owner, 2026-12-17: the AI is used. Nothing pauses it unless the server
+    sets AI_WRITING_ON / AI_IN_PROFILE_FILL to false."""
+    from app.config import Settings
+
+    fields = Settings.model_fields
+    assert fields["ai_writing_on"].default is True
+    assert fields["ai_in_profile_fill"].default is True

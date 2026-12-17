@@ -614,7 +614,12 @@ def attribute_hits(attrs: dict, system: str | None, d: MatchData) -> list[Candid
 
 def _find(seq: tuple[str, ...], sub: tuple[str, ...]) -> list[int]:
     n = len(sub)
-    return [i for i in range(len(seq) - n + 1) if seq[i : i + n] == sub]
+    if not n:
+        return list(range(len(seq) + 1))
+    first = sub[0]
+    return [
+        i for i in range(len(seq) - n + 1) if seq[i] == first and seq[i : i + n] == sub
+    ]
 
 
 def _present(
@@ -826,10 +831,29 @@ def pattern_hits(
     ]
 
 
+# The rules that fired, per question: step 5 and ``replaced_fields`` both
+# read them, so the word rules run once a question (the speed budget, SC-004).
+# Each entry keeps its MatchData so a reused id() never answers for another.
+_FIRED: dict[tuple, tuple[MatchData, tuple[PatternRule, ...]]] = {}
+_FIRED_MAX = 4096
+
+
 def _fired(
     t: tuple[str, ...], company: tuple[str, ...], d: MatchData
-) -> list[PatternRule]:
+) -> tuple[PatternRule, ...]:
     """The pattern rules that fire on these cleaned tokens (``pattern_hits``)."""
+    key = (id(d), t, company)
+    hit = _FIRED.get(key)
+    if hit is None or hit[0] is not d:
+        if len(_FIRED) >= _FIRED_MAX:
+            _FIRED.clear()
+        hit = _FIRED[key] = (d, tuple(_fire(t, company, d)))
+    return hit[1]
+
+
+def _fire(
+    t: tuple[str, ...], company: tuple[str, ...], d: MatchData
+) -> list[PatternRule]:
     out: list[PatternRule] = []
     neg = negations(t, d)
     for r in d.rules:

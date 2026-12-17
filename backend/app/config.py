@@ -36,13 +36,13 @@ class Settings(BaseSettings):
     # Optional single-model override (older deployments set NVIDIA_MODEL):
     # when set, it goes first, ahead of the list above.
     nvidia_model: str = ""
-    # AI is paused (owner, 2026-11-24; spec 019 research R13): filling the
-    # application profile from a résumé uses the built-in reader only. Turn on
-    # in the AI phase once a live model is set.
-    ai_in_profile_fill: bool = False
-    # The same pause for writing documents and the Autofill AI pass: while
-    # off, the app shows no "AI documents left today" labels (spec 019 R13).
-    ai_writing_on: bool = False
+    # AI is ON (owner, 2026-12-17: "we should be using AI"; the 2026-11-24
+    # pause of spec 019 R13 is over). Reading a résumé into the application
+    # profile may use the AI. With no NVIDIA key the AI simply isn't offered.
+    ai_in_profile_fill: bool = True
+    # Writing documents and the Autofill AI pass (Smart boost). Set
+    # AI_WRITING_ON=false on the server to pause it again.
+    ai_writing_on: bool = True
     # The career profile's AI fallback (spec 084, D31): one server-wide token
     # bucket of this many NVIDIA requests a minute (under the trial key's 40).
     # The server runs one uvicorn process; with more workers, divide by them.

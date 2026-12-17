@@ -66,7 +66,7 @@ class TestBundle:
         assert again == {
             "changed": False,
             "version": v,
-            "ai_writing": False,
+            "ai_writing": True,  # AI on by default (2026-12-17)
             "smart_boost": False,
         }
 
