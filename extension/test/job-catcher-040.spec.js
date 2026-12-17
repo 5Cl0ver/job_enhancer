@@ -313,11 +313,16 @@ describe("review of spec 040", () => {
     expect(matchOption("+1", [{ label: "+1" }, { label: "+44" }])).toBe(0);
   });
 
-  it("a non-US number with no country: no country code", () => {
-    expect(profileValues({ phone: "+44 20 7946 0000" }, EMAIL).phone_country).toEqual([]);
+  // 087 T502 replaced "a non-US number with no country: no country code":
+  // the code is now the profile's own, from the "+44" its number starts with
+  // or its home country — never the United States' for a non-US profile.
+  it("a non-US number: its own code, never the United States'", () => {
+    expect(profileValues({ phone: "+44 20 7946 0000" }, EMAIL).phone_country).toContain("+44");
+    expect(profileValues({ phone: "+44 20 7946 0000" }, EMAIL).phone_country.join(" ")).not.toMatch(/United States|\+1\b/);
     expect(profileValues({ phone: "+1 555 010 2345" }, EMAIL).phone_country[0]).toBe("United States of America (+1)");
     expect(profileValues({ phone: "555-010-2345" }, EMAIL).phone_country[0]).toBe("United States of America (+1)");
-    expect(profileValues({ phone: "555-010-2345", country: "Canada" }, EMAIL).phone_country).toEqual([]);
+    expect(profileValues({ phone: "555-010-2345", country: "Canada" }, EMAIL).phone_country[0]).toBe("Canada (+1)");
+    expect(profileValues({ phone: "555-010-2345", country: "Canada" }, EMAIL).phone_country.join(" ")).not.toMatch(/United States/);
   });
 
   it("a job's country is the United States only when it surely is", () => {

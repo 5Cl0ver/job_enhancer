@@ -179,6 +179,21 @@ export function companyKnown(url) {
   }
 }
 
+/**
+ * A frame an application runs in on another site's page (087 T505): an
+ * applicant system's (a Greenhouse or Lever board embedded on a company's
+ * careers page), or Indeed Apply's (smartapply.indeed.com, embedded on a
+ * job page or a company's site). Never an ad's.
+ */
+export function applyFrameHost(url) {
+  if (applicantHost(url)) return true;
+  try {
+    return /(^|\.)smartapply\.indeed\.com$/i.test(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
 /** The applicant system an address belongs to, or null. */
 export function applicantHost(url) {
   let u;

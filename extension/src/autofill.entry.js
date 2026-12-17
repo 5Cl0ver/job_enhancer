@@ -625,6 +625,8 @@ function sayReview() {
       const boxes = reviewBoxes(session.scan(), {
         read: (f) => (f.kind === "file" ? session.filledEntry(f.id)?.value || "" : readField(f)),
         filledEntry: (id) => session.filledEntry(id),
+        filledAll: () => session.filledAll(),
+        tried: (id) => session.triedSource(id),
         secret: (f) => !!secretField(f) || PRIVATE.test(String(f.question || "")),
         sensitive: reviewSensitive,
         // 087 PR 4: a profile box the user changed offers "Update your profile?".

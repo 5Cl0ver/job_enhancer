@@ -20,6 +20,10 @@ export function hiddenReason(el) {
   // A control a library keeps in sync behind a drawn one (MUI's native
   // select input): hidden from screen readers AND out of the tab order.
   if (el.getAttribute?.("aria-hidden") === "true" && el.getAttribute?.("tabindex") === "-1") return "proxy";
+  // A spam trap that says so (087 T504): "Please leave this field blank", a
+  // name like "honeypot" — whatever its rendering, inside a pop-up or a
+  // locked form too, where the rules below let boxes through.
+  if (typed && honeypot(el)) return "honeypot";
   if (el.closest?.("[aria-hidden=true], [inert]") && !el.closest?.(POPUP)) return "hidden_from_page";
   const style = el.ownerDocument?.defaultView?.getComputedStyle?.(el);
   if (style && (style.display === "none" || style.visibility === "hidden")) return "not_rendered";
@@ -74,6 +78,28 @@ function lockedForm(el) {
 }
 
 export const isOnScreen = (el) => hiddenReason(el) === "";
+
+// The words a spam trap tells people ("Please leave this field blank", "If you
+// are human, leave this empty"), and the names pages give one (BambooHR's
+// "nickname_hpcsaf", "honeypot", "hp_field"). Recorded on BambooHR and
+// Recruitee pages (2026-12-17).
+// Only the whole sentence: "leave blank if none" (a middle name) is a real box.
+const TRAP_WORDS = /^(?:please\s+)?(?:leave|keep)\s+(?:this|it)(?:\s+(?:field|box|input))?\s+(?:blank|empty)\s*[.!]?$|^(?:please\s+)?do\s+not\s+fill\s+(?:in\s+)?(?:this|it)(?:\s+(?:field|box|input|out|in))?\s*[.!]?$|\bif you are (?:a )?human\b|\b(?:ro)?bots? only\b/i;
+const TRAP_NAME = /honey[\s_-]?pot|hpcsaf|(?:^|[\s_-])hp[_-]?(?:field|check|trap|input)\b|\bbot[_-]?(?:trap|field|check)\b/i;
+
+/** Does this box say it is a spam trap, by its words or its name? */
+export function honeypot(el) {
+  const attr = (k) => String(el.getAttribute?.(k) || "");
+  if (TRAP_NAME.test(`${attr("name")} ${attr("id")} ${attr("autocomplete")} ${attr("data-bi-id")}`)) return true;
+  let label = "";
+  try {
+    label = [...(el.labels || [])].map((l) => l.textContent).join(" ") || el.closest?.("label")?.textContent || "";
+  } catch {
+    label = "";
+  }
+  const clean = (t) => String(t || "").replace(/[*:]+/g, " ").replace(/\s+/g, " ").trim();
+  return [label, attr("aria-label"), attr("placeholder"), attr("title")].some((t) => TRAP_WORDS.test(clean(t)));
+}
 
 /**
  * A react-select you can't type in (isSearchable off: Pinpoint's self-ID

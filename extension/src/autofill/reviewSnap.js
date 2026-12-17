@@ -19,36 +19,41 @@ const birthBox = (f) => BIRTH.test(String(f.question || "")) || /\bbday\b/i.test
 const same = (a, b) => clean(a, 1000).toLowerCase() === clean(b, 1000).toLowerCase();
 
 /**
+ * Every box of this frame for the review. Each box Job Catcher filled is
+ * listed whatever happened to it after (087 PR 5, T506): a box the page
+ * emptied again is the user's to check; a box the page drew anew (React
+ * redraws, so the new box has another id) keeps where its answer came from
+ * when the page shows the same question in a box no one else filled; a box
+ * Job Catcher filled that the scan no longer finds is listed from the box
+ * itself while it's on the page. Over SNAP_MAX boxes, the filled ones stay.
  * @param {object[]} fields  session.scan()'s boxes ({id, question, kind, hints, matchLayer?})
- * @param {{read: (f) => string, filledEntry: (id) => object|null, secret: (f) => boolean, sensitive: (f) => boolean}} deps
+ * @param {{read: (f) => string, filledEntry: (id) => object|null, filledAll?: () => Array<{id: string, field: object, entry: object}>, tried?: (id) => string|null, secret: (f) => boolean, sensitive: (f) => boolean}} deps
  * @returns {object[]} {id, question, kind, required, value, source, layer, origin, changed, unsure, flag, mask, inputType}
  */
 export function reviewBoxes(fields, deps) {
   const out = [];
   const seen = new Set();
-  for (const f of fields || []) {
-    if (!f || f.id == null || seen.has(String(f.id))) continue;
-    seen.add(String(f.id));
-    let value = "";
+  const read = (f) => {
     try {
-      value = clean(deps.read(f), VALUE_MAX);
+      return clean(deps.read(f), VALUE_MAX);
     } catch {
-      value = "";
+      return "";
     }
-    const entry = deps.filledEntry(f.id) || null;
+  };
+  const row = (f, value, entry) => {
     const required = !!f.hints?.required;
-    // An empty box the page doesn't require isn't part of the application.
-    if (!value && !required) continue;
     const secret = !!deps.secret(f) || birthBox(f);
     const sensitive = !secret && !!deps.sensitive(f);
     const mask = secret ? "secret" : sensitive ? "sensitive" : null;
     // A file box shows its file's name; Job Catcher's fill of it is the entry's.
     const changed = !!entry && !!value && f.kind !== "file" && !same(value, entry.value) && !(f.kind === "checkbox" && same(entry.value, "Yes") && !!value);
-    out.push({
+    // Filled by Job Catcher, empty now (the page cleared it): the user's to check.
+    const emptied = !!entry && !value;
+    return {
       id: String(f.id),
       question: clean(f.question, 200),
       kind: clean(f.kind, 40),
-      required,
+      required: required || emptied,
       value: !value ? "" : secret ? SECRET_MASK : sensitive ? SENSITIVE_MASK : value,
       source: entry ? clean(entry.source, 40) || "profile" : null,
       layer: typeof f.matchLayer === "string" ? f.matchLayer : null,
@@ -61,14 +66,46 @@ export function reviewBoxes(fields, deps) {
         return typeof k === "string" && k ? { profile_key: k } : {};
       })() : {}),
       changed,
-      unsure: !!entry?.unsure,
+      unsure: !!entry?.unsure || emptied,
       flag: !!entry?.flag,
       mask,
       ...(f.hints?.type === "password" ? { inputType: "password" } : {}),
-    });
-    if (out.length >= SNAP_MAX) break;
+    };
+  };
+  for (const f of fields || []) {
+    if (!f || f.id == null || seen.has(String(f.id))) continue;
+    seen.add(String(f.id));
+    const value = read(f);
+    // A box Job Catcher filled, or had an answer for that the page didn't keep
+    // (emptied again: "didn't stick"), counts as filled-then-emptied.
+    const tried = !value ? deps.tried?.(f.id) : null;
+    const entry = deps.filledEntry(f.id) || (tried ? { source: tried, value: "" } : null);
+    // An empty box the page doesn't require (and Job Catcher never filled) isn't part of the application.
+    if (!value && !f.hints?.required && !entry) continue;
+    out.push(row(f, value, entry));
   }
-  return out;
+  // Filled boxes the scan didn't list under their own id.
+  for (const x of deps.filledAll?.() || []) {
+    const id = String(x?.id ?? "");
+    if (!id || seen.has(id) || !x.entry || !x.field) continue;
+    seen.add(id);
+    const q = clean(x.field.question, 200);
+    // Drawn anew: the same question, in a box nobody filled, takes its source.
+    const twin = q && out.find((r) => r.source == null && r.question === q && r.kind === clean(x.field.kind, 40));
+    if (twin) {
+      const f = (fields || []).find((g) => String(g.id) === twin.id);
+      if (f) Object.assign(twin, row(f, read(f), x.entry), { id: twin.id });
+      continue;
+    }
+    // Still on the page: listed from the box itself.
+    if (x.field.el && x.field.el.isConnected === false) continue;
+    out.push(row(x.field, read(x.field), x.entry));
+  }
+  if (out.length <= SNAP_MAX) return out;
+  // Too many: every filled box stays, then the others in the page's order.
+  const room = Math.max(0, SNAP_MAX - out.filter((r) => r.source != null).length);
+  let others = 0;
+  return out.filter((r) => r.source != null || others++ < room).slice(0, SNAP_MAX);
 }
 
 /**

@@ -355,6 +355,9 @@ function groupQuestionNear(members, optionLabels) {
   if (icims) return icims;
   const titled = groupTitleLabel(members);
   if (titled) return titled;
+  // A list held by one hidden answer (JazzHR, 087 T503): the label naming it.
+  const hiddenNamed = members[0].type === "checkbox" && hiddenAnswerBox(members[0]) ? hiddenAnswerLabel(members[0]) : "";
+  if (hiddenNamed) return hiddenNamed;
   // The smallest box around every option, then upward: its own text minus the
   // option labels, or the text just above it.
   let box = first.parentElement;
@@ -582,7 +585,20 @@ function ownChoiceLabel(el) {
   }
   const lb = el.getAttribute?.("aria-labelledby");
   const named = lb ? byIds(root, lb, el) : "";
-  return named || clean(el.getAttribute?.("aria-label"));
+  return named || clean(el.getAttribute?.("aria-label")) || drawnChoiceName(el, root);
+}
+
+/**
+ * The name of the drawn choice a hidden radio or checkbox sits in (087 T503:
+ * Rippling draws each choice as role=radio, named by aria-labelledby, with
+ * its real input inside out of sight; the choices read as their values,
+ * "true" / "false", and the question as the choices' own words). Only a
+ * drawn choice holding this one input.
+ */
+function drawnChoiceName(el, root) {
+  const drawn = el.closest?.('[role="radio"], [role="checkbox"], [role="option"], [role="menuitemradio"]');
+  if (!drawn || drawn === el || drawn.querySelectorAll("input").length !== 1) return "";
+  return byIds(root, drawn.getAttribute("aria-labelledby"), el) || clean(drawn.getAttribute("aria-label"));
 }
 
 /**
@@ -881,7 +897,9 @@ export function collectFields(root, opts = {}) {
         // Ashby's "select all that apply" lists (085-E round 2): each box
         // named by its own choice ("LinkedIn", "Glassdoor"), so no shared
         // name either: the question's box makes them one list too.
-        const box = type === "checkbox" && (!name || nameIsLabel(el, name)) ? choiceBox(el) : null;
+        // JazzHR's "How many years…?" (087 T503): each tick box its own name,
+        // all held by one hidden answer the question's label names.
+        const box = type === "checkbox" ? ((!name || nameIsLabel(el, name)) && choiceBox(el)) || hiddenAnswerBox(el) : null;
         const key = `${type}|${box ? `box:${fieldId(box)}` : name || fieldId(el)}`;
         if (!groups.has(key)) groups.set(key, { type, members: [], root: el.getRootNode() });
         groups.get(key).members.push(el);
@@ -1345,6 +1363,15 @@ export function comboBox(el) {
   return el;
 }
 
+/** A list button's name without what the button shows at its end ("Country United States" → "Country"). */
+function withoutShown(named, el) {
+  if (el.tagName === "INPUT") return named;
+  const shown = textOf(el);
+  if (!shown || shown.length >= named.length) return named;
+  const rest = named.slice(0, named.length - shown.length);
+  return named.endsWith(shown) && /[\p{L}\p{N}]/u.test(rest) && /\s$/.test(rest) ? clean(rest) : named;
+}
+
 function comboQuestion(el) {
   // select2 (072 D2c): the question is the hidden <select>'s, as the page labels it.
   const src = select2Source(el);
@@ -1361,7 +1388,9 @@ function comboQuestion(el) {
     (el.id && textOf(root.querySelector?.(`label[for="${esc(el.id)}"]`) || el.ownerDocument.createElement("i"))) ||
     byIds(root, el.getAttribute?.("aria-labelledby"), el) ||
     clean(el.getAttribute?.("aria-label"));
-  if (named && !/^(select|choose|open|toggle|clear)\b/i.test(named)) return named;
+  // BambooHR names its list buttons "<question> <what it shows>" ("Country
+  // United States", "State –Select–", 087 T503): the question only.
+  if (named && !/^(select|choose|open|toggle|clear)\b/i.test(named)) return withoutShown(named, el);
   // A list button inside the question's own box (Greenhouse's "Select..."
   // lists, 072 D2b: label[for=question_…] names the role=group around the
   // button): that label, never the "Select..." the button shows.
@@ -1384,6 +1413,30 @@ function comboQuestion(el) {
  * read "Unlabelled field"): the label naming that hidden field, at most 3
  * levels up, in the part of the page that holds no other question. "" when none.
  */
+/**
+ * The box of a list of tick boxes whose ONE answer the page keeps in a hidden
+ * field named by the question's label (087 T503: JazzHR's "How many years of
+ * … experience?" over "0-2 years", "2-5 years", "5+ years", each box named on
+ * its own and read as three questions "0-2 years"…). Three or more boxes,
+ * none a bare Yes / No (that pair stays two named boxes, 085 E), nothing to
+ * type in. Null otherwise.
+ */
+function hiddenAnswerBox(el) {
+  if (!hiddenAnswerLabel(el)) return null;
+  const root = el.getRootNode?.() || el.ownerDocument;
+  let n = el.parentElement;
+  for (let hop = 0; n && hop < 3; hop++, n = n.parentElement) {
+    if (n.matches?.("form, fieldset, body")) return null;
+    const label = [...n.children].find((c) => c.tagName === "LABEL" && root.getElementById?.(c.getAttribute("for") || "")?.type === "hidden");
+    if (!label) continue;
+    const boxes = [...n.querySelectorAll('input[type="checkbox"]')];
+    if (boxes.length < 3 || n.querySelector(TYPED_BOX)) return null;
+    if (boxes.some((b) => VALUE_WORD.test(clean(labelForOption(b))) || AGREEMENT_OPTION.test(labelForOption(b)))) return null;
+    return n;
+  }
+  return null;
+}
+
 function hiddenAnswerLabel(el) {
   const root = el.getRootNode?.() || el.ownerDocument;
   let n = el.parentElement;

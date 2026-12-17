@@ -51,7 +51,7 @@ import { keptOptions } from "./autofill/classify/optionMatch.js";
 import { refusedStatus, saveInChunks } from "./background/answerSaves.js";
 import { PROFILE_PREFIX, QUEUE_ALARM, createAnswerQueue, keepTimer, mergeQueued, ownerFrom, ownerlessCount, ownerlessList, signedOutCopy } from "./background/answerQueue.js";
 import { secretAnswer, withoutSecrets } from "./autofill/classify/secrets.js";
-import { applicantHost, pageId, postingKey, siteKey } from "./autofill/hosts.js";
+import { applicantHost, applyFrameHost, pageId, postingKey, siteKey } from "./autofill/hosts.js";
 import { addressNamesJob, answerLasts, bestJobMatch, carriedJob, memoLasts } from "../panel/src/lib/context.ts";
 import { onJobBoard, pageOf, postingLevelId, sameApplication as samePosting } from "./tabJob.js";
 import { LEARNABLE_PROFILE, profileValue } from "./autofill/session.js";
@@ -2712,7 +2712,7 @@ function fromPageFrame(sender) {
   // A frame the page wrote itself (about:blank, about:srcdoc) has no address
   // of its own: its origin is the page's (spec 053, LinkedIn's Easy Apply).
   const where = /^https?:/i.test(sender.url || "") ? sender.url : sender.origin || "";
-  return regDomain(where) === regDomain(sender.tab.url || "") || !!applicantHost(where);
+  return regDomain(where) === regDomain(sender.tab.url || "") || applyFrameHost(where);
 }
 
 /**
