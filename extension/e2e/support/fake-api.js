@@ -195,6 +195,11 @@ export async function startFakeApi() {
     resolveMisses: [], // questions the recording lacked (a stale resolve_084.json)
     profileSaves: [], // what the new path saved: {method, path, body}
     shadowReports: [], // shadow mode's reports, as the server took them (PR 4)
+    // Work experience (spec 085 C): null — no `work` in the bundle (off, as
+    // before 085). {mode: "on", follow_ups: [{job_key, answers}]} — said on
+    // every reply; PUT /v1/autofill/work-follow-ups merges into it.
+    work: null,
+    workSaves: [], // each PUT body, as sent
   };
   const log = []; // {method, path, body, at}
   const overrides = new Map(); // path -> {status, body, delay} | (req, body) => {status, body}
@@ -278,12 +283,13 @@ export async function startFakeApi() {
       // The answer matcher (084, contracts/api.md section 7): on every reply when set.
       const matcher = mode ? { matcher: { mode, index_etag: indexEtag(), ai: state.matcher.ai || "off" } } : {};
       if (new URL(req.url, "http://x").searchParams.get("version") === version) {
-        return { body: { changed: false, version, ai_writing: state.aiWriting, smart_boost: state.smartBoost, ...matcher } };
+        return { body: { changed: false, version, ai_writing: state.aiWriting, smart_boost: state.smartBoost, ...matcher, ...(state.work ? { work: state.work } : {}) } };
       }
       const on = mode === "on" ? { catalog_version: 1, fields: state.fields, job_fields: state.jobFields, needs_confirm: state.needsConfirm } : {};
       return {
         body: {
           ...matcher,
+          ...(state.work ? { work: state.work } : {}),
           ...on,
           changed: true,
           version,
@@ -355,6 +361,14 @@ export async function startFakeApi() {
       return { status: 204 };
     },
     "POST /v1/ai/work-history": () => ({ body: { entries: state.history?.work || [] } }),
+    "PUT /v1/autofill/work-follow-ups": (b) => {
+      state.workSaves.push(b);
+      if (!state.work) state.work = { mode: "off", follow_ups: [] };
+      const row = state.work.follow_ups.find((r) => r.job_key === b.job_key) || { job_key: b.job_key, answers: {} };
+      row.answers = { ...row.answers, ...b.answers };
+      state.work.follow_ups = [...state.work.follow_ups.filter((r) => r.job_key !== b.job_key), row];
+      return { body: { id: `w${state.workSaves.length}`, job_key: b.job_key, job_label: b.job_label || "", answers: row.answers } };
+    },
     "GET /v1/saved-jobs/summary": (_b, req) => {
       const asked = new URL(req.url, "http://x").searchParams.get("version");
       const version = `v${state.jobsVersion}`;

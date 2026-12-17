@@ -8,6 +8,7 @@ import { UserTable } from "@/components/admin/UserTable";
 import { AllowancesCard } from "@/components/admin/AllowancesCard";
 import { FillRulesCard } from "@/components/admin/FillRulesCard";
 import { ProfileMatcherCard } from "@/components/admin/ProfileMatcherCard";
+import { WorkExperienceCard } from "@/components/admin/WorkExperienceCard";
 import { TestPagesCard } from "@/components/admin/TestPagesCard";
 import { SignupTrendChart } from "@/components/admin/SignupTrendChart";
 import { useAdminStats } from "@/hooks/useAdmin";
@@ -80,6 +81,7 @@ function AdminDashboard() {
           <AllowancesCard />
           <FillRulesCard />
           <ProfileMatcherCard />
+          <WorkExperienceCard />
           <TestPagesCard />
         </>
       )}

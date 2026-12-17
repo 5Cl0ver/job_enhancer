@@ -42,6 +42,27 @@ export function matcherOf(b) {
   return { mode: m.mode, index_etag: typeof m.index_etag === "string" ? m.index_etag : null, ai: m.ai === "on" ? "on" : "off" };
 }
 
+// Work experience (spec 085 part C) when the bundle says none: today's path.
+const WORK_OFF = Object.freeze({ mode: "off", follow_ups: {} });
+const FOLLOW_UP_KINDS = new Set(["reason_leaving", "supervisor", "supervisor_phone", "may_contact"]);
+
+/**
+ * The bundle's `work` part, read safely: `{mode, follow_ups}` with the
+ * answers kept per past job by job key; anything unknown is `off`, and off
+ * carries no answers.
+ */
+export function workOf(b) {
+  const w = b?.work;
+  if (!isObject(w) || w.mode !== "on") return WORK_OFF;
+  const follow_ups = {};
+  for (const row of Array.isArray(w.follow_ups) ? w.follow_ups : []) {
+    if (typeof row?.job_key !== "string" || !row.job_key || !isObject(row.answers)) continue;
+    const kept = Object.entries(row.answers).filter(([k, v]) => FOLLOW_UP_KINDS.has(k) && typeof v === "string" && v.trim());
+    if (kept.length) follow_ups[row.job_key] = Object.fromEntries(kept);
+  }
+  return { mode: "on", follow_ups };
+}
+
 /** This browser's own date, YYYY-MM-DD (never the UTC day). */
 export function localDay(d) {
   const p = (n) => String(n).padStart(2, "0");
@@ -126,7 +147,7 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh, onRu
       // The shared rule map changed, or was turned off (072 D1): said every time.
       if (onRules && b.rules) onRules(b.rules).catch(() => {});
       if (b.changed === false) {
-        await chrome.storage.local.set({ [COPY]: { ...held, fetched_at: Date.now(), ai_writing: aiWriting, smart_boost: smartBoost, matcher: matcherOf(b) } });
+        await chrome.storage.local.set({ [COPY]: { ...held, fetched_at: Date.now(), ai_writing: aiWriting, smart_boost: smartBoost, matcher: matcherOf(b), work: workOf(b) } });
         // A résumé that failed to download last time: try again.
         if (held?.resume) await fetchResume(headers, held.resume, gen).catch(() => {});
         return true;
@@ -156,6 +177,8 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh, onRu
           fields: isObject(b.fields) ? b.fields : {},
           job_fields: Array.isArray(b.job_fields) ? b.job_fields : [],
           needs_confirm: Array.isArray(b.needs_confirm) ? b.needs_confirm.filter((k) => typeof k === "string") : [],
+          // Work experience (085 C): the switch, and with it on the answers kept per past job.
+          work: workOf(b),
         },
       });
       if (b.resume) await fetchResume(headers, b.resume, gen).catch(() => {});
@@ -309,6 +332,8 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh, onRu
         fields: held.fields || {},
         job_fields: held.job_fields || [],
         needs_confirm: held.needs_confirm || [],
+        // Work experience (085 C): `off` unless the bundle says otherwise.
+        work: held.work || WORK_OFF,
       },
       resume: r ? { b64: r.b64, filename: r.filename, mime: r.mime, text: r.text || "" } : null,
       // The job's cover letter (spec 031), or none: its box is left.
@@ -316,6 +341,19 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh, onRu
       // The chosen résumé couldn't be loaded: this fill used the usual one.
       ...(resumeId && !chosen ? { chosenFailed: true } : {}),
     };
+  }
+
+  /**
+   * A past job's follow-up just kept in the app (085 C): the held copy has it
+   * at once, so the next step fills it without waiting for a refresh. Only
+   * while the switch is on, and never into another account's copy.
+   */
+  async function keepFollowUp(jobKey, kind, answer) {
+    const gen = generation;
+    const { [COPY]: held } = await chrome.storage.local.get(COPY);
+    if (gen !== generation || held?.work?.mode !== "on" || !FOLLOW_UP_KINDS.has(kind)) return;
+    const ups = held.work.follow_ups || {};
+    await chrome.storage.local.set({ [COPY]: { ...held, work: { ...held.work, follow_ups: { ...ups, [jobKey]: { ...(ups[jobKey] || {}), [kind]: answer } } } } });
   }
 
   /** Signed out (or another account signed in): forget everything. */
@@ -332,5 +370,5 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh, onRu
     if (choices.length) await chrome.storage.session.remove(choices);
   }
 
-  return { get, refresh, wipe, canLoad };
+  return { get, refresh, wipe, canLoad, keepFollowUp };
 }

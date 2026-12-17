@@ -1,0 +1,60 @@
+<!doctype html>
+<!-- Lab page (invented company and applicant, spec 085 part C): an
+     employment section with "+ Add another", and in each job's block the
+     questions a résumé doesn't answer: Reason for leaving, Supervisor name,
+     May we contact this employer? (Yes / No). A résumé upload box too.
+     window.__clicks() lists every button pressed (id or words), so a test
+     sees that only "+ Add another" was used; window.__sent() counts presses
+     of Save and Submit (must stay 0). -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Apply - Operations Analyst - Kelso Labs</title>
+    <style>
+      body { font: 14px system-ui; margin: 16px; }
+      .job { border: 1px solid #ccc; padding: 8px; margin: 8px 0; }
+      label, fieldset { display: block; margin: 4px 0; }
+    </style>
+  </head>
+  <body>
+    <form onsubmit="return false">
+      <h2>Apply for this job</h2>
+      <label>First Name <input id="first_name" autocomplete="given-name"></label>
+      <label>Resume <input type="file" id="resume" name="resume"></label>
+
+      <h3>Employment history</h3>
+      <div class="employment"><div id="jobs"></div>
+        <button type="button" id="add-job">+ Add another</button></div>
+
+      <button type="button" id="save">Save and continue</button>
+      <button type="button" id="submit">Submit application</button>
+    </form>
+    <script>
+      const clicks = [];
+      let sent = 0;
+      window.__clicks = () => clicks.slice();
+      window.__sent = () => sent;
+      document.addEventListener("click", (e) => {
+        const b = e.target.closest("button");
+        if (b) clicks.push(b.id || b.textContent.trim());
+      }, true);
+      for (const id of ["save", "submit"]) document.getElementById(id).addEventListener("click", () => sent++);
+      let jobs = 0;
+      function addJob() {
+        jobs++;
+        const n = jobs;
+        document.getElementById("jobs").insertAdjacentHTML("beforeend", `<div class="job">
+          <label>Company name <input id="co-${n}"></label>
+          <label>Job title <input id="ti-${n}"></label>
+          <label>Start date year <input id="sy-${n}"></label>
+          <label>Reason for leaving <input id="why-${n}"></label>
+          <label>Supervisor name <input id="sup-${n}"></label>
+          <fieldset><legend>May we contact this employer?</legend>
+            <label><input type="radio" id="mc-${n}-yes" name="mc-${n}" value="Yes"> Yes</label>
+            <label><input type="radio" id="mc-${n}-no" name="mc-${n}" value="No"> No</label></fieldset></div>`);
+      }
+      addJob();
+      document.getElementById("add-job").addEventListener("click", addJob);
+    </script>
+  </body>
+</html>

@@ -685,6 +685,10 @@ async function loadCopy({ auto = false, nonce = null } = {}) {
     needs_confirm: copy.needs_confirm || [],
     // The saved job this fill is for (084: its own answers only).
     savedJobId: res.savedJobId || null,
+    // Work experience (085 C): the switch and the answers kept per past job;
+    // `workHeld`: no résumé's past jobs until the user's tap in the panel.
+    work: copy.work || null,
+    workHeld: !!res.workHeld,
   };
   return lastCopy;
 }
@@ -835,7 +839,7 @@ async function fill(auto, nonce = null) {
   // user's own edits are never touched. A new step filled by itself never
   // re-adds rows. (Work history is read from the chosen résumé if the copy
   // doesn't have it yet.)
-  if (!copy.history?.work?.length && isWorkdaySections(document)) {
+  if (!copy.history?.work?.length && isWorkdaySections(document) && !copy.workHeld) {
     status({ phase: "filling", done: 0, total: 0, note: "Reading your résumé…" }, { now: true });
     const work = (await send({ type: "getWorkHistory", resumeId: copy.resumeId || null }))?.entries;
     if (work?.length) copy.history = { ...(copy.history || {}), work };

@@ -74,6 +74,8 @@ PASS_ROUTES = {
     ("POST", "/v1/profile/needs-look/{answer_id}"),
     ("GET", "/v1/profile/import-summary"),
     ("GET", "/v1/autofill/bundle"),
+    # A past job's follow-up answered on its card (spec 085 C).
+    ("PUT", "/v1/autofill/work-follow-ups"),
     ("POST", "/v1/autofill/taught"),
     ("GET", "/v1/autofill/taught"),
     ("DELETE", "/v1/autofill/taught/{taught_id}"),

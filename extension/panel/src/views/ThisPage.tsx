@@ -68,11 +68,18 @@ export function ThisPage({ onWrite }: { onWrite: (jobListingId: string | null, o
   // résumé goes in (the background holds the file boxes until then). Never
   // on a sign-in site (login.icims.com, 080 B6): it's no job page.
   const askJob = known && !match && !suggestion && loadedFor === tab.url && (ctx.kind === "application" || !!p?.app) && saved.jobs.length > 0 && !isSignIn(tab.url);
+  // "Is this <job>?" Yes is also the one tap for its résumé (085 C, the
+  // work_experience switch on; refused by the background when it's off).
+  const whichYes = async (id: string) => {
+    const r = await confirmJob(id);
+    if (r.ok && tab.id != null) await send({ type: "confirmWorkChoice", tabId: tab.id, jobId: id }).catch(() => null);
+    return r;
+  };
   return (
     <div className="flex flex-col gap-3">
       {known && !match && <Suggested />}
       {/* Its own key: two siblings with one key (SaveJob's is the address) leave a stale card. */}
-      {askJob && <WhichJob key={`which:${tab.url}`} choices={choices} onYes={confirmJob} onNo={notThisJob} />}
+      {askJob && <WhichJob key={`which:${tab.url}`} choices={choices} onYes={whichYes} onNo={notThisJob} />}
       {fill.pick && <Point pick={fill.pick} />}
       {known && workdayJob && !workday?.apply && <WorkdayJob key={`workday:${tab.url}`} apply={false} onSaved={savedHere} />}
       {place.top && apply}

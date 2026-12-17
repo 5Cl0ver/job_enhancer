@@ -41,6 +41,7 @@ from app.api.v1 import (
     tracker,
     usage,
     users,
+    work_follow_ups,
 )
 
 api_router = APIRouter(prefix="/v1")
@@ -120,3 +121,5 @@ api_router.include_router(apply.router, prefix="/apply", tags=["Apply with Claud
 api_router.include_router(
     apply.facts_router, prefix="/profile-facts", tags=["Apply with Claude"]
 )
+# Answers kept per past job (spec 085 part C).
+api_router.include_router(work_follow_ups.router, prefix="/autofill", tags=["Autofill"])

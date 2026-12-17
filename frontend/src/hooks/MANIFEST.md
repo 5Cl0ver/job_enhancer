@@ -27,6 +27,7 @@ optimistic updates where useful.
 | `useUsage.ts` | `useUsage` (spec 019 part C: what's left of today's free allowances; `on` per kind), `useAiWritingOn` (spec 039: false until known; hides AI-only buttons such as Generate Documents) | `/v1/usage` |
 | `useOnboarding.ts` | `useOnboarding(pollMs?)`, `useUpdateOnboarding` (spec 019 part B: Welcome progress and the Getting started ticks) | `/v1/onboarding` |
 | `useResumeDetails.ts` | `useResumeDetails`, `useSaveResumeDetails`, `useReadResume`, `useSetJobResume` (spec 020: each résumé's jobs, schools, skills, read without AI; the résumé for one saved job) | `/v1/autofill/resumes/{id}/*`, `PUT /v1/saved-jobs/{id}/resume` |
+| `useWorkFollowUps.ts` | `useWorkFollowUps`, `useSaveWorkFollowUp`, `useForgetWorkFollowUp` (spec 085 C: the answers Job Catcher keeps per past job, `GET` / `PUT` / `DELETE /v1/autofill/work-follow-ups`) |
 | `useBoost.ts` | Smart boost helpers (spec 049 J): `useBoostOn`, `useBoostTitles`, `useBoostAnswer` (queries only while Smart boost is on), `useBoostReword` (on a tap), `newTitles` | `/v1/boost/titles`, `/v1/boost/answer`, `/v1/boost/reword` |
 | `useResumeBuilder.ts` | `useBuildPreview` (keeps the last preview while the next builds), `useApproveBuild`, `pdfBlob`, `moved` (spec 047 B) | `/v1/saved-jobs/{id}/resume/build`, `…/approve` |
 | `useSkillInventory.ts` | `useSkillInventory`, `useJobSkills`, `useSetSkill`, `useRemoveSkill`, `LEVEL_LABEL` (spec 047 C) | `/v1/skill-inventory`, `/v1/saved-jobs/{id}/skills` |

@@ -10,6 +10,7 @@ import { ChevronRight, FileText } from "lucide-react";
 import { PageSection } from "@/components/common/PageHeader";
 import { RowList, SaveScope } from "@/components/kit";
 import { ResumeDetailsCard } from "@/components/autofill/ResumeDetailsCard";
+import { WorkFollowUpsCard } from "@/components/autofill/WorkFollowUpsCard";
 import { ResumeTypes } from "@/components/scout/ResumeTypes";
 import { ResumesCard } from "@/components/settings/ResumesCard";
 import { ResumePiecesCard } from "@/components/settings/ResumePiecesCard";
@@ -62,6 +63,8 @@ export default function ResumesPage() {
         </PageSection>
         <PageSection id="details" title="What Job Catcher reads">
           <ResumeDetailsCard />
+          {/* Answers Job Catcher keeps per past job (085 C): only once it has kept one. */}
+          <WorkFollowUpsCard />
         </PageSection>
         <PageSection id="review" title={usesClaude ? "Claude's résumés" : "Résumés your AI writes"}>
           <ReviewResumesCard />

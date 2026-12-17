@@ -61,6 +61,8 @@ class TestBundle:
             "index_etag": None,
             "ai": "off",
         }
+        # The work-experience switch (085 C): off, so no answers ride along.
+        assert again.pop("work") == {"mode": "off", "follow_ups": []}
         assert again == {
             "changed": False,
             "version": v,

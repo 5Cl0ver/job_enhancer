@@ -352,3 +352,54 @@ async def reset_profile_matcher_breaker(
     await suggest.reset_breaker(db)
     await db.commit()
     return {"breaker": None}
+
+
+# --------------------------------------------------------------------------- #
+# Work experience (spec 085 part C): off, a pilot, or on.
+
+
+class WorkExperienceIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["off", "pilot", "on"] | None = None
+    pilot_users: list[uuid.UUID] | None = Field(None, max_length=50)
+
+
+@router.get("/work-experience")
+async def get_work_experience(
+    _user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Who gets the one-tap résumé choice and the answers kept per past job."""
+    from app.services import work_switch
+
+    return {"setting": await work_switch.setting(db)}
+
+
+@router.put("/work-experience")
+async def put_work_experience(
+    body: WorkExperienceIn,
+    _user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Change the mode or the pilot users. Every Job Catcher picks it up on
+    its next bundle check (about a minute)."""
+    from app.services import work_switch
+
+    pilot = None
+    if body.pilot_users is not None:
+        pilot = list(dict.fromkeys(body.pilot_users))
+        found = set(
+            await db.scalars(
+                select(User.id).where(User.id.in_(pilot), User.deleted_at.is_(None))
+            )
+        )
+        if len(found) != len(pilot):
+            raise HTTPException(status_code=422, detail={"code": "UNKNOWN_USER"})
+    setting = await work_switch.set_setting(
+        db,
+        mode=body.mode,
+        pilot_users=[str(u) for u in pilot] if pilot is not None else None,
+    )
+    await db.commit()
+    return {"setting": setting}

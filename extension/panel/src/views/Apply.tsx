@@ -28,6 +28,7 @@ import { useJobSuggestion } from "@/lib/suggestion";
 import { openShortcuts, useShortcut } from "@/lib/shortcut";
 import { BOOL_PROFILE, CHOICE_KINDS, PROFILE_LABELS, buildCards } from "@/lib/quickCards";
 import { QuickCards } from "@/views/QuickCards";
+import { WorkChoice, WorkChoiceLine, useWorkChoice } from "@/views/WorkChoice";
 import { Trouble } from "@/views/Trouble";
 import { SavePage } from "@/views/SavePage";
 import { TypingCard } from "@/views/Typing";
@@ -74,6 +75,8 @@ export const WHY: Record<string, string> = {
   unsure_match: "Not sure which answer this asks for",
   confirm_sensitive: "Confirm this answer once in your profile",
   no_answer: "You haven't answered this yet",
+  // A past job's "Reason for leaving", "Supervisor"… (085 C): kept for that job only.
+  work_follow_up: "About one of your past jobs: answer once",
   never_fill: "You fill this one",
   new_question: "New question",
   // The AI's state is never the user's concern (D43): it reads as a new question.
@@ -189,6 +192,11 @@ export function Apply({
   // letter only for a fill the user asks for by name, one at a time.
   const { suggestion, refresh } = useJobSuggestion();
   const offered = !match ? suggestion : null;
+  // Work experience (085 C, the switch on): on a page tied to a saved job,
+  // one tap says whose résumé fills this application (in place of the two
+  // per-press buttons above); nothing from any résumé goes in before it.
+  const work = useWorkChoice();
+  const workAsk = work.on && !!work.tie && !work.confirmed;
   const useJob = offered ? filesLabel(offered) : null;
   const [moved, setMoved] = React.useState(false);
   // The suggested job the user's last press here filled with (spec 040), as
@@ -224,6 +232,7 @@ export function Apply({
     if (r?.problem === "moved") setMoved(true); // the page changed under the panel: choose again
     else setPressNote(pressSays(r));
     refresh();
+    work.refresh();
   }
   // A status that went silent (STUCK_MS) no longer holds the button: press again.
   const st = fill.presence?.status;
@@ -340,7 +349,9 @@ export function Apply({
           {isApplication && !match && <Muted className="pt-1">Save the job below so it's tracked.</Muted>}
           {match && <JobLinks match={match} onNotThis={onNotThis} />}
         </div>
-        {offered && useJob ? (
+        {workAsk ? (
+          <WorkChoice work={work} onFill={() => autofill(null)} filling={filling} disabled={mustUpdate} />
+        ) : !work.on && offered && useJob ? (
           // Two equal choices, for this press only (spec 040).
           <div className="flex flex-col gap-1.5">
             <div className="grid grid-cols-2 gap-2">
@@ -381,7 +392,11 @@ export function Apply({
         )}
         <StatusLine presence={fill.presence} busy={busy} filledNow={entries.length} needNow={needYou.length} onlyYouNow={needYou.filter((n) => n.personal || n.only_you).length} alreadyNow={already.length} tabId={tab.id} />
         {/* The choice above says whose files: no second line about it. */}
-        {!(offered && useJob) && <ResumeChoice match={match} asking={!match && !offered && isApplication && saved.jobs.length > 0} />}
+        {work.on && (work.tie || work.confirmed) ? (
+          <WorkChoiceLine work={work} />
+        ) : (
+          !(offered && useJob) && <ResumeChoice match={match} asking={!match && !offered && isApplication && saved.jobs.length > 0} />
+        )}
       </section>
 
       {/* Above the lists, so they shrinking as you answer never moves these

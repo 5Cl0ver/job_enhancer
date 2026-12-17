@@ -29,6 +29,7 @@ import { createConnect } from "./background/connect.js";
 import { APPLY_ALARM, createApplyRun } from "./background/applyRun.js";
 import { BOT_ALARM, createBotRunner } from "./bot/runner.js";
 import { createTabJobs } from "./background/tabJobs.js";
+import { createWorkChoice, workStep } from "./background/workChoice.js";
 import { createCaughtReporter, fillFailure, isSaveFailure, ownerReport, placeOf, userReport } from "./background/bugReports.js";
 import { RECENT_PAGES_KEY, addRecentPage, isRecentPlace } from "./background/recentPages.js";
 import { capture } from "./background/pagePhoto.js";
@@ -1831,6 +1832,69 @@ const tabJobs = createTabJobs({
   run: { opened: (tab, opener) => applyRun.tabOpened(tab, opener), landed: (tab, openerId) => applyRun.tabLanded(tab, openerId) },
 });
 
+// Which job's résumé fills this application (spec 085 part C), only while
+// the work_experience switch is on: one tap in the panel, per application.
+const workChoice = createWorkChoice({ fetchCopy: () => autofill.refresh() });
+
+/** The saved job this page is tied to (085 C): the page's own, else the one an Apply press suggests here. */
+async function workTie(tab, own) {
+  if (own) return own.id;
+  return (await tabJobs.suggestion(tab).catch(() => null))?.jobId || null;
+}
+
+/** What a fill on this tab does about work experience (085 C); null: the switch is off, today's path. */
+async function workFor(tab, own) {
+  if (!(await workChoice.isOn())) return null;
+  return workStep({ on: true, tieId: await workTie(tab, own), held: await workChoice.held(tab) });
+}
+
+/**
+ * The panel's card (085 C): `getWorkChoice` says the tied job and whether
+ * this application is confirmed; `confirmWorkChoice` is the user's one tap
+ * (the tied job, or `jobId` null: the usual résumé); `clearWorkChoice` is
+ * "Change". Never on an Apply with Claude run's tab (its own résumé).
+ */
+async function workChoiceMessage(msg) {
+  const tab = typeof msg.tabId === "number" ? await chrome.tabs.get(msg.tabId).catch(() => null) : null;
+  if (!tab || !(await workChoice.isOn()) || (await applyRun.runFor(tab).catch(() => null))) return { ok: msg.type === "getWorkChoice", on: false };
+  if (msg.type === "clearWorkChoice") {
+    await workChoice.clear(tab.id);
+    changed(tab.id);
+    return { ok: true, on: true };
+  }
+  const own = await linkedJob(tab).catch(() => null);
+  const tieId = await workTie(tab, own);
+  if (msg.type === "confirmWorkChoice") {
+    const ok = await workChoice.confirm(tab, tieId, typeof msg.jobId === "string" ? msg.jobId : null);
+    changed(tab.id);
+    return { ok, on: true };
+  }
+  const held = await workChoice.held(tab);
+  const step = workStep({ on: true, tieId, held });
+  const brief = (j) => (j ? { jobId: j.id, title: j.title || "", company: j.company || "", hasResume: !!j.resume_id, hasLetter: !!j.cover_letter_id } : null);
+  const tie = brief(tieId ? await savedJobById(tieId) : null);
+  const done = step.step === "job" || step.step === "usual";
+  return { ok: true, on: true, tie, confirmed: done ? { jobId: held.jobId || null, title: held.jobId ? (await savedJobById(held.jobId))?.title || "" : "" } : null };
+}
+
+/** A past job's follow-up answered on its card (085 C): kept for that job in the account. */
+async function saveWorkFollowUp(msg) {
+  const kinds = new Set(["reason_leaving", "supervisor", "supervisor_phone", "may_contact"]);
+  const key = typeof msg.key === "string" ? msg.key.slice(0, 255) : "";
+  const answer = typeof msg.answer === "string" ? msg.answer.slice(0, 200) : "";
+  if (!key || !kinds.has(msg.kind) || !answer || !(await workChoice.isOn())) return { ok: false };
+  const token = await getValidToken();
+  if (!token) return { ok: false };
+  const res = await wakeFetch(`${cfg.API_BASE}/v1/autofill/work-follow-ups`, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ job_key: key, job_label: String(msg.label || "").slice(0, 300), answers: { [msg.kind]: answer } }),
+  }).catch(() => null);
+  if (!res?.ok) return { ok: false };
+  await autofill.keepFollowUp(key, msg.kind, answer).catch(() => {});
+  return { ok: true };
+}
+
 /**
  * This application's résumé: a linked job's own (set in the panel or the app
  * — the job is the one source of truth), else one chosen for this page.
@@ -2077,6 +2141,8 @@ try {
   });
   chrome.tabs.onUpdated.addListener((_tabId, info, tab) => {
     if (info.status === "complete") tabJobs.loaded(tab).catch(() => {});
+    // The one-tap résumé choice ends where its application ends (085 C).
+    if (info.status === "complete") workChoice.loaded(tab).catch(() => {});
     // Pages seen lately, for "Report a problem" (spec 054), and a one-page
     // app's moves that load no page (spec 056 D3).
     if (info.status === "complete" || info.title || info.url) noteRecentPage(tab).catch(() => {});
@@ -2086,6 +2152,7 @@ try {
   });
   chrome.tabs.onRemoved.addListener((tabId) => {
     tabJobs.closed(tabId).catch(() => {});
+    workChoice.closed(tabId).catch(() => {});
     // Its fill records are done: sent as they last were (spec 060).
     fillJobs.delete(tabId);
     fillRecords.tabDone(tabId).catch(() => {});
@@ -2455,6 +2522,7 @@ async function markApplied(job, tab = null) {
   if (out.matched && tab?.id != null) {
     // The application was sent: the job an Apply suggested here is done (spec 040).
     tabJobs.submitted(tab.id).catch(() => {});
+    workChoice.submitted(tab.id).catch(() => {});
     // Its saved name when it's a saved job (the page's own can differ).
     const title = (id && (await savedJobById(id))?.title) || job.title || "";
     await chrome.storage.session.set({ [trackedKey(tab.id)]: { created: !!out.created, title, at: Date.now() } });
@@ -2976,6 +3044,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // that job on the pages that follow.
         await tabJobs.pressed(sender.tab, sender.frameId);
         sendResponse({ ok: true });
+      } else if (msg.type === "getWorkChoice" || msg.type === "confirmWorkChoice" || msg.type === "clearWorkChoice") {
+        // Which job's résumé fills this application (085 C): only the
+        // extension's own pages ask or answer, never a web page's script.
+        sendResponse(fromExtension(sender) ? await workChoiceMessage(msg) : { ok: false });
+      } else if (msg.type === "saveWorkFollowUp") {
+        // A past job's follow-up answered on its card (085 C), from the page's frame.
+        sendResponse(sender.tab ? await saveWorkFollowUp(msg) : { ok: false });
       } else if (msg.type === "getJobSuggestion" || msg.type === "answerLanding") {
         // The side panel's suggestion (spec 040): only the extension's own
         // pages ask or answer, never a web page's script.
@@ -3057,13 +3132,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // an automatic fill, never on a run's tab); else none.
         const nonce = !msg.auto && typeof msg.nonce === "string" ? msg.nonce : null;
         const runTab = runResume || runLetter !== undefined;
-        const pickedId = own || runTab ? null : await tabJobs.fillJob(tab, null, nonce).catch(() => null);
+        // Work experience (085 C, the switch on): the job confirmed for this
+        // application with one tap in the panel, else nothing from any
+        // résumé until then (never a run's tab). Off: null, today's path.
+        const work = runTab ? null : await workFor(tab, own).catch(() => null);
+        const workJob = work?.step === "job" && work.jobId !== own?.id ? work.jobId : null;
+        const pickedId = work ? workJob : own || runTab ? null : await tabJobs.fillJob(tab, null, nonce).catch(() => null);
         const picked = pickedId ? await savedJobById(pickedId) : null;
         // The press reports the job it really filled with (spec 041).
         if (picked && nonce) filledWith.set(nonce, picked.id);
         // A job suggested here and no choice made for this fill: the résumé
         // and letter boxes are left for the user's choice.
-        const holdFiles = !own && !runTab && !picked && (await tabJobs.holdsFiles(tab, nonce).catch(() => false));
+        const holdFiles = !own && !runTab && !picked && !work && (await tabJobs.holdsFiles(tab, nonce).catch(() => false));
         const linked = own || picked;
         // The saved job this fill is for (084): the new path fills that job's own answers only.
         const reply = (out) => sendResponse({ ...out, savedJobId: linked?.id || null });
@@ -3079,6 +3159,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // Where it was found (spec 053): its listing's job board, for "How
         // did you hear about us?" — "" when its link is the company's own.
         const found = foundOn(linked?.url || "");
+        if (work?.step === "ask" || work?.step === "usual") {
+          // Not confirmed yet: no résumé, letter or past-job rows from any
+          // résumé (`workHeld`: none read for Workday either), the panel asks.
+          // Confirmed "my usual résumé": that one, and no job's letter.
+          const got = await withQueued(await autofill.get({}));
+          if (work.step === "usual") {
+            if (tab?.id != null) chrome.storage.session.remove(heldKey(tab.id)).catch(() => {});
+            reply({ ok: true, ...got, company, pay, foundOn: found });
+            return;
+          }
+          if (tab?.id != null) await chrome.storage.session.set({ [heldKey(tab.id)]: { page: pageOf(tab.url), at: Date.now() } });
+          reply({ ok: true, ...got, resume: null, coverLetter: null, copy: got.copy && { ...got.copy, history: null }, holdFiles: true, workHeld: true, company, pay, foundOn: found });
+          return;
+        }
         if (runResume) {
           // Never the usual résumé in its place: no file, and Claude is told.
           // Its jobs and schools never come from the usual (master) résumé
@@ -3102,7 +3196,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             // Said even with the panel closed (the toolbar, Alt+Shift+J): the
             // press's result shows "?" and the icon's tip says why.
             if (tab?.id != null) await chrome.storage.session.set({ [heldKey(tab.id)]: { page: pageOf(tab.url), at: Date.now() } });
-            reply({ ok: true, ...got, resume: null, coverLetter: null, copy: got.copy && { ...got.copy, history: null }, holdFiles: true, company, pay, foundOn: found });
+            reply({ ok: true, ...got, resume: null, coverLetter: null, copy: got.copy && { ...got.copy, history: null }, holdFiles: true, ...(work ? { workHeld: true } : {}), company, pay, foundOn: found });
             return;
           }
           if (tab?.id != null) chrome.storage.session.remove(heldKey(tab.id)).catch(() => {});
