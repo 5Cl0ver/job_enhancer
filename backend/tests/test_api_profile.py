@@ -44,7 +44,7 @@ async def test_catalog_is_always_served_with_etag(client):
     r = await client.get("/v1/profile/catalog")
     assert r.status_code == 200
     body = r.json()
-    assert body["version"] == 1 and len(body["fields"]) == 94
+    assert body["version"] == 1 and len(body["fields"]) == 95
     age = next(f for f in body["fields"] if f["id"] == "age.years")
     assert "age" in age["cleaned"]
     again = await client.get(

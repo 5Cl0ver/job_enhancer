@@ -32,6 +32,7 @@ function shown(c) {
 export function pickerDial(el) {
   if (!el || typeof el.closest !== "function" || el.closest(".iti")) return null;
   let box = el.parentElement;
+  let named = null;
   for (let hop = 0; box && hop < 3; hop++, box = box.parentElement) {
     const controls = [...box.querySelectorAll(CONTROLS)];
     if (controls.length > 2) break; // more than the picker and the box: a form row, not the phone's own pair
@@ -42,7 +43,51 @@ export function pickerDial(el) {
       if (t.length > 120) continue;
       const m = DIGITS.exec(t);
       if (m) return m[1];
+      // react-phone-number-input (085-E round 3, Channable's Recruitee):
+      // "Select country calling code: Netherlands", a country but no digits.
+      if (named == null) named = namedDial(c);
     }
   }
-  return null;
+  // The box's own "+31" in front (react-phone-number-input's international
+  // box): the code it holds now, else the country its button names.
+  return ownDial(el) ?? named;
+}
+
+/** Is this react-phone-number-input's box (it keeps the "+code" in front of what it holds)? */
+function phoneInputBox(el) {
+  try {
+    return !!el && (/\bPhoneInputInput\b/.test(el.getAttribute?.("class") || "") || !!el.closest?.(".PhoneInput"));
+  } catch {
+    return false;
+  }
+}
+
+/** Countries whose calling code is +1 (the only ones read by name). */
+const PLUS_ONE = /^(the\s+)?(united states( of america)?|usa?|u\.s\.a?\.?|canada|puerto rico)$/i;
+const CALLING = /\bcalling code\b\s*:?\s*(.+?)\s*$/i;
+
+/**
+ * The code a picker that names its country shows ("Select country calling
+ * code: Netherlands"): "1" for a +1 country, "" for any other (a code is
+ * shown that isn't read here: never typed over), null when it names none
+ * ("International", or no "calling code" label at all).
+ */
+function namedDial(c) {
+  const label = [c.getAttribute?.("aria-label"), c.getAttribute?.("title")].find((x) => CALLING.test(String(x || "")));
+  let name = label ? CALLING.exec(label)[1] : "";
+  if (!name && c.tagName === "SELECT" && /PhoneInputCountry/.test(c.className || "")) name = text(c.options?.[c.selectedIndex]);
+  name = String(name || "").replace(/\(.*?\)/g, "").trim();
+  if (!name || /^international$/i.test(name)) return null;
+  return PLUS_ONE.test(name) ? "1" : "";
+}
+
+/**
+ * The code a phone box holds in front of its own value now ("+31", "+1 503…"),
+ * digits only; null when it holds none.
+ * @param {Element|null|undefined} el
+ */
+export function ownDial(el) {
+  if (!phoneInputBox(el)) return null;
+  const m = /^\+\s?(\d{1,4})(?=$|[\s.()-])/.exec(String(el?.value ?? "").trim());
+  return m ? m[1] : null;
 }

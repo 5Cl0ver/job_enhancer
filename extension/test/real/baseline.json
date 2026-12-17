@@ -2,7 +2,7 @@
   "ashby-a-1": {
     "press": "filled 5, left 8",
     "boxes": [
-      "Overview Application | file | would fill: profile (resume_file)",
+      "Overview Application | file | would leave: other_file",
       "Legal Name | text | filled (profile)",
       "Preferred Name (if applicable) | text | filled (profile)",
       "Email | text | filled (profile)",
@@ -26,7 +26,7 @@
   "ashby-a-2": {
     "press": "filled 8, left 13",
     "boxes": [
-      "Overview Application | file | would fill: profile (resume_file)",
+      "Overview Application | file | would leave: other_file",
       "Name | text | filled (profile)",
       "Email | text | filled (profile)",
       "Resume | file | would fill: profile (resume_file)",

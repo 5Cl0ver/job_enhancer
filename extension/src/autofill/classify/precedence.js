@@ -18,7 +18,7 @@ import { isPlaceholderOption, yesNo } from "./answers.js";
 import { countriesIn, otherCountry } from "./choiceSafety.js";
 import { cleanQuestion } from "./question.js";
 import { payDecision } from "./pay.js";
-import { pickerDial } from "./dial.js";
+import { ownDial, pickerDial } from "./dial.js";
 import { HEARD_ABOUT, LEGAL_KEYS, LEGAL_QUESTION, isPhoneExtension, signatureNamed } from "./profileKeys.js";
 
 // ---- Money ------------------------------------------------------------------
@@ -227,6 +227,15 @@ function livePickerDial(field) {
   }
 }
 
+/** The code a phone box holds in front of its own value now (classify/dial.js), or null. */
+function liveOwnDial(field) {
+  try {
+    return field?.el?.closest?.(".iti") ? null : ownDial(field?.el);
+  } catch {
+    return null;
+  }
+}
+
 export const pickCodeNote = (home) =>
   home ? `This phone box shows another country's code. Pick +${home} in its list first, then fill again.` : "Pick your phone's country code in its list first, then fill again.";
 
@@ -268,7 +277,12 @@ export function gate(field, copy, d) {
   if (typeof dial === "string") {
     const home = homeDial(values);
     if (!home || dial !== home) return { skip: "unknown", key: "phone", note: pickCodeNote(home) };
-    return { ...d, values: (d.values || []).map((v) => nationalOf(v, home)) };
+    // A box that holds its code in front of the number ("+1", react-phone-
+    // number-input's international box, 085-E round 3): the whole number,
+    // "+1 503 555 0142", so the box never reads the national digits as
+    // another country's ("+54…").
+    const intl = !field.hints?.itiDial && liveOwnDial(field) != null;
+    return { ...d, values: (d.values || []).map((v) => (intl ? `+${home} ${nationalOf(v, home)}` : nationalOf(v, home))) };
   }
   // A phone extension (spec 054): only the profile's own, and the profile
   // keeps none, so a remembered or taught one ("1234") never goes in.

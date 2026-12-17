@@ -259,3 +259,21 @@ export function profileSplit(fields, profile, mine, same) {
 
 /** Today's profile keys that always wait for the user's tap (085-E). */
 export const TAP_PROFILE = new Set([...LEGAL_KEYS, "over_18"]);
+
+/**
+ * The waiting answers as the panel's "Update your profile?" shows them: the
+ * field's name, the answer, and the page's own question (`asked`, 085-E
+ * round 3: "Security clearance" alone hid that the Yes was typed on
+ * "eligible to obtain a clearance", not "do you hold one").
+ * @param {Record<string, object>|null|undefined} fields  the tab's waiting answers, by field key
+ */
+export function shownFields(fields) {
+  const out = {};
+  for (const [k, f] of Object.entries(fields || {})) {
+    const value = Array.isArray(f?.value) ? f.value.join(", ") : typeof f?.value === "object" && f.value ? String(f.value.text ?? f.value.amount ?? "") : f?.value ?? "";
+    const label = String(f?.label || k);
+    const asked = String(f?.question_text || "").replace(/\s+/g, " ").trim().slice(0, 200);
+    out[k] = { label, value, ...(asked && asked.toLowerCase() !== label.toLowerCase() ? { asked } : {}) };
+  }
+  return out;
+}

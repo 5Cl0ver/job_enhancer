@@ -1711,8 +1711,9 @@ function Learned() {
   const [note, setNote] = React.useState("");
   if (!tab.id || (!profileKeys.length && !careerKeys.length && !note)) return null;
   const rows = [
-    ...profileKeys.map((k) => ({ id: k, label: PROFILE_LABELS[k] || k, value: profile[k] })),
-    ...careerKeys.map((k) => ({ id: `field:${k}`, label: career[k].label || k, value: career[k].value })),
+    ...profileKeys.map((k) => ({ id: k, label: PROFILE_LABELS[k] || k, value: profile[k], asked: "" })),
+    // The page's own question under the field's name (085-E round 3): "Security clearance" alone hid an "eligible to obtain" Yes.
+    ...careerKeys.map((k) => ({ id: `field:${k}`, label: career[k].label || k, value: career[k].value, asked: career[k].asked || "" })),
   ];
 
   async function saveProfile() {
@@ -1743,6 +1744,7 @@ function Learned() {
                   <span className="text-muted-foreground">{row.label}</span>
                   <b className="min-w-0 break-words font-medium">{show(row.value)}</b>
                 </label>
+                {row.asked && <p className="ml-6 break-words text-xs text-muted-foreground">Asked: “{row.asked}”</p>}
               </li>
             ))}
           </ul>

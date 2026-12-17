@@ -1208,6 +1208,39 @@
    "score": 0.93
   },
   {
+   "id": "clearance_eligible",
+   "field": "auth.clearance_eligible",
+   "all": [
+    "#clearance"
+   ],
+   "any": [
+    "eligible",
+    "eligibility",
+    "obtain",
+    "obtaining",
+    "obtained",
+    "acquire",
+    "attain",
+    "qualify",
+    "able to get",
+    "willing to get"
+   ],
+   "none": [
+    "hold",
+    "held",
+    "holding",
+    "active",
+    "currently",
+    "current",
+    "level",
+    "type"
+   ],
+   "instead_of": [
+    "auth.clearance"
+   ],
+   "score": 0.95
+  },
+  {
    "id": "gov",
    "field": "auth.government_employee",
    "all": [

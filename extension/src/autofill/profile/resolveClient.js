@@ -31,7 +31,7 @@
 // 1.2). Never a value, a label or the question in either. `matchField` (the
 // full key) and `transform` stay on the page, for what it learns (save.js).
 import { gate } from "../classify/precedence.js";
-import { KEPT_EMPTY, fieldGuard, profileKeyFor } from "../classify/profileKeys.js";
+import { KEPT_EMPTY, asksForSeveral, fieldGuard, profileKeyFor } from "../classify/profileKeys.js";
 import { isCompoundQuestion } from "../classify/learnMeaning.js";
 import { isCoverLetterText, isCoverLetterUpload, isResumeText, isResumeUpload } from "../resolve.js";
 import { matchLocal } from "./match.js";
@@ -64,6 +64,9 @@ export function legacyKeyOf(field) {
     return null;
   }
 }
+
+/** Today's link keys: a profile link, one per site. */
+const LINK_KEYS = new Set(["linkedin_url", "github_url", "portfolio_url", "other_url"]);
 
 /** The decision a box gets while the server hasn't answered for it yet. */
 export const PENDING = Object.freeze({ pending: true });
@@ -254,7 +257,15 @@ export function createResolveClient({ send, index, site = "", system = "", compa
     // The AI naming a whole list (skills, certifications) is only ever
     // offered, never filled (085-E round 2: GitLab's "primary programming
     // language" box got the whole skills list as "please check").
-    const decision = m.layer === "ai" && info?.type === "list" && (m.decision === "fill" || m.decision === "check") ? "ask" : m.decision;
+    let decision = m.layer === "ai" && info?.type === "list" && (m.decision === "fill" || m.decision === "check") ? "ask" : m.decision;
+    // A profile link (LinkedIn, GitHub, a website) never answers a question
+    // that asks for several things or examples of work (085-E round 3,
+    // Hugging Face: "Share 2–3 of your open-source contributions" got the
+    // GitHub profile from the AI), by any layer; the AI's link match is at
+    // most "please check".
+    const link = LINK_KEYS.has(String(info?.legacy_key || "")) || /^links\./.test(key || "");
+    if (link && (decision === "fill" || decision === "check") && asksForSeveral(field.question)) return { skip: "unknown", key, ...tag };
+    if (link && m.layer === "ai" && decision === "fill") decision = "check";
     switch (decision) {
       case "never":
         return { skip: "never_fill", key, ...tag };
@@ -287,7 +298,7 @@ export function createResolveClient({ send, index, site = "", system = "", compa
           const l = legacyLayer(legacy);
           if (l && !l.skip) return l;
         }
-        return { ...d, ...tag, ...(!d.skip && m.decision === "check" ? { check: CHECK_NOTE } : {}) };
+        return { ...d, ...tag, ...(!d.skip && decision === "check" ? { check: CHECK_NOTE } : {}) };
       }
       default:
         // `fallback`, and anything this Job Catcher doesn't know: today's path.

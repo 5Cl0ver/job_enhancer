@@ -187,6 +187,11 @@ export const LIBRARY = [
   { id: "background_check", user: true, ask: [/background (check|screen(ing)?|investigation)/i] },
   { id: "drug_test", user: true, ask: [/drug (test|screen)/i] },
   { id: "drivers_license", user: true, ask: [/driver'?s?\s*licen[cs]e/i] },
+  // Eligible to OBTAIN a clearance is another fact than HOLDING one (085-E
+  // round 3: a Yes taught on Palantir's "eligible to obtain" filled Lyntris's
+  // "Do you currently hold an active clearance?"). First, so it wins; never
+  // a question that also asks what is held now or its level.
+  { id: "security_clearance_eligible", user: true, ask: [/^(?!.*\b(hold|held|holding|currently|active|level|type of)\b)(?=.*\bclearance\b).*(\beligib\w*|\bobtain\w*|\bacquir\w*|\battain\w*|\bqualify\b|\b(able|willing) to (get|be granted)\b)/i] },
   { id: "security_clearance", user: true, ask: [/security clearance|\bclearance\b[^?]{0,20}\b(level|active|hold|eligible)|\b(secret|top secret|ts\/sci)\b/i] },
   { id: "relatives_here", user: true, ask: [/\b(relatives?|family( members?)?|related to|spouse|in-laws?|household member)\b[^?]{0,120}\b(work|works|working|employ\w*|here|company)\b/i] },
   { id: "conflict_of_interest", user: true, ask: [/conflicts? of interest|\boutside (business|employment|activit)|\bsecondary (employment|business)|\bboard of directors\b/i] },

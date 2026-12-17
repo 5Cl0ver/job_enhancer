@@ -890,6 +890,27 @@
    "share": true
   },
   {
+   "id": "auth.clearance_eligible",
+   "section": "auth",
+   "label": "Eligible to obtain a security clearance",
+   "type": "yes_no",
+   "reuse": "everywhere",
+   "sensitive": true,
+   "store": true,
+   "legacy": {
+    "meanings": [
+     "security_clearance_eligible"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Are you eligible to obtain a security clearance?",
+     "Would you be able to obtain a security clearance?"
+    ]
+   },
+   "share": true
+  },
+  {
    "id": "auth.government_employee",
    "section": "auth",
    "label": "Government employee now or before",

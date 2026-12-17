@@ -14,7 +14,7 @@ import { reinjectOpenTabs } from "./background/reinject.js";
 import { createAutofillCopy } from "./background/autofillCopy.js";
 import { RESOLVE_MS, createProfileMatcher } from "./background/profileMatcher.js";
 import { createProfileSaves } from "./background/profileSaves.js";
-import { dayOf, pendingPicked, profileSplit, savesFor } from "./autofill/profile/save.js";
+import { dayOf, pendingPicked, profileSplit, savesFor, shownFields } from "./autofill/profile/save.js";
 import { RULES_ALARM, RULES_EVERY_MIN, createFillRules } from "./background/fillRules.js";
 import { createFillKnowHow } from "./background/fillKnowHow.js";
 import { SHARE_OFF_KEY, VOTES_KEY, createVoteQueue } from "./background/voteQueue.js";
@@ -1416,11 +1416,7 @@ async function getFillSession(tabId) {
 }
 
 /** The career profile's changed answers waiting for the tap (084 D49), as the panel shows them: label and answer. */
-function shownFields(fields) {
-  const out = {};
-  for (const [k, f] of Object.entries(fields || {})) out[k] = { label: String(f?.label || k), value: Array.isArray(f?.value) ? f.value.join(", ") : typeof f?.value === "object" && f.value ? String(f.value.text ?? f.value.amount ?? "") : f?.value ?? "" };
-  return out;
-}
+
 
 // What was saved automatically on this tab (spec 018), for the panel's
 // "Saved N answers" with Edit / Undo. Values are the user's own, shown only

@@ -25,7 +25,7 @@
    "consent.sms"
   ],
   "catalog_version": 1,
-  "data_version": "2f9fb36bfc20d3b4d00f35b3993ffae9e0d604fa866869ab1eef2989109382f7",
+  "data_version": "9cfff248e1725ebb56126cedbc064bbf5428afe795856365378f3a7fe78949d8",
   "fields": {
    "address.based_in_country": {
     "label": "Lives in your country",
@@ -291,6 +291,15 @@
     "reuse": "everywhere",
     "sensitive": true,
     "type": "choice"
+   },
+   "auth.clearance_eligible": {
+    "label": "Eligible to obtain a security clearance",
+    "legacy_key": null,
+    "legacy_keys": [],
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": true,
+    "type": "yes_no"
    },
    "auth.government_employee": {
     "label": "Government employee now or before",
@@ -1923,6 +1932,10 @@
     "exp.education_level",
     "seed_wording"
    ],
+   "eligible obtain security clearance": [
+    "auth.clearance_eligible",
+    "catalog_example"
+   ],
    "email": [
     "contact.email",
     "catalog_example"
@@ -2845,6 +2858,10 @@
    ],
    "work phone": [
     "contact.work_phone",
+    "catalog_example"
+   ],
+   "would be able obtain security clearance": [
+    "auth.clearance_eligible",
     "catalog_example"
    ],
    "would relocate": [

@@ -1497,7 +1497,7 @@
       "transform": null
     },
     "trick-35": {
-      "field_key": "auth.clearance",
+      "field_key": "auth.clearance_eligible",
       "decision": "fill",
       "layer": "pattern",
       "transform": null
@@ -2871,7 +2871,7 @@
       "transform": null
     },
     "trick-264": {
-      "field_key": "auth.clearance",
+      "field_key": "auth.clearance_eligible",
       "decision": "fill",
       "layer": "pattern",
       "transform": null

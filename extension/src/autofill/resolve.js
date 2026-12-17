@@ -68,6 +68,17 @@ const COVER = /cover[\s_-]*letter/i;
 // One box for the résumé AND the cover letter ("Resume/Cover Letter", spec 037).
 const BOTH = (t) => RESUME.test(t) && COVER.test(t);
 
+const PARSE_UPLOADER = ".ashby-application-form-autofill-uploader, .ashby-application-form-autofill-input-root, [class*='autofill-uploader'], [class*='autofillUploader']";
+
+/** Is this upload box a site's "fill the form from your résumé" uploader (Ashby's)? */
+export function parseUploader(field) {
+  try {
+    return field?.kind === "file" && !!field.el?.closest?.(PARSE_UPLOADER);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * What an upload box is for: its own label first, then the heading above it
  * ("Cover Letter" over a Paycom card). "unclear" when it says neither but
@@ -78,6 +89,10 @@ const BOTH = (t) => RESUME.test(t) && COVER.test(t);
  * @returns {"resume" | "both" | "other" | "unclear"}
  */
 export function uploadKind(field) {
+  // A site's "autofill from your résumé" uploader (085-E round 3: Ashby's,
+  // read as "Overview Application" from the tabs above it): it rewrites the
+  // form from the file, so it is never the résumé's box.
+  if (parseUploader(field)) return "other";
   const own = [field.question, field.hints?.name, field.hints?.id].join(" ");
   if (BOTH(own)) return "both";
   if (NOT_RESUME.test(own)) return "other";

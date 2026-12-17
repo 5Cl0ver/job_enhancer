@@ -16,9 +16,9 @@ RAW = json.loads((Path(catalog.__file__).parent / "catalog_v1.json").read_text("
 SPEC = Path(__file__).parents[2] / "specs" / "083-career-profile-store"
 
 
-def test_loads_94_fields_in_13_sections():
+def test_loads_95_fields_in_13_sections():
     assert catalog.VERSION == 1
-    assert len(catalog.FIELDS) == 94
+    assert len(catalog.FIELDS) == 95
     assert [s.id for s in catalog.SECTIONS][-2:] == ["other", "essays"]
     assert len(catalog.SECTIONS) == 13
 
