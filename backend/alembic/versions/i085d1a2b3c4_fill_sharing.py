@@ -1,7 +1,7 @@
 """Shared know-how consent and echo (spec 085-D): two nullable columns
 
 Revision ID: i085d1a2b3c4
-Revises: h084a1b2c3d4
+Revises: i085c1a2b3c4
 Create Date: 2026-12-16
 
 - fill_records.shared: whether the person shared ("Help others fill
@@ -14,9 +14,8 @@ Create Date: 2026-12-16
 
 Only schema: no data is written, and no old row is changed or emptied.
 
-Note: chained after h084a1b2c3d4 (084, the profile matcher); if another
-migration lands on it first (085 C's i085c1a2b3c4), re-point
-``down_revision`` at the new head.
+Note: chained after i085c1a2b3c4 (085 C, work follow-ups), which landed
+first on h084a1b2c3d4 (084, the profile matcher).
 """
 
 import sqlalchemy as sa
@@ -24,7 +23,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "i085d1a2b3c4"
-down_revision = "h084a1b2c3d4"
+down_revision = "i085c1a2b3c4"
 branch_labels = None
 depends_on = None
 

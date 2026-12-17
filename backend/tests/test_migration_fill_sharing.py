@@ -8,7 +8,7 @@ import sqlite3
 
 from tests.test_migration_email_sync import _alembic, _cols, _ok
 
-PREV, HEAD = "h084a1b2c3d4", "i085d1a2b3c4"
+PREV, HEAD = "i085c1a2b3c4", "i085d1a2b3c4"
 URL = "postgresql+asyncpg://offline:offline@offline.invalid:5432/none"
 
 
