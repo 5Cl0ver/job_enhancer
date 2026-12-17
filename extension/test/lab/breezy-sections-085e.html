@@ -1,0 +1,49 @@
+<!doctype html>
+<!-- Lab page (invented company and applicant, spec 085 part E): a Breezy
+     application's Experience and Education sections as a live breezy.hr form
+     draws them: an empty list and an "Add Position" / "Add Education" link,
+     nothing else. Each link adds the row Breezy adds (Company, Title,
+     Summary, Start date, End date; School, Field of Study, ...; the date
+     boxes carry the placeholder "Company" and a "Start date" label beside
+     them, as on Breezy). window.__clicks() lists every link or button
+     pressed; window.__sent() counts presses of Submit (must stay 0). -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Data Analyst - Kelso Labs</title>
+    <style>
+      body { font: 14px system-ui; margin: 16px; }
+      li.experience { border: 1px solid #ccc; padding: 8px; margin: 8px 0; list-style: none; }
+      input, textarea { display: block; margin: 4px 0; }
+    </style>
+  </head>
+  <body>
+    <form name="form" class="application-form" onsubmit="return false">
+      <h2>Apply for this job</h2>
+      <div class="section"><div class="section-header"><h3><span class="polygot">Full Name</span></h3></div><input type="text" name="cName" id="first_name" autocomplete="name"></div>
+      <div class="section"><div class="section"><div class="section-header"><h2 class="polygot">Experience</h2></div><input id="work_required" type="hidden" value="required"><div class="section-header"><h3><span class="polygot">Work History</span><span class="required" title="Required">*</span></h3></div><ul id="work-list"></ul><div class="section-footer"><a class="blue bzyLinkColor" href="" id="add-position"><i class="fa fa-plus"></i><span> </span><span class="polygot">Add Position</span></a></div><div class="form-divider"></div><input id="education_required" type="hidden" value="required"><div class="section-header"><h3><span class="polygot">Education</span><span class="required" title="Required">*</span></h3></div><ul id="edu-list"></ul><div class="section-footer"><a class="blue bzyLinkColor" href="" id="add-education"><i class="fa fa-plus"></i><span> </span><span class="polygot">Add Education</span></a></div><div class="form-divider"></div><div class="section-header"><h3><span class="polygot">Experience Summary</span><span class="required" title="Required">*</span></h3></div><textarea name="cSummary" class="description" required=""></textarea></div></div>
+      <button type="button" id="submit">Submit Application</button>
+    </form>
+    <script>
+      const clicks = [];
+      let sent = 0;
+      window.__clicks = () => clicks.slice();
+      window.__sent = () => sent;
+      document.addEventListener("click", (e) => {
+        const b = e.target.closest("button, a");
+        if (b) clicks.push(b.id || b.textContent.trim());
+      }, true);
+      document.getElementById("submit").addEventListener("click", () => sent++);
+      const date = (label) => `<span class="polygot date-label">${label}</span><input class="polygot input-date" placeholder="Company" type="date" name="">`;
+      const row = (a, b) => `<li class="experience"><input class="polygot" placeholder="${a}" type="text" name=""><div class="form-divider"></div><input class="polygot" placeholder="${b}" type="text" name=""><div class="form-divider"></div><textarea name="" class="polygot" placeholder="Summary"></textarea><div class="form-divider"></div>${date("Start date")}<div class="form-divider"></div>${date("End date")}<div class="form-divider"></div><a href="" class="blue bzyLinkColor polygot date-label del-pos">Delete</a></li>`;
+      document.getElementById("add-position").addEventListener("click", (e) => {
+        e.preventDefault();
+        document.getElementById("work-list").insertAdjacentHTML("beforeend", row("Company", "Title"));
+      });
+      document.getElementById("add-education").addEventListener("click", (e) => {
+        e.preventDefault();
+        document.getElementById("edu-list").insertAdjacentHTML("beforeend", row("School", "Field of Study"));
+      });
+    </script>
+  </body>
+</html>

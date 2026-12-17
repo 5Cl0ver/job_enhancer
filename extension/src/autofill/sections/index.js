@@ -71,6 +71,7 @@ export async function fillSections(doc, copy, { session, auto, userEdited, wait,
     // value is corrected only on a press, with the user there to see and Undo.
     put: (field, values) => session.putSection(field, values, { correct: !auto }),
     leave: (field, reason, note) => session.leaveField(field, reason, undefined, undefined, note),
+    unleave: session.unleave ? (field) => session.unleave(field.id) : null,
     already: session.alreadyFilled ? (field, value) => session.alreadyFilled(field, value) : null,
     flagRequired: session.flagRequired ? (field) => session.flagRequired(field) : null,
     yearOnly: session.dateYearOnly ? (field, year) => session.dateYearOnly(field, year) : null,
@@ -79,6 +80,15 @@ export async function fillSections(doc, copy, { session, auto, userEdited, wait,
     scan: () => session.scan(),
     addedBefore: (kind) => kinds.has(kind),
     added: (kind) => kinds.add(kind),
+    // Work experience (085 E), the work_experience switch on: blocks are
+    // found by their container's name too, and a section with only its Add
+    // button gets its first block, only once THIS application's résumé is
+    // confirmed (no tap yet: no history at all, `workHeld`).
+    doc,
+    ways: { byClass: copy?.work?.mode === "on" },
+    start: copy?.work?.mode === "on" && !copy?.workHeld && !!copy?.history,
+    // No résumé's jobs here at all (no tap yet): never "your résumé lists none".
+    held: !!copy?.workHeld || !copy?.history,
   };
   // Workday's rows are its own; anywhere else the general engine fills the
   // blocks once they're there.
