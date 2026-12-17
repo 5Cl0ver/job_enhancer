@@ -227,6 +227,23 @@ export function valueFor(field, entry, box, transform = null) {
 
 // ---- the gate's decision ---------------------------------------------------------
 
+const WRITING = new Set(["textarea", "editable"]);
+// A short phrase that reads as a picked choice, not something written: no
+// sentence end, one line, a few words ("Apply without a cover letter", "Yes").
+const CHOICE_LIKE = (s) => s.length <= 80 && !/[.!?]\s*$|\n/.test(s) && s.split(/\s+/).length <= 8;
+
+/**
+ * Is this the user's own (custom) answer from a choice, about to go into a
+ * box to write in? A custom field of a choice type, or one whose answer
+ * reads as a picked choice (an import of a dropdown answer as text, 085 E W1).
+ */
+export function choiceForWriting(fieldKey, field, entry, box) {
+  if (!String(fieldKey || "").startsWith("custom.") || !WRITING.has(String(box?.kind || ""))) return false;
+  if (["choice", "multi_choice", "yes_no"].includes(field?.type)) return true;
+  const s = str(entry?.value ?? entry?.value_text);
+  return !!s && CHOICE_LIKE(s);
+}
+
 /**
  * The key the kept gate knows (D51): the field's first legacy key, or its
  * `not_` key under `negate`, else the catalog key. Under `negate` a field
@@ -261,6 +278,9 @@ export function profileDecision(match, field, entry, box, copy = {}) {
   if (field_key === "auth.authorized" && copy.fields?.["auth.sponsorship"]?.value === true) {
     return { skip: "no_answer", ...base, note: SPONSORSHIP_NOTE };
   }
+  // A choice the user once picked, as the answer to a box to write in (085 E
+  // W1: "Apply without a cover letter" typed into a "Cover Letter" box): no.
+  if (choiceForWriting(field_key, field, entry, box)) return { skip: "no_answer", ...base };
   const got = fill({ ...field, key: field_key }, entry, box, match.transform || null);
   if (!got) return { skip: "no_answer", ...base };
   if (got.leave === "quiet") return { skip: "unknown", quiet: true, ...base };

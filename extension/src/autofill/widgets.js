@@ -326,6 +326,8 @@ function writeText(field, [value]) {
       fire(el, "InputEvent", "input", { data: value });
     }
   } else {
+    // What the box held before: put back when the answer doesn't stick (085 E W5).
+    const before = el.value ?? "";
     // Respect a field's max length (a phone box that takes 10 digits...).
     const v = cutTo(value, field.hints?.maxLength || 0);
     setNativeValue(el, v);
@@ -341,8 +343,30 @@ function writeText(field, [value]) {
     // it's typed key by key.
     // Only a short one-line value in a plain input box; else it stays "rejected".
     if (typable && el.tagName === "INPUT" && v.length <= TYPE_KEYS_MAX && !same(readField(field), v)) typeKeys(el, v);
+    // Read back (085 E W5): the box doesn't hold the answer, or a phone holds
+    // other digits around it (a picker's "+46" before it, the number twice):
+    // the write didn't stick, so the box gets back what it held before and
+    // the answer is the user's ("didn't stick"), never left garbled.
+    const held = textHeld(field, value);
+    if (!held.ok && readField(field) !== before) setNativeValue(el, before);
+    return held;
   }
   return textHeld(field, value);
+}
+
+/**
+ * A phone answer the box shows with other digits around it: the number twice
+ * ("+465035550142(503) 555-0142") or another country's code before it
+ * ("+46 503 555 0142"). The US "+1" a box adds in front is the same number.
+ */
+export function garbledPhone(actual, wanted) {
+  if (!PHONE_LIKE.test(tidy(wanted))) return false;
+  const a = digits(actual);
+  const w = digits(wanted);
+  const i = w.length >= 7 ? a.lastIndexOf(w) : -1;
+  if (i < 0 || a.length === w.length) return false;
+  const rest = a.slice(0, i) + a.slice(i + w.length);
+  return rest !== "1";
 }
 
 /** Does a typed box hold the answer now? {ok, actual, changed?}: the one check for every way it's written. */
@@ -355,6 +379,8 @@ function textHeld(field, value) {
   // Filled means filled (spec 060): the box holds exactly the answer (cut to
   // the site's maximum length when it has one), never just "something".
   if (kept || holdsText(actual, value, { maxLength: field.kind === "editable" ? 0 : field.hints?.maxLength || 0 })) return { ok: true, actual };
+  // A phone with other digits around it (085 E W5): not this answer.
+  if (garbledPhone(actual, cutTo(value, field.hints?.maxLength || 0))) return { ok: false, actual };
   // Taken, but written another way by the site (another case, more around
   // it, part of it): it stays in the box and is the user's to check.
   if (same(actual, value)) return { ok: true, actual, changed: true };
@@ -2650,6 +2676,8 @@ const NO_CHOICE = /^[\s—–-]*(not specified|make a selection|select( one| an 
 
 // A drawn list's caption before a choice ("— Make a Selection —"); never a
 // real option like "Not Specified" a person may have chosen.
+// A list's first entry when it only says nothing is chosen yet (085 E).
+const FIRST_NO_CHOICE = /^[\s—–.-]*(no answer|no selection|none selected|not selected|(please )?(select|choose)( one| an option)?|)[\s—–.…-]*$/i;
 const DRAWN_NO_CHOICE = /^[\s—–-]*(make a selection|select( one| an option)?|choose( one| an option)?|please (select|choose)( one)?)?[\s—–.-]*$/i;
 
 // A drawn list's "nothing chosen yet" words, in a part of their own.
@@ -2688,6 +2716,10 @@ export function readField(field) {
       const label = o ? o.textContent.trim() : "";
       if (isPlaceholderOption(label) && !o?.value) return "";
       // Taleo's first "Not Specified" (value -1000) is no choice (spec 044).
+      // A list's first entry that says nothing is chosen (085 E: JazzHR's
+      // "No answer" and "-- No answer --", "Select...", "--"), or an entry
+      // the page itself marks as no selection: still empty.
+      if (o && ((el.selectedIndex === 0 && FIRST_NO_CHOICE.test(label)) || /(^|_)no_?selection$/i.test(o.value || ""))) return "";
       return o && NO_CHOICE.test(label) && (!o.value || /^-\d+$/.test(o.value)) ? "" : label;
     }
     case "radio":

@@ -782,6 +782,10 @@ export function collectFields(root, opts = {}) {
     if (f.hints && signupForm(f.el)) f.hints.signup = true;
     if (f.kind === "text" && PHONEISH.test([f.hints.type, f.hints.name, f.hints.id, f.hints.autocomplete, f.question].join(" "))) {
       f.hints.dialCode = dialCodeBeside(f.el);
+      // intl-tel-input's picker (085 E W5, Teamtailor): the code it shows,
+      // "" when it can't be read (precedence.js gate).
+      const iti = itiDialCode(f.el);
+      if (iti != null) f.hints.itiDial = iti;
     }
     fields.push(f);
   };
@@ -1205,6 +1209,9 @@ const DIAL_WORDS = /country\s*code|dial(ing)?\s*code|\+\d{1,4}\b/i;
  */
 export function dialCodeBeside(el) {
   if (DIAL_ONLY.test((el.value || "").trim())) return true;
+  // intl-tel-input (085 E W5): its wrapper holds a whole country list, more
+  // controls than the walk below allows, but the box is a phone with a code.
+  if (itiDialCode(el) != null) return true;
   let box = el.parentElement;
   for (let hop = 0; box && hop < 3; hop++, box = box.parentElement) {
     const controls = [...box.querySelectorAll("input:not([type=hidden]), select, button, [role=combobox]")];
@@ -1219,6 +1226,32 @@ export function dialCodeBeside(el) {
     }
   }
   return false;
+}
+
+/**
+ * The country code intl-tel-input shows for this phone box (085 E W5:
+ * Teamtailor's "+46" picker), digits only ("46"); "" when the box sits in its
+ * wrapper (`.iti`) but the code can't be read; null when it isn't one. Read
+ * from the shown code (`.iti__selected-dial-code`), the picker button's
+ * label or title ("selected Sweden (+46)"), or the chosen list item.
+ */
+export function itiDialCode(el) {
+  const wrap = el?.closest?.(".iti");
+  if (!wrap || !el.classList?.contains("iti__tel-input") && !wrap.querySelector(".iti__selected-country, .iti__selected-flag, .iti__flag-container, .iti__country-container")) return null;
+  const digits = (t) => {
+    const m = /\+\s?(\d{1,4})\b/.exec(String(t || ""));
+    return m ? m[1] : "";
+  };
+  const shown = wrap.querySelector(".iti__selected-dial-code");
+  if (shown && digits(textOf(shown))) return digits(textOf(shown));
+  const button = wrap.querySelector(".iti__selected-country, .iti__selected-flag");
+  for (const t of [button?.getAttribute("aria-label"), button?.getAttribute("title")]) if (digits(t)) return digits(t);
+  const chosen = wrap.querySelector('.iti__country[aria-selected="true"][data-dial-code], .iti__country.iti__active[data-dial-code]');
+  if (chosen && /^\d{1,4}$/.test(chosen.getAttribute("data-dial-code") || "")) return chosen.getAttribute("data-dial-code");
+  // No country picked at all (Greenhouse: a globe, "Select country", the
+  // country set by its own Country list): no code in front, typed as before.
+  if (wrap.querySelector(".iti__globe") || /^\s*select country\s*$/i.test(button?.getAttribute("aria-label") || button?.getAttribute("title") || "")) return null;
+  return "";
 }
 
 // Section titles only — never a question's own label (a legend, the hidden

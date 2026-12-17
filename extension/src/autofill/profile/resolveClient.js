@@ -33,6 +33,7 @@
 import { gate } from "../classify/precedence.js";
 import { fieldGuard } from "../classify/profileKeys.js";
 import { isCompoundQuestion } from "../classify/learnMeaning.js";
+import { isCoverLetterText, isCoverLetterUpload, isResumeText, isResumeUpload } from "../resolve.js";
 import { matchLocal } from "./match.js";
 import { CUSTOM_PREFIX, fieldOf, readIndex } from "./matchIndex.js";
 import { profileDecision, valueFor } from "./values.js";
@@ -183,7 +184,8 @@ export function createResolveClient({ send, index, site = "", system = "", compa
 
   /**
    * A box today's guard keeps for the user (resolve.js): an agreement or a
-   * signature, a code or a password, a marketing sign-up, two questions in
+   * signature, a code or a password, a marketing sign-up, an essay, a cover
+   * letter or a résumé (to paste or to upload), two questions in
    * one, or a self-ID or private question unless it is the sensitive field
    * the match names (gender for "Gender"). Never filled from a match: today's
    * path says why ("Your name here signs this self-identification form").
@@ -191,6 +193,12 @@ export function createResolveClient({ send, index, site = "", system = "", compa
   function kept(field, info) {
     const guard = fieldGuard(field);
     if (guard === "consent" || guard === "secret" || guard === "marketing") return true;
+    // An essay, a cover letter or a résumé to paste, and the cover-letter or
+    // résumé upload: today's path only (085 E W1: a Breezy "Cover Letter" box
+    // got a saved dropdown phrase from a match). The letter or résumé is the
+    // job's, or the user's to write.
+    if (guard === "essay" || isCoverLetterText(field) || isResumeText(field)) return true;
+    if (field.kind === "file" && (isCoverLetterUpload(field) || isResumeUpload(field))) return true;
     if (guard === "sensitive" && !info?.sensitive) return true;
     return field.kind !== "file" && field.kind !== "checkbox" && isCompoundQuestion(field.question, field.kind);
   }
