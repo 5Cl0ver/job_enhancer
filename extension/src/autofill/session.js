@@ -575,6 +575,8 @@ export function createSession(deps) {
   const needYou = new Map();
   /** id → field from the latest scan */
   let fields = new Map();
+  /** How past-job and school blocks are found (085 E): by their container's name too, with the work_experience switch on. */
+  let sectionWays = { byClass: false };
   /** id → {field, item}: the AI's unsure answers, offered with "Use" */
   const suggestions = new Map();
   /** id → {field, item}: boxes that already held the right answer (Chrome's
@@ -1189,6 +1191,7 @@ export function createSession(deps) {
    */
   async function fillKnown(copy, { auto = false, onProgress, skipFiles = false, decider = null } = {}) {
     fillNo++;
+    sectionWays = { byClass: copy?.work?.mode === "on" };
     // Some fills go without hints (HOLD_OUT): only those keep testing a hint.
     knowHere = hintsForFill(copy.knowHow, systemOf(doc.location?.href || ""), (deps.random || Math.random)());
     legacySeen.clear();
@@ -1211,7 +1214,7 @@ export function createSession(deps) {
     const line2Box = list.some((f) => f.kind === "text" && profileKeyFor(f) === "address_line2");
     // Several phone boxes (071 A): the number goes into the main one only
     // (never a past job's or a reference's box: those aren't the user's).
-    const mine = classifySections(list);
+    const mine = classifySections(list, sectionWays);
     const homePhone = /^home$/i.test(copy.values?.phone_type?.[0] || "");
     const otherPhones = otherPhoneBoxes(list.filter((f) => !mine.has(f.id)), { home: homePhone });
     // A past job with no location: the user's own kept answer for it (071 A).
@@ -1238,7 +1241,7 @@ export function createSession(deps) {
     const place = (all) => {
       taught = matchTaught((copy.taught || []).filter((t) => t.site === site || t.site === host), all);
       ruled = matchTaught(rulesHere(copy.rules, doc.location?.href || ""), all.filter((f) => !taught.has(f.id)));
-      const sections = classifySections(all);
+      const sections = classifySections(all, sectionWays);
       const blockOf = createJobBlocks();
       const schoolOf = createJobBlocks();
       places = new Map(
@@ -1690,7 +1693,7 @@ export function createSession(deps) {
   /** The page's own Email box (never a past job's or a reference's). */
   function emailBox() {
     const all = [...fields.values()];
-    const sections = classifySections(all);
+    const sections = classifySections(all, sectionWays);
     return all.find((f) => emailLike(f, "email") && !sections.has(f.id) && onPage(f)) || null;
   }
 
@@ -1743,7 +1746,7 @@ export function createSession(deps) {
    */
   function emailBoxes() {
     const all = scan();
-    const sections = classifySections(all);
+    const sections = classifySections(all, sectionWays);
     return all.filter((f) => f.kind === "text" && !sections.has(f.id) && !secretField(f) && onPage(f) && (emailLike(f, "email") || loginBox(f)));
   }
 
@@ -2526,7 +2529,7 @@ export function createSession(deps) {
       const key = profileKeyFor(field);
       if (key) seen.set(key, (seen.get(key) || 0) + 1);
     }
-    const sections = classifySections(list);
+    const sections = classifySections(list, sectionWays);
     for (const field of list) {
       let key = profileKeyFor(field);
       // "Able to work without sponsorship?" answered No = needs sponsorship
@@ -2796,7 +2799,7 @@ export function createSession(deps) {
   function typedAnswers(known = null, { skip = null } = {}) {
     const out = [];
     const list = scan();
-    const sections = classifySections(list);
+    const sections = classifySections(list, sectionWays);
     const keyCount = new Map();
     for (const f of list) keyCount.set(f.key, (keyCount.get(f.key) || 0) + 1);
     // An answer chosen from a list is kept with that list (spec 060).
@@ -3034,7 +3037,7 @@ export function createSession(deps) {
   function matcherBoxes({ skip = null } = {}) {
     const out = [];
     const list = scan();
-    const sections = classifySections(list);
+    const sections = classifySections(list, sectionWays);
     const keyCount = new Map();
     for (const f of list) keyCount.set(f.key, (keyCount.get(f.key) || 0) + 1);
     const fieldCount = new Map();
@@ -3157,6 +3160,8 @@ export function createSession(deps) {
     putSection,
     alreadyFilled,
     leaveField: leave,
+    // A card that no longer holds (085 E: a section's "add them yourself" once its rows are added).
+    unleave: (id) => needYou.delete(id),
     flagRequired,
     dateYearOnly,
     isApplication,

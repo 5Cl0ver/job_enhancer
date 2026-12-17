@@ -69,23 +69,52 @@ const SCHOOLISH = /\b(school|universit|college|institution|degree|major|field of
 const NAMEISH = /\bname\b/i;
 const REACHISH = /\b(phone|email|e-mail|telephone)\b/i;
 
+// A block with no heading the scan reads, named by its own container
+// (Greenhouse's job boards: <div class="employment-form"> under a plain
+// <p>Employment</p>; Workable's data-ui="experience"). Only past jobs and
+// schools; a reference is never guessed from a class name.
+const BLOCK_JOB = /(^|[\s_-])(employment|work-?history|work-?experience|experiences?|positions?)([\s_-]|$)/i;
+const BLOCK_EDU = /(^|[\s_-])(education|schools?)([\s_-]|$)/i;
+
+/** The nearest container (12 levels at most: a drawn list sits deep) named for a past job or a school: [kind, element] or null. */
+function blockContainer(el) {
+  for (let n = el?.parentElement, hop = 0; n && hop < 12; n = n.parentElement, hop++) {
+    const name = `${typeof n.className === "string" ? n.className : ""} ${n.getAttribute?.("data-ui") || ""} ${n.id || ""}`;
+    if (BLOCK_EDU.test(name)) return ["education", n];
+    if (BLOCK_JOB.test(name)) return ["job", n];
+  }
+  return null;
+}
+
 /**
  * Which boxes sit in a past-job / education / references section (Map field
  * id → kind). Boxes are grouped by the heading above them; a group counts
  * only when its boxes prove it (see the top of this file). A box whose own
  * name says it's about a past job (employer_city) always counts.
+ * `byClass` (spec 085 E, the work_experience switch on): a box with no
+ * section heading is grouped by a container named for past jobs or schools,
+ * under the same proof and a little more.
  */
-export function classifySections(fields) {
+export function classifySections(fields, { byClass = false } = {}) {
   const groups = new Map();
+  const kindOf = new Map(); // group → the kind its container names
   for (const f of fields) {
-    const s = f.hints?.section || "";
+    let s = f.hints?.section || "";
+    // (Also under a heading that names no section: Greenhouse's "Apply for this job".)
+    if (byClass && !headingKind(s)) {
+      const box = blockContainer(f.el);
+      if (box) {
+        s = box[1];
+        kindOf.set(s, box[0]);
+      }
+    }
     if (!s) continue;
     if (!groups.has(s)) groups.set(s, []);
     groups.get(s).push(f);
   }
   const out = new Map();
   for (const [heading, members] of groups) {
-    const kind = headingKind(heading);
+    const kind = kindOf.get(heading) || headingKind(heading);
     if (!kind) continue;
     const proven =
       kind === "job"
@@ -94,7 +123,11 @@ export function classifySections(fields) {
         : kind === "education"
           ? members.some((f) => SCHOOLISH.test(f.question || ""))
           : members.some((f) => NAMEISH.test(f.question || "")) && members.some((f) => REACHISH.test(f.question || ""));
-    if (proven) for (const f of members) out.set(f.id, kind);
+    // A container's name alone asks for a little more: a past job's title
+    // or dates beside its company, a school's dates or degree beside it.
+    const byName = kindOf.has(heading);
+    const more = !byName || (kind === "job" ? members.some((f) => ["title", "start", "end"].includes(jobPart(f))) : members.some((f) => ["degree", "field", "start", "end"].includes(eduPart(f))));
+    if (proven && more) for (const f of members) out.set(f.id, kind);
   }
   for (const f of fields) {
     if (!out.has(f.id) && NAME_HINT.test(`${f.hints?.name || ""} ${f.hints?.id || ""}`)) out.set(f.id, /reference/i.test(f.hints?.name || "") ? "reference" : "job");

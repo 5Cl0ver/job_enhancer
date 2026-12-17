@@ -16,9 +16,9 @@ const FOLLOWING = 4; // Node.DOCUMENT_POSITION_FOLLOWING
 
 const shown = (el) => !el.getClientRects || el.getClientRects().length > 0;
 
-/** How many past-job (or school) blocks the page shows now. */
-export function countBlocks(list, kind) {
-  const sections = classifySections(list);
+/** How many past-job (or school) blocks the page shows now. `ways`: classifySections' options (085 E). */
+export function countBlocks(list, kind, ways = {}) {
+  const sections = classifySections(list, ways);
   const blockOf = createJobBlocks();
   let n = 0;
   for (const f of list) {
@@ -109,10 +109,25 @@ export function addOnlyControl(doc, kind) {
   return null;
 }
 
+/** Is the section this Add button is for marked required ("Education *")? Read from its title before it. */
+export function addOnlyRequired(btn, kind) {
+  for (let n = btn, up = 0; n && up < 4; n = n.parentElement, up++) {
+    for (let sib = n.previousElementSibling, k = 0; sib && k < 6; sib = sib.previousElementSibling, k++) {
+      const t = textOf(sib);
+      if (!t || t.length > 60 || !SECTION_WORDS[kind].test(t)) continue;
+      return /\*/.test(t) || !!sib.querySelector?.('[class*="required"], [aria-required="true"]');
+    }
+  }
+  return false;
+}
+
+const sectionCard = (btn, kind) => ({ id: fieldId(btn), kind: "section", el: btn, mark: btn, question: SECTION_TITLE[kind], hints: {} });
+
 /**
  * Past jobs and schools the page only takes through its own Add button, with
  * no blocks on it yet: listed for the user with a reason (spec 054), never
  * guessed at. A page that shows blocks is filled by addRows and the engine.
+ * A required one the résumé has nothing for says so too (085 E: never silent).
  * @returns {number} sections listed
  */
 export function listAddOnly(doc, data, ctx) {
@@ -120,20 +135,71 @@ export function listAddOnly(doc, data, ctx) {
   let n = 0;
   for (const [kind, entries] of [["job", data.work], ["education", data.education]]) {
     const count = entries?.length || 0;
-    if (!count || countBlocks(list, kind) > 0) continue;
+    if (countBlocks(list, kind, ctx.ways) > 0) continue;
     const btn = addOnlyControl(doc, kind);
     if (!btn) continue;
+    if (!count) {
+      if (ctx.held || !addOnlyRequired(btn, kind)) continue;
+      ctx.leave(sectionCard(btn, kind), "add_entries", `Your résumé lists no ${kind === "job" ? "job" : "school"}. Add yours with the site's Add button.`);
+      n++;
+      continue;
+    }
     const what = kind === "job" ? (count === 1 ? "1 job" : `${count} jobs`) : count === 1 ? "1 school" : `${count} schools`;
-    const field = { id: fieldId(btn), kind: "section", el: btn, mark: btn, question: SECTION_TITLE[kind], hints: {} };
-    ctx.leave(field, "add_entries", `Your résumé has ${what}. Add them with the site's Add button.`);
+    ctx.leave(sectionCard(btn, kind), "add_entries", `Your résumé has ${what}. Add them with the site's Add button.`);
     n++;
   }
   return n;
 }
 
+// A new block with its own Save ("Update", "Done"): the site takes one entry
+// at a time and keeps it only when the user saves it (Workable's editor).
+const SAVES = /^\s*(save|update|done|confirm|ok)\b/i;
+
+/**
+ * Does the new block carry its own Save button? Looked for in the widest
+ * part of the page around the block that doesn't hold the section's Add
+ * button (Workable's editor; never the page's own Save or Submit).
+ */
+function savesItself(list, kind, ways, addBtn) {
+  const sections = classifySections(list, ways);
+  const els = list.filter((f) => sections.get(f.id) === kind).map((f) => f.el).filter(Boolean);
+  let box = els.length ? commonAncestor(els) : null;
+  while (box?.parentElement && !box.parentElement.contains(addBtn)) box = box.parentElement;
+  return !!box && [...box.querySelectorAll('button, [role="button"]')].some((b) => SAVES.test(b.getAttribute("aria-label") || b.textContent || ""));
+}
+
+/** Wait until the page shows more than `have` blocks of this kind (2 s at most). */
+async function grew(ctx, kind, have, wait) {
+  for (let t = 0; t < 20; t++) {
+    await wait(100);
+    const list = ctx.scan();
+    if (countBlocks(list, kind, ctx.ways) > have) return list;
+  }
+  return null;
+}
+
+/**
+ * A section with only its Add button (Breezy's "Add Position", 085 E): with
+ * the work_experience switch on and THIS application's résumé confirmed
+ * (`ctx.start`), its first block is added with that button, once per page
+ * (a press or a step filled by itself alike: never a second first block).
+ * @returns {Promise<{list: object[], btn: Element, editor: boolean}|null>}
+ */
+async function startSection(kind, ctx, wait) {
+  if (!ctx.start || !ctx.doc || ctx.addedBefore?.(kind)) return null;
+  const btn = addOnlyControl(ctx.doc, kind);
+  if (!btn || btn.disabled || btn.getAttribute("aria-disabled") === "true") return null;
+  ctx.added?.(kind);
+  pointerClick(btn);
+  const list = await grew(ctx, kind, 0, wait);
+  return list ? { list, btn, editor: savesItself(list, kind, ctx.ways, btn) } : null;
+}
+
 /**
  * Add job and school blocks to match the résumé's entries.
- * @param {{scan: () => object[], wait?: Function, auto?: boolean, addedBefore?: Function, added?: Function}} ctx
+ * @param {{scan: () => object[], wait?: Function, auto?: boolean, addedBefore?: Function, added?: Function,
+ *   start?: boolean, doc?: Document, ways?: object, leave?: Function}} ctx
+ *   `start` (085 E): a section with no block yet gets its first one with its own Add button.
  * @param {{work?: object[], education?: object[]}} data
  * @returns {Promise<number>} blocks added
  */
@@ -144,25 +210,38 @@ export async function addRows(data, ctx) {
     const want = Math.min(entries?.length || 0, 10);
     if (!want) continue;
     let list = ctx.scan();
-    let have = countBlocks(list, kind);
-    if (!have || have >= want) continue; // no such section here, or enough already
-    if (ctx.auto && ctx.addedBefore?.(kind)) continue;
+    let have = countBlocks(list, kind, ctx.ways);
+    let started = null;
+    if (!have) {
+      started = await startSection(kind, ctx, wait);
+      if (!started) continue; // no such section here, or not ours to start
+      list = started.list;
+      have = countBlocks(list, kind, ctx.ways);
+      added++;
+      // An earlier press's "add them yourself" for this section no longer holds.
+      ctx.unleave?.(sectionCard(started.btn, kind));
+    }
+    if (have >= want) continue;
+    if (ctx.auto && ctx.addedBefore?.(kind) && !started) continue;
+    // One entry at a time, kept by the site's own Save: the rest are the user's, with why.
+    if (started?.editor) {
+      ctx.leave?.(sectionCard(started.btn, kind), "add_entries", `This site takes one ${kind === "job" ? "job" : "school"} at a time: check this one and save it with the site's button, then add the next with its Add button.`);
+      continue;
+    }
     for (let guard = 0; have < want && guard < 10; guard++) {
-      const sections = classifySections(list);
+      const sections = classifySections(list, ctx.ways);
       const btn = addControlFor(list.filter((f) => sections.get(f.id) === kind));
       if (!btn) break;
       pointerClick(btn);
-      let grew = false;
-      for (let t = 0; t < 20 && !grew; t++) {
-        await wait(100);
-        list = ctx.scan();
-        grew = countBlocks(list, kind) > have;
-      }
-      if (!grew) break;
-      have = countBlocks(list, kind);
+      const more = await grew(ctx, kind, have, wait);
+      if (!more) break;
+      list = more;
+      have = countBlocks(list, kind, ctx.ways);
       added++;
     }
     ctx.added?.(kind);
+    // Started here and the page stopped adding: never silent about the rest.
+    if (started && have < want) ctx.leave?.(sectionCard(started.btn, kind), "add_entries", `Your résumé has ${want} ${kind === "job" ? "jobs" : "schools"}; this page took ${have}. Add the others with the site's Add button.`);
   }
   return added;
 }
