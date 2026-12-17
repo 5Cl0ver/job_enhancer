@@ -16,6 +16,8 @@
 // accepts, signs, certifies or confirms, a sign-in, an account button or a
 // CAPTCHA: only a button whose WHOLE label is a step word passes, and every
 // word of the never list is checked on its label, aria-label, title and value.
+// A Continue the page says agrees ("By clicking Continue, you agree to…") or
+// one in a cookie / consent banner is never pressed either.
 // The setting is off unless the user switches it on (`je_keep_going`).
 //
 // PURE (DOM in, a decision out; the press, the clock and the storage are
@@ -52,6 +54,17 @@ const ERRORISH =
 // Pop-ups: a button in one counts only when the pop-up is the form on show.
 const MODALS = 'dialog, [role="dialog"], [role="alertdialog"], [aria-modal="true"], mat-dialog-container, sdf-dialog, sdf-modal';
 const SECRET_BOX = "input[type='password'], input[autocomplete='one-time-code']";
+// A press the page says agrees to something (review blocker): "By clicking
+// Continue, you agree to our Terms", "By continuing you accept…", "You agree
+// to the terms by clicking Next". The button's own words say only "Continue".
+const AGREES = "(?:agree|accept|consent|acknowledg|certif|authori[sz]|attest|declare|confirm)";
+const BY_PRESSING = "\\bby (?:clicking|pressing|tapping|hitting|selecting|choosing|continuing|proceeding)\\b";
+const PRESS_AGREES = new RegExp(`${BY_PRESSING}[^.!?]{0,80}?\\b${AGREES}|\\b${AGREES}[^.!?]{0,80}?${BY_PRESSING}`, "i");
+// A cookie, consent or site banner: its Continue is never the step's.
+const BANNER = /cookie|consent|gdpr|banner/i;
+// Boxes a person fills: a form holding one is an application form.
+const FILL_BOX = 'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]), select, textarea';
+const NOT_TEXT = /^(?:SCRIPT|STYLE|TEMPLATE|NOSCRIPT|SVG)$/i;
 
 /** Shown to the user: not hidden by an attribute or a style, its own or a parent's. */
 function shown(el) {
@@ -71,11 +84,67 @@ function allWords(el) {
   return [shownWords, el.getAttribute("aria-label"), el.getAttribute("title"), el.getAttribute("value")].map((s) => String(s || "").replace(/\s+/g, " ").trim()).filter(Boolean);
 }
 
+/** In a cookie, consent or site banner (its id, class or name says so). */
+function inBanner(el) {
+  for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+    const said = `${n.id || ""} ${n.getAttribute("class") || ""} ${n.getAttribute("aria-label") || ""} ${n.getAttribute("role") === "banner" ? "banner" : ""}`;
+    if (BANNER.test(said)) return true;
+  }
+  return false;
+}
+
+/** The words a person sees in `root`: hidden parts, other pop-ups and code left out. */
+function shownText(root, el) {
+  const out = [];
+  const view = root.ownerDocument?.defaultView;
+  const walk = (n) => {
+    if (n.nodeType === 3) return void out.push(n.nodeValue);
+    if (n.nodeType !== 1 || NOT_TEXT.test(n.tagName) || /^JEC-UI-/i.test(n.tagName)) return;
+    if (n.hidden || n.getAttribute("aria-hidden") === "true" || n.hasAttribute("inert")) return;
+    if (n !== root && n.matches?.(MODALS) && n !== el.closest(MODALS) && !n.contains(el)) return;
+    const s = view?.getComputedStyle?.(n);
+    if (s && (s.display === "none" || s.visibility === "hidden")) return;
+    for (const c of n.childNodes) walk(c);
+  };
+  walk(root);
+  return out.join(" ").replace(/\s+/g, " ");
+}
+
+/**
+ * Does the page tie pressing `el` to agreeing (review blocker)? Read where
+ * such a sentence sits: the button's form, pop-up and section, the few boxes
+ * around it (a footer outside the form), and what aria-describedby names.
+ */
+function pressAgrees(el) {
+  const doc = el.ownerDocument;
+  const roots = new Set([el.form, el.closest("form"), el.closest(MODALS), el.closest('section, fieldset, footer, [role="form"], [role="region"]')]);
+  let n = el.parentElement;
+  for (let i = 0; i < 3 && n && n !== doc?.body && n !== doc?.documentElement; i++, n = n.parentElement) roots.add(n);
+  for (const id of String(el.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean)) roots.add(doc?.getElementById?.(id));
+  for (const root of roots) if (root && PRESS_AGREES.test(shownText(root, el))) return true;
+  return false;
+}
+
+/** The form or pop-up a button belongs to (two copies of a label must share it). */
+const homeOf = (el) => el.form || el.closest("form") || el.closest(MODALS) || null;
+
+/** The forms on show that hold a box to fill (a search form never counts). */
+function applicationForms(root) {
+  const forms = [];
+  for (const f of root?.querySelectorAll?.("form") || []) {
+    if (f.matches('[role="search"], form[action*="search" i]')) continue;
+    if ([...f.querySelectorAll(FILL_BOX)].some(shown)) forms.push(f);
+  }
+  return forms;
+}
+
 /** A button Keep going may press, and its plain label; null when it may not. */
 function stepButton(el, scope) {
   if (el.disabled || el.getAttribute("aria-disabled") === "true" || el.hasAttribute("aria-haspopup") || el.type === "reset") return null;
   // Job Catcher's own on-page UI, a search box's button, a list's paging.
   for (let n = el; n && n.nodeType === 1; n = n.parentElement) if (/^JEC-UI-/i.test(n.tagName)) return null;
+  // A cookie, consent or site banner's button (its Continue accepts a policy).
+  if (inBanner(el)) return null;
   if (el.closest('[role="search"], form[role="search"], form[action*="search" i], nav, [role="navigation"]')) return null;
   // A pop-up's button only when the pop-up is the form on show (and none other).
   const modal = el.closest(MODALS);
@@ -89,24 +158,38 @@ function stepButton(el, scope) {
   if (words.some((w) => NEVER.test(w) || AGREEMENT_OPTION.test(w))) return null;
   if (finalSubmitButton(el)) return null;
   if (!shown(el)) return null;
+  // The page says this press agrees to something: never pressed.
+  if (pressAgrees(el)) return null;
   return label;
 }
 
 /**
  * The page's own button to the next step, or null when there isn't exactly
- * one (two different step buttons: unsure). The same label twice (Taleo's
- * top and bottom Save and Continue) is one: the last is pressed.
+ * one (two different step buttons: unsure). When the application has a form
+ * with a step button in it, a button outside every such form is not the
+ * step's. The same label twice (Taleo's top and bottom Save and Continue) is
+ * one, the last pressed, only when both sit in the same form or pop-up;
+ * anywhere else it is two buttons: unsure.
  * @param {Document} doc
  * @param {{scope?: Element|null}} [opts] the pop-up holding the form, when one is open
  * @returns {Element|null}
  */
 export function pickStepButton(doc, { scope = null } = {}) {
-  const found = new Map();
+  let found = [];
   for (const el of (scope || doc)?.querySelectorAll?.(BUTTONS) || []) {
     const label = stepButton(el, scope);
-    if (label) found.set(label, el);
+    if (label) found.push({ el, label });
   }
-  return found.size === 1 ? [...found.values()][0] : null;
+  const forms = applicationForms(scope || doc);
+  const inForm = found.filter((b) => forms.includes(b.el.form || b.el.closest("form")));
+  if (inForm.length) found = inForm;
+  const byLabel = new Map();
+  for (const b of found) byLabel.set(b.label, [...(byLabel.get(b.label) || []), b.el]);
+  if (byLabel.size !== 1) return null;
+  const copies = [...byLabel.values()][0];
+  const home = homeOf(copies[0]);
+  if (copies.length > 1 && (!home || copies.some((el) => homeOf(el) !== home))) return null;
+  return copies[copies.length - 1];
 }
 
 // A résumé state that went fine (session.js putResume): anything else is the user's to look at.

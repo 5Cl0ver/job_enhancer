@@ -140,6 +140,61 @@ describe("pickStepButton: only the page's own Next / Continue, never a final or 
     expect(el?.id).toBe("bottom");
   });
 
+  // Review blocker: the button's own words said only "Continue", but the
+  // sentence beside it made the press an agreement.
+  it("a Next / Continue whose press the page says agrees to something is never pressed", () => {
+    const WORDINGS = [
+      "By clicking Continue, you agree to our Terms of Use and consent to the Privacy Policy.",
+      "By clicking Next you agree to the terms.",
+      "By continuing you accept our terms.",
+      "By pressing Continue, I acknowledge that I have read the notice.",
+      "By proceeding you certify that the information is true.",
+      "You agree to our Terms of Use by clicking Continue.",
+    ];
+    for (const words of WORDINGS) {
+      expect(pickStepButton(form(`<p>${words}</p><button type="button">Continue</button>`)), words).toBeNull();
+      expect(pickStepButton(form(`<p>${words}</p><button type="button">Next</button>`)), words).toBeNull();
+    }
+    // Said through the button's aria-describedby, outside its form.
+    const doc = page(`<p id="why">By clicking Next you agree to our terms.</p><form><input><button type="button" aria-describedby="why">Next</button></form>`);
+    expect(pickStepButton(doc)).toBeNull();
+    // In the footer that holds the button, with no form around it.
+    expect(pickStepButton(page(`<main><input><div class="footer"><span>By continuing you accept the Privacy Policy</span><button type="button">Continue</button></div></main>`))).toBeNull();
+  });
+
+  it("an agreement sentence that is hidden, or about another button, does not stop a plain Next", () => {
+    expect(label(pickStepButton(form(`<button type="button">Next</button>`, `<div hidden><p>By clicking Next you agree to the terms.</p></div>`)))).toBe("Next");
+    expect(label(pickStepButton(form(`<button type="button">Next</button>`, `<p>Read our privacy policy. Terms and conditions apply.</p>`)))).toBe("Next");
+  });
+
+  // Review blocker: "the same label twice is one" folded the form's Continue
+  // with a cookie banner's Continue and pressed the banner's.
+  it("a cookie or consent banner's Continue is never pressed, nor folded with the form's", () => {
+    const COOKIES = "<p>We use cookies. By continuing you accept our cookie policy.</p>";
+    const FORM = `<form><label for="n">Name</label><input id="n" value="Alex"><button type="button" id="f">Continue</button></form>`;
+    for (const attrs of ["", 'class="cookie-bar"', 'id="gdpr"', 'aria-label="Consent"', 'class="site-banner"']) {
+      // The banner sits apart from the form (the usual place): the form's own Continue.
+      const apart = page(`<main><div class="app"><div class="step">${FORM}</div></div></main><div ${attrs}>${COOKIES}<button type="button" id="c">Continue</button></div>`);
+      expect(pickStepButton(apart)?.id, attrs || "a plain div").toBe("f");
+      // The banner's sentence right beside the form's button: not even that one.
+      const beside = page(`<main>${FORM}<div ${attrs}>${COOKIES}<button type="button" id="c">Continue</button></div></main>`);
+      expect(pickStepButton(beside), attrs || "a plain div").toBeNull();
+    }
+    // A banner's own button, with no form on the page, is never one either.
+    expect(pickStepButton(page(`<main><input><div class="cookie-consent"><button type="button">Continue</button></div></main>`))).toBeNull();
+    expect(pickStepButton(page(`<main><input></main><div id="onetrust-banner-sdk"><button type="button">Continue</button></div>`))).toBeNull();
+  });
+
+  it("the same label in two different forms is not one button: unsure", () => {
+    const doc = page(`<form><input><button type="button" id="a">Next</button></form><form><input><button type="button" id="b">Next</button></form>`);
+    expect(pickStepButton(doc)).toBeNull();
+  });
+
+  it("a step button outside the application's form is not pressed when the form has its own", () => {
+    const doc = page(`<form><input><button type="button" id="in">Next</button></form><div><button type="button" id="out">Continue</button></div>`);
+    expect(pickStepButton(doc)?.id).toBe("in");
+  });
+
   it("Workday (saved): Save and Continue in the page footer", () => {
     const el = pickStepButton(bank("workday-3-step1", WORKDAY));
     expect(el?.getAttribute("data-automation-id")).toBe("pageFooterNextButton");
