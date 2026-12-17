@@ -115,7 +115,9 @@ async def _exact(db, user_id: uuid.UUID, cleaned: str) -> str | None:
         return None
     for owner in (user_id, None):
         w = await store.wording_for(db, owner, cleaned)
-        if w is not None:
+        # An AI link (spec 086 A, a meaning fill kept without a look) is no
+        # answer's home: a changed answer there is the new question's own.
+        if w is not None and w.linked_by != "ai":
             return w.field_key
     return catalog.example_field(cleaned)
 

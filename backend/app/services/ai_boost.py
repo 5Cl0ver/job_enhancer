@@ -74,6 +74,10 @@ HELPERS = {
     # Not behind the person's switch (only a question's wording and choice
     # labels go out), so it calls ``post_chat`` itself, never ``ask``.
     "match": "boost_match",
+    # Answer once (spec 086 A): which past question a new one means, from
+    # the wordings only (never a value). Behind the person's Smart boost
+    # (``ask``), counted as matching help.
+    "answer_once": "boost_match",
 }
 HEALTH_KEY = "ai_model_health"
 OK, EOL, FAILING = "ok", "eol", "failing"

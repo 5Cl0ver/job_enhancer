@@ -9,6 +9,7 @@ from app.api.v1 import (
     admin_bugs,
     ai,
     analytics,
+    answer_once,
     answers,
     apply,
     attention,
@@ -86,6 +87,7 @@ api_router.include_router(profile.router, prefix="/profile", tags=["Career profi
 api_router.include_router(boost.router, prefix="/boost", tags=["Smart boost"])
 # One sealed AI pass per page (071 C); the retired suggestions (spec 060 B).
 api_router.include_router(answers.router, prefix="/answers", tags=["Smart boost"])
+api_router.include_router(answer_once.router, prefix="/answers", tags=["Answer once"])
 api_router.include_router(admin.router, prefix="/admin", tags=["Admin"])
 api_router.include_router(
     admin_bugs.router, prefix="/admin/bugs", tags=["Bugs & ideas"]

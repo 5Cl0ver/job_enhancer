@@ -439,6 +439,17 @@ async def shared_wordings(db) -> list[ProfileWording]:
     return list(rows.scalars())
 
 
+CHOICES_KEPT = 40
+
+
+def _choices(choices) -> list[str] | None:
+    """At most 40 choices, each at most 120 characters; None when none."""
+    if not isinstance(choices, list | tuple):
+        return None
+    out = [" ".join(str(c).split())[:120] for c in choices if str(c or "").strip()]
+    return out[:CHOICES_KEPT] or None
+
+
 async def upsert_wording(
     db,
     user_id: uuid.UUID,
@@ -449,10 +460,13 @@ async def upsert_wording(
     site: str | None = None,
     from_form: bool = False,
     lang: str = "en",
+    choices: list | None = None,
 ) -> ProfileWording | None:
     """One field per wording per user: linking again moves it. A wording
     that reads a yes/no field's opposite is never linked (spec 084,
-    ``matcher.plain_link``): None, as for a wording with no words."""
+    ``matcher.plain_link``): None, as for a wording with no words.
+    ``choices`` (spec 086 A): the choices as the site showed them, kept on
+    the wording (the newest site's)."""
     from app.profile.matcher import plain_link
 
     cleaned = clean_question(text, lang)
@@ -473,6 +487,7 @@ async def upsert_wording(
             from_form=from_form,
             sites_seen=[site] if site else [],
             times_seen=1,
+            choices=_choices(choices),
             created_at=stamp,
             updated_at=stamp,
         )
@@ -492,6 +507,8 @@ async def upsert_wording(
             # never a form vote, D9).
             row.from_form = from_form
         row.original = original
+        if _choices(choices):
+            row.choices = _choices(choices)
         row.times_seen = (row.times_seen or 0) + 1
         row.from_form = row.from_form or from_form
         if site:
