@@ -114,6 +114,19 @@ class _Patterns(_File):
     attest_except: tuple[str, ...]
     subjects: tuple[str, ...]
     strict_fields: tuple[str, ...]
+    here_note: str | None = None
+    here_fields: tuple[str, ...]
+    here_anchored: tuple[str, ...]
+    here_own: tuple[str, ...]
+    here_now: tuple[str, ...]
+    here_past: tuple[str, ...]
+    here_anchors: tuple[str, ...]
+    here_skip_after: dict[str, tuple[str, ...]]
+    here_of: tuple[str, ...]
+    company_suffixes: tuple[str, ...]
+    here_name_after: tuple[str, ...]
+    here_not_names: tuple[str, ...]
+    elsewhere: tuple[str, ...]
     filler: tuple[str, ...]
     rules: tuple[PatternRule, ...]
 
@@ -185,6 +198,25 @@ class MatchData:
     attest_except: frozenset[str]
     subjects: frozenset[str]  # cleaned tokens
     strict_fields: frozenset[str]
+    # Fields about THIS company (worked, applied, relatives, referred here),
+    # the ones of them that need an anchor, the anchors, and the phrases
+    # that put a question at another employer (spec 085 O3). Raw lower-case
+    # words (``raw_words``), not the cleaner's tokens: "the US", "of ours".
+    here_fields: frozenset[str]
+    here_anchored: frozenset[str]
+    # The user's own history here (worked, applied): never filled when the
+    # question is about someone else (``subjects``). The fields about today
+    # (relatives here): never filled for a past question (``here_past``).
+    here_own: frozenset[str]
+    here_now: frozenset[str]
+    here_past: Phrases  # raw
+    here_anchors: Phrases  # raw; ("{company}",) is the page's company
+    here_skip_after: dict[tuple[str, ...], frozenset[str]]  # raw
+    here_of: frozenset[str]  # raw
+    company_suffixes: frozenset[str]  # raw
+    here_name_after: frozenset[str]  # raw
+    here_not_names: frozenset[str]  # raw
+    elsewhere: Phrases  # raw
     filler: tuple[str, ...]
     attributes: Attributes
     option_sets: OptionSets
@@ -203,6 +235,16 @@ class MatchData:
 
 def tokens(text: str | None) -> tuple[str, ...]:
     return tuple(clean_question(text).split())
+
+
+_RAW_WORD = re.compile(r"[a-z0-9]+")
+_CASED_WORD = re.compile(r"[A-Za-z0-9]+")
+
+
+def raw_words(text: str | None) -> tuple[str, ...]:
+    """Lower-case words as written, small ones kept ("the", "of", "in"):
+    the here check reads them (spec 085, O3). Never the cleaner's job."""
+    return tuple(_RAW_WORD.findall((text or "").lower()))
 
 
 # ── loading and checking ───────────────────────────────────────────────────
@@ -279,6 +321,27 @@ def load(path: Path = DATA_DIR) -> MatchData:
         _need(f.type == "yes_no", f"patterns_en.json: strict field {key} is {f.type}")
     for key in pat.attest_except:
         _field(key, "patterns_en.json attest_except")
+    for key in pat.here_fields:
+        _field(key, "patterns_en.json here_fields")
+    _need(
+        set(pat.here_anchored) <= set(pat.here_fields),
+        "patterns_en.json: here_anchored is not within here_fields",
+    )
+    for name in ("here_own", "here_now"):
+        _need(
+            set(getattr(pat, name)) <= set(pat.here_fields),
+            f"patterns_en.json: {name} is not within here_fields",
+        )
+    for w in (
+        *pat.here_anchors,
+        *pat.here_skip_after,
+        *pat.elsewhere,
+        *pat.here_past,
+    ):
+        _need(
+            w == COMPANY or bool(raw_words(w)),
+            f"patterns_en.json: here phrase {w!r} has no words",
+        )
     _need(catalog.field(ATTEST_FIELD) is not None, f"catalog: no {ATTEST_FIELD}")
 
     # Attributes.
@@ -368,6 +431,25 @@ def load(path: Path = DATA_DIR) -> MatchData:
         attest_except=frozenset(pat.attest_except),
         subjects=frozenset(t for w in pat.subjects for t in tokens(w)),
         strict_fields=frozenset(pat.strict_fields),
+        here_fields=frozenset(pat.here_fields),
+        here_anchored=frozenset(pat.here_anchored),
+        here_own=frozenset(pat.here_own),
+        here_now=frozenset(pat.here_now),
+        here_past=tuple(sorted({raw_words(w) for w in pat.here_past})),
+        here_anchors=tuple(
+            (COMPANY,) if w == COMPANY else raw_words(w) for w in pat.here_anchors
+        ),
+        here_skip_after={
+            raw_words(w): frozenset(x for b in before for x in raw_words(b))
+            for w, before in pat.here_skip_after.items()
+        },
+        here_of=frozenset(x for w in pat.here_of for x in raw_words(w)),
+        company_suffixes=frozenset(
+            x for w in pat.company_suffixes for x in raw_words(w)
+        ),
+        here_name_after=frozenset(x for w in pat.here_name_after for x in raw_words(w)),
+        here_not_names=frozenset(x for w in pat.here_not_names for x in raw_words(w)),
+        elsewhere=tuple(sorted({raw_words(w) for w in pat.elsewhere})),
         filler=pat.filler,
         attributes=att,
         option_sets=opt,
@@ -534,6 +616,136 @@ def negations(t: tuple[str, ...], d: MatchData) -> list[frozenset[int]]:
     for ph in d.negation_phrases:
         out += [frozenset(range(i, i + len(ph))) for i in _find(t, ph)]
     return out
+
+
+# ── this company or another (spec 085, O3) ────────────────────────────────
+
+# Where one sentence ends and the next begins: ".", "?" or "!" then a capital
+# ("Acme Inc. before" and "U.S. citizenship" stay one sentence).
+_SENTENCE = re.compile(r"(?<=[.?!])\s+(?=[A-Z0-9])")
+# The exact layers a here field is never dropped from: the user's own links,
+# the catalog's examples and the seed wordings, each read by a person. A
+# shared wording (three people's links) and a legacy key are checked.
+HERE_TRUSTED = frozenset(("user_wording", "catalog_example", "seed_wording"))
+
+
+def _asking(text: str) -> str:
+    """The sentence that asks: the first one holding a "?", else the whole
+    text ("Larkspur is an equal opportunity employer. Have you worked for a
+    competitor?" asks the second; "...? If so, describe it here." the
+    first)."""
+    for s in _SENTENCE.split(text.strip()):
+        if "?" in s:
+            return s
+    return text
+
+
+def company_phrases(company: str | None, d: MatchData) -> Phrases:
+    """The page's company as raw words, and without a leading "the" or its
+    legal suffixes ("Larkspur Inc." is also "larkspur")."""
+    w = raw_words(company)
+    core = list(w)
+    if core and core[0] == "the":
+        core.pop(0)
+    while core and core[-1] in d.company_suffixes:
+        core.pop()
+    return tuple(p for p in dict.fromkeys((w, tuple(core))) if p)
+
+
+def here_anchor(text: str, company: str | None, d: MatchData) -> bool:
+    """Does the asking sentence point at this company (here, us, this
+    company, the page's company...)? An anchor that only qualifies someone
+    else is none: after a ``here_skip_after`` word ("the US", "tell us"),
+    after "of" unless an employee word stands before it ("a competitor of
+    Larkspur", "a client of ours"), or before an elsewhere phrase or a
+    possessive ("a Larkspur vendor", "Larkspur's clients").
+
+    With no company sent, the page's name can't be checked: a capitalised
+    name right after "for", "by", "at" or "to" stands for it ("Have you
+    previously worked for Acme?"), as the form names its own company."""
+    asking = _asking(text)
+    t = raw_words(asking)
+    named = company_phrases(company, d)
+
+    def counts(i: int, n: int, skip: frozenset[str] = frozenset()) -> bool:
+        before = t[i - 1] if i else ""
+        if before in skip:
+            return False
+        if before == "of" and (t[i - 2] if i > 1 else "") not in d.here_of:
+            return False
+        rest = t[i + n :]
+        return not (rest[:1] == ("s",) or any(rest[: len(e)] == e for e in d.elsewhere))
+
+    for anchor in d.here_anchors:
+        for ph in named if anchor == (COMPANY,) else (anchor,):
+            skip = d.here_skip_after.get(ph, frozenset())
+            if any(counts(i, len(ph), skip) for i in _find(t, ph)):
+                return True
+    if named:
+        return False
+    cased = _CASED_WORD.findall(asking)  # the same words as ``t``, cased
+    return any(
+        i > 0
+        and len(w) > 1
+        and w[0].isupper()
+        and t[i] not in d.here_not_names
+        and t[i - 1] in d.here_name_after
+        and counts(i, 1)
+        for i, w in enumerate(cased)
+    )
+
+
+def elsewhere(text: str, company: str | None, d: MatchData) -> bool:
+    """Does the question name another employer (a competitor, a client, an
+    agency, a government, another company...)? The page's company name is
+    taken out first ("Larkspur Staffing" is no agency)."""
+    t = raw_words(text)
+    for ph in company_phrases(company, d):
+        for i in reversed(_find(t, ph)):
+            t = (*t[:i], "", *t[i + len(ph) :])
+    return any(_find(t, ph) for ph in d.elsewhere)
+
+
+def someone_else(text: str, d: MatchData) -> bool:
+    """Is the asking sentence about another person (a spouse, a family
+    member, anyone in the household; ``subjects``)? "Has your spouse ever
+    worked for Larkspur?" is; "Have you worked here? If so, who was your
+    manager?" is not (only the asking sentence counts)."""
+    return bool(d.subjects & set(tokens(_asking(text))))
+
+
+def in_the_past(text: str, d: MatchData) -> bool:
+    """Does the asking sentence look back ("previously", "ever", "before",
+    "former"...; ``here_past``)?"""
+    t = raw_words(_asking(text))
+    return any(_find(t, ph) for ph in d.here_past)
+
+
+def about_here(q: Question, field_key: str, d: MatchData) -> bool:
+    """May a here field answer this question (step 8's employer drop and
+    step 11)? Any other field: yes. The user's own history here (worked,
+    applied) is refused when the question is about someone else ("Has your
+    spouse ever worked here?"), even with an anchor; relatives here (today)
+    is refused when the question looks back ("Has a family member previously
+    worked here?"). An anchored one (worked, applied, relatives here) needs
+    an anchor; every here field is refused when the question names another
+    employer and holds no anchor. A catalog key sent as the question itself
+    ("@worked_here_before"), a catalog example or a seed wording of the
+    field names it outright."""
+    if field_key not in d.here_fields or _catalog_key(q.text):
+        return True
+    cleaned = clean_question(q.text)
+    if field_key in (catalog.example_field(cleaned), d.seed.get(cleaned)):
+        return True  # a wording a person read (``HERE_TRUSTED``)
+    if field_key in d.here_own and someone_else(q.text, d):
+        return False
+    if field_key in d.here_now and in_the_past(q.text, d):
+        return False
+    if here_anchor(q.text, q.company, d):
+        return True
+    if field_key in d.here_anchored:
+        return False
+    return not elsewhere(q.text, q.company, d)
 
 
 def _items(
@@ -924,6 +1136,7 @@ class RulesMatcher:
 
         nothing: Decision = "fallback" if cleaned and q.kind != "file" else "unknown"
         about_other = bool(d.subjects & set(words))
+        here_ok = {k: about_here(q, k, d) for k in d.here_fields}
 
         def other_person(c: Candidate) -> bool:
             """Step 8's subject drop: a strict or sensitive field named by
@@ -938,12 +1151,21 @@ class RulesMatcher:
                 )
             )
 
+        def other_employer(c: Candidate) -> bool:
+            """Step 8's employer drop (spec 085, O3): a field about this
+            company named by any layer but the user's, catalog and seed
+            wordings when the question doesn't point at this company
+            ("Have you ever worked for a competitor / a nonprofit?" is never
+            "worked here before"; ``about_here``)."""
+            return c.layer not in HERE_TRUSTED and not here_ok.get(c.field_key, True)
+
         cands: list[Candidate] = []
         seen: list[Candidate] = [exact] if exact else []
         if (
             exact
             and fits(exact.field_key, q.kind, sets, None, d)
             and not other_person(exact)
+            and not other_employer(exact)
         ):
             cands = [exact]  # final: the later layers don't run for it
         else:
@@ -958,7 +1180,9 @@ class RulesMatcher:
             cands = [
                 c
                 for c in cands
-                if fits(c.field_key, q.kind, sets, None, d) and not other_person(c)
+                if fits(c.field_key, q.kind, sets, None, d)
+                and not other_person(c)
+                and not other_employer(c)
             ]
         m = decide(cands, sets, t.custom, d, qid=q.id, nothing=nothing)
         # A sensitive field was named, even if dropped or beaten: the caller
@@ -978,10 +1202,14 @@ def ai_keeps(q: Question, field_key: str, d: MatchData | None = None) -> bool:
     never offered one, and an old cache entry naming one is dropped here);
     it must fit the box and its choices (step 2); and a yes/no field is
     dropped when the wording reads its opposite (``negated``), since the AI
-    gives no transform and would fill the wrong answer (D28)."""
+    gives no transform and would fill the wrong answer (D28). A field about
+    this company is dropped when the question doesn't point at this company
+    (spec 085, O3: step 8's employer drop, ``about_here``)."""
     d = d or data()
     f = catalog.field(field_key)
     if f is None or f.sensitive or field_key in d.strict_fields:
+        return False
+    if not about_here(q, field_key, d):
         return False
     if not fits(field_key, q.kind, option_sets(q.options, d), None, d):
         return False

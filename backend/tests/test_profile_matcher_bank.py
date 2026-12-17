@@ -1,8 +1,10 @@
 """The rules matcher over Job Catcher's question bank (spec 084, T008;
 data-model section 2.5; research D50 to D52).
 
-``extension/test/questions/public-bank.json`` (spec 057) holds 490 invented
-wordings, 275 of them look-alikes judged per invented applicant. Today's Job
+``extension/test/questions/public-bank.json`` (spec 057) holds 528 invented
+wordings (38 added by spec 085 O3: other employers, other people, and this
+one), 275 of
+them look-alikes judged per invented applicant. Today's Job
 Catcher answers it with no wrong answer; the new path must not either. This
 runs ``RulesMatcher`` over every wording with the page's company "Larkspur"
 and applies the same answer model as ``tools/bank.py``: the bank's applicants
@@ -68,7 +70,21 @@ MEANING = {
     "essay": None,
     "signature": None,
     "custom": None,
+    "other_employer": None,
+    "other_person": None,
 }
+# Fields about THIS company: a question about another employer (meaning
+# ``other_employer``) must never fill one (spec 085, O3). They are kept per
+# job, so the answer model below leaves them; this is checked on the field.
+HERE_FIELDS = {
+    "app.worked_here_before",
+    "app.applied_before",
+    "app.relatives_here",
+    "app.referred_by",
+}
+# The user's own history here: a question about another person's work or
+# application here (meaning ``other_person``) must never fill one.
+OWN_FIELDS = {"app.worked_here_before", "app.applied_before"}
 
 # The bank's applicant for the scored meanings (meanings.js).
 MAIN = {
@@ -247,6 +263,22 @@ def _score(run) -> tuple[dict, dict, list]:
                     misses.append(("trick", it["id"], who, m["field_key"], a))
             continue
         want = MEANING.get(meaning, "?")
+        if (
+            meaning == "other_employer"
+            and m["field_key"] in HERE_FIELDS
+            and m["decision"] in ("fill", "check")
+        ):
+            scored["wrong"] += 1
+            misses.append(("wrong", it["id"], m["field_key"], m["decision"]))
+            continue
+        if (
+            meaning == "other_person"
+            and m["field_key"] in OWN_FIELDS
+            and m["decision"] in ("fill", "check")
+        ):
+            scored["wrong"] += 1
+            misses.append(("wrong", it["id"], m["field_key"], m["decision"]))
+            continue
         if want is None:
             if _answer(m, q, MAIN) != "leave":
                 scored["wrong"] += 1
@@ -274,8 +306,8 @@ def _score(run) -> tuple[dict, dict, list]:
 
 def test_the_bank_is_here():
     items = _items()
-    assert len(items) == 490
-    assert len({it["id"] for it in items}) == 490
+    assert len(items) == 528
+    assert len({it["id"] for it in items}) == 528
     assert sum(it["meaning"] == "trick" for it in items) == 275
 
 

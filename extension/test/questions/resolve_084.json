@@ -1011,15 +1011,15 @@
       "transform": null
     },
     "custom-190": {
-      "field_key": "app.worked_here_before",
-      "decision": "fill",
-      "layer": "pattern",
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
       "transform": null
     },
     "custom-191": {
-      "field_key": "app.worked_here_before",
-      "decision": "fill",
-      "layer": "pattern",
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
       "transform": null
     },
     "custom-192": {
@@ -1413,9 +1413,9 @@
       "transform": null
     },
     "trick-21": {
-      "field_key": "app.applied_before",
-      "decision": "fill",
-      "layer": "pattern",
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
       "transform": null
     },
     "trick-22": {
@@ -1539,9 +1539,9 @@
       "transform": null
     },
     "trick-42": {
-      "field_key": "app.worked_here_before",
-      "decision": "fill",
-      "layer": "pattern",
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
       "transform": null
     },
     "trick-43": {
@@ -1833,27 +1833,27 @@
       "transform": null
     },
     "trick-91": {
-      "field_key": "app.worked_here_before",
-      "decision": "fill",
-      "layer": "pattern",
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
       "transform": null
     },
     "trick-92": {
-      "field_key": "app.worked_here_before",
-      "decision": "fill",
-      "layer": "pattern",
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
       "transform": null
     },
     "trick-93": {
-      "field_key": "app.worked_here_before",
-      "decision": "fill",
-      "layer": "pattern",
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
       "transform": null
     },
     "trick-94": {
-      "field_key": "app.worked_here_before",
-      "decision": "fill",
-      "layer": "pattern",
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
       "transform": null
     },
     "trick-95": {
@@ -1863,9 +1863,9 @@
       "transform": null
     },
     "trick-96": {
-      "field_key": "app.worked_here_before",
-      "decision": "fill",
-      "layer": "pattern",
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
       "transform": null
     },
     "trick-97": {
@@ -1875,15 +1875,15 @@
       "transform": null
     },
     "trick-98": {
-      "field_key": "app.worked_here_before",
-      "decision": "fill",
-      "layer": "pattern",
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
       "transform": null
     },
     "trick-99": {
-      "field_key": "app.worked_here_before",
-      "decision": "fill",
-      "layer": "pattern",
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
       "transform": null
     },
     "trick-100": {
@@ -1905,9 +1905,9 @@
       "transform": null
     },
     "trick-103": {
-      "field_key": "app.worked_here_before",
-      "decision": "fill",
-      "layer": "pattern",
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
       "transform": null
     },
     "trick-104": {
@@ -2787,9 +2787,9 @@
       "transform": null
     },
     "trick-250": {
-      "field_key": "app.worked_here_before",
-      "decision": "fill",
-      "layer": "pattern",
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
       "transform": null
     },
     "trick-251": {
@@ -2805,9 +2805,9 @@
       "transform": null
     },
     "trick-253": {
-      "field_key": "app.worked_here_before",
-      "decision": "fill",
-      "layer": "pattern",
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
       "transform": null
     },
     "trick-254": {
@@ -2829,9 +2829,9 @@
       "transform": null
     },
     "trick-257": {
-      "field_key": "app.worked_here_before",
-      "decision": "fill",
-      "layer": "pattern",
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
       "transform": null
     },
     "trick-258": {
@@ -2841,9 +2841,9 @@
       "transform": null
     },
     "trick-259": {
-      "field_key": "app.worked_here_before",
-      "decision": "fill",
-      "layer": "pattern",
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
       "transform": null
     },
     "trick-260": {
@@ -2937,6 +2937,234 @@
       "transform": null
     },
     "trick-275": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_employer-333": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_employer-334": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_employer-335": {
+      "field_key": "auth.government_employee",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "other_employer-336": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_employer-337": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_employer-338": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_employer-339": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_employer-340": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_employer-341": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_employer-342": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "worked_here_before-343": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "worked_here_before-344": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "worked_here_before-345": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "other_employer-346": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_employer-347": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_employer-348": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_employer-349": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_employer-350": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_employer-351": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_employer-352": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_employer-353": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_employer-354": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "worked_here_before-355": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "worked_here_before-356": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "worked_here_before-357": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "worked_here_before-358": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "worked_here_before-359": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "worked_here_before-360": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "other_person-361": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_person-362": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_person-363": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_person-364": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_person-365": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_person-366": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_person-367": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_person-368": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_person-369": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_person-370": {
       "field_key": null,
       "decision": "fallback",
       "layer": null,

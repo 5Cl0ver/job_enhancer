@@ -25,7 +25,7 @@
    "consent.sms"
   ],
   "catalog_version": 1,
-  "data_version": "279eea42cfbd868d3b8a17256ae6e3681e2b69e8e3dba3a5d268f5a920ba4c9b",
+  "data_version": "b55b126d8350ce07bb5febdd1e79984d0ccacf8e87f0e92af4b5d8277406ae05",
   "fields": {
    "address.based_in_country": {
     "label": "Lives in your country",
@@ -2051,6 +2051,10 @@
     "legal.conflict_of_interest",
     "catalog_example"
    ],
+   "have appli before": [
+    "app.applied_before",
+    "seed_wording"
+   ],
    "have appli here before": [
     "app.applied_before",
     "catalog_example"
@@ -2075,6 +2079,10 @@
     "selfid.disability",
     "catalog_example"
    ],
+   "have ever appli before": [
+    "app.applied_before",
+    "seed_wording"
+   ],
    "have ever been convict criminal offense": [
     "legal.criminal_record",
     "seed_wording"
@@ -2089,6 +2097,10 @@
    ],
    "have legal right work unit stat": [
     "auth.authorized",
+    "seed_wording"
+   ],
+   "have previously appli": [
+    "app.applied_before",
     "seed_wording"
    ],
    "have previously been employ by this company": [
