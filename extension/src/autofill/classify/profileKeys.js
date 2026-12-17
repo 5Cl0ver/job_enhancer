@@ -504,7 +504,8 @@ function labelAtEnd(q, field) {
     if (!/^[a-z]/.test(words[words.length - n - 1])) continue;
     const tail = words.slice(-n).join(" ");
     const hit = END_LABELS.find(([re]) => re.test(tail));
-    if (hit) return hit[1];
+    // A note about somewhere else (an employer, a school, an office): never the user's home.
+    if (hit) return NOT_RESIDENCE.test(words.slice(0, -n).join(" ")) ? null : hit[1];
   }
   return null;
 }

@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { collectFields, hasFormHere } from "../src/autofill/scan.js";
-import { readField } from "../src/autofill/widgets.js";
+import { readField, writeField } from "../src/autofill/widgets.js";
 import { fieldGuard, profileValues } from "../src/autofill/classify/profileKeys.js";
 import { mapKeptAnswer } from "../src/autofill/classify/optionMatch.js";
 import { resolve } from "../src/autofill/resolve.js";
@@ -97,6 +97,20 @@ describe("questions that read 'Unlabelled field' (recorded 2026-12-17)", () => {
     const pair = scan().filter((f) => /^resumator-checkbox-2506543-/.test(f.hints.id));
     expect(pair.map((f) => f.question)).toEqual(["Are you comfortable working 100% onsite?", "Are you comfortable working 100% onsite?"]);
   });
+
+  it("JazzHR: a Yes answer ticks the pair's 'Yes' box only, never its 'No' box (review of 085 E)", async () => {
+    // The same markup as the recorded pair, asking a question the profile answers.
+    document.body.innerHTML = `<form><div class="form-group"><label for="q1" class="control-label">Are you 18 years of age or older?</label><input type="hidden" id="q1" value=""><label class="checkbox" for="c1-1"><input type="checkbox" id="c1-1" value="Yes">Yes</label><label class="checkbox" for="c1-2"><input type="checkbox" id="c1-2" value="No">No</label></div></form>`;
+    const P = { first_name: "Wren", over_18: true };
+    const copy = { values: profileValues(P, "wren@example.com"), answers: [], profile: P };
+    const [yesBox, noBox] = scan();
+    expect(resolve(yesBox, copy)).toMatchObject({ key: "over_18", values: ["Yes"] });
+    expect(resolve(noBox, copy).values).toBeUndefined();
+    expect(resolve(noBox, copy).skip).toBeTruthy();
+    // The writer never ticks a "No" box for a Yes either.
+    await writeField(noBox, ["Yes"]);
+    expect(noBox.el.checked).toBe(false);
+  });
 });
 
 describe("known answers the live run left as cards", () => {
@@ -122,6 +136,9 @@ describe("known answers the live run left as cards", () => {
     expect(resolve(street, copy())).toMatchObject({ key: "address_line1", values: ["12 Ferry Lane"] });
     expect(resolve(box("Please confirm that this is the same as your mailing address Street Address?"), copy()).skip).toBeTruthy();
     expect(resolve(box("Please enter the name of the person who referred you Email Address"), copy()).key).not.toBe("address_line1");
+    // A note about somewhere else (an employer, a school): never the user's home (085 E review).
+    expect(resolve(box("Please provide the information below for your most recent employer Street Address"), copy()).values).toBeUndefined();
+    expect(resolve(box("Please provide the information below for the school you attended Zip Code"), copy()).values).toBeUndefined();
   });
 
   it("a kept 'decline' picks the list's one declining choice, whatever the other choices say", () => {

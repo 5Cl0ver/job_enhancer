@@ -1649,6 +1649,9 @@ async function writeChoice(field, candidates) {
   }
   if (field.kind === "checkbox") {
     const yes = /^(yes|true|checked|1)$/i.test(String(candidates[0]).trim());
+    // A box whose own words say "No" (a Yes / No pair of tick boxes, 085 E
+    // review): ticking it for a Yes would answer No.
+    if (yes && /^\W*(no|false|off|0)\W*$/i.test(field.options?.[0]?.label || "")) return { ok: false, reason: "no_option" };
     if (isOn(field.el) !== yes) clickChoice(field.el);
     if (field.el.tagName !== "INPUT") await until(() => isOn(field.el) === yes, CHOICE_SETTLE_MS);
     return { ok: isOn(field.el) === yes, actual: isOn(field.el) ? "Yes" : "No" };
