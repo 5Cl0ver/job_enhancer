@@ -52,6 +52,7 @@ import { choicesOf, pageAnswers, stepName } from "./autofill/applyPage.js";
 import { boxForFix, finalSubmitShown, stepBoxes } from "./autofill/stepSheet.js";
 import { editKey, fillSections, inWorkdaySection, isWorkdaySections } from "./autofill/sections/index.js";
 import { whileWorking } from "./autofill/keepAlive.js";
+import { decideAfterFill, pressAndWait, stepKeyOf } from "./autofill/keepGoing.js";
 
 // This copy owns the page (see orphan.js): drop what older copies drew.
 const isCurrent = claimPage("autofill");
@@ -740,7 +741,9 @@ async function run({ auto = false, nonce = null, trusted = true } = {}) {
   // Not for a run the user isn't at (Apply for me, Claude's fill_page): `trusted: false`.
   session.allowTrusted(!auto && trusted);
   try {
-    return await fill(auto, nonce);
+    const out = await fill(auto, nonce);
+    afterFill(out);
+    return out;
   } catch {
     // Never leave the panel saying "Filling…": say what to do instead.
     status({ phase: "problem", problem: "refresh" }, { now: true });
@@ -791,6 +794,7 @@ async function fill(auto, nonce = null) {
   steps.tick();
   const startStep = stepNow();
   const startedAt = Date.now();
+  fillStartedAt = startedAt; // Keep going: a step that filled after a press is said by its own fill
   // A fill before this one on the same step: its record is done (spec 060).
   syncRecord({ final: true });
   status({ phase: "filling", done: 0, total: 0, note: "Getting your details…" }, { now: true });
@@ -848,6 +852,7 @@ async function fill(auto, nonce = null) {
   if (!auto) keepPopup(openModal());
   // Super autofill: a press starts filling every next step of this application.
   // (Each press ties it to the application on screen now, spec 044.)
+  if (!auto) send({ type: "keepGoing", op: "reset" }); // the user's own press starts a new Keep going run
   if (!auto && (await superAutofill())) {
     keepOn = true;
     keepAt = location.href;
@@ -990,6 +995,127 @@ async function superAutofill() {
   } catch {
     return true;
   }
+}
+
+// ---- Keep going (spec 085 B2) ----------------------------------------------
+// With the panel's Keep going switch on (off by default) and Super autofill
+// running: once a step filled and nothing on it is left for the user, the
+// page's own Next / Continue is pressed (autofill/keepGoing.js decides which,
+// never a Submit, an agreement, a sign-in or an account button), and the next
+// step fills by itself as before. It stops, and the panel says why, at a box
+// for the user, the review page, an error, a sign-in or check page, a press
+// that didn't move the page, or after MAX_STEPS steps. The background keeps
+// the run (each step pressed once) across page loads, and refuses on an
+// Apply for me / Apply with Claude run. Nothing here is logged or sent but
+// a hashed step key and counts.
+
+const GOING_SETTLE_MS = 1200; // a fill's late look and the panel's line go first
+const GOING_LOOK_MS = 5000; // after a press: no fill by then, the new page is looked at as it is
+const MOVING_NOTE = "Moving to the next step…";
+let goingTimer = null;
+let goingSteps = 0;
+let fillStartedAt = 0;
+let movedAt = 0;
+
+/** After a fill: Keep going looks at the step once things are quiet. */
+function afterFill(out) {
+  if (!out?.ok || out.stepMoved || !keepOn) return;
+  clearTimeout(goingTimer);
+  goingTimer = setTimeout(() => goOn().catch(() => {}), GOING_SETTLE_MS);
+}
+
+/** The panel's line: the step's "Done" with why Keep going stopped there. */
+function sayGoing(stopped) {
+  const base = lastStatus?.phase === "done" ? lastStatus : { phase: "done", filled: lastReport.filled, need: lastReport.need, already: lastReport.already, auto: true };
+  status({ ...base, going: { stopped, steps: goingSteps } }, { now: true });
+}
+
+const stepKeyNow = () => stepKeyOf(stepNow(), session.stepFingerprint());
+
+/** May Keep going act in this frame now? The background's answer (with the run so far), or null. */
+async function goingState(step) {
+  // A Fill press still filling the tab (another frame): its result is written first.
+  for (let i = 0; i < 40; i++) {
+    const st = await send({ type: "keepGoing", op: "state", step });
+    if (!st?.ok) return null;
+    if (!st.pressing) return st;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return null;
+}
+
+async function goOn() {
+  if (!isCurrent() || state === "busy" || !keepOn) return;
+  // Only the frame holding the application presses; a sign-in or account
+  // page (a password box: no "application" to the session) only says so.
+  const app = session.isApplication();
+  if (!app && !lastPresence?.password && !lastPresence?.signup) return;
+  // Apply with Claude is filling this page (spec 022): Job Catcher presses nothing.
+  if (applyMode?.state?.active || applyMode?.state?.guard) return;
+  const step = stepKeyNow();
+  const st = await goingState(step);
+  if (!st || state === "busy" || !isCurrent()) return;
+  goingSteps = st.steps || 0;
+  const d = decideAfterFill({
+    doc: document,
+    url: location.href,
+    report: session.report(),
+    presence: lastPresence,
+    uploading: uploading(),
+    fields: session.scan(),
+    otherNeeds: st.otherNeeds || 0,
+    stepsDone: goingSteps,
+    pressedThisStep: !!st.pressed,
+    scope: openModal(),
+    stepName: stepName(document),
+  });
+  if (d.stop) return sayGoing(d.stop);
+  if (!app) return;
+  // The press is claimed first: each step once, two frames never both.
+  const claim = await send({ type: "keepGoing", op: "press", step });
+  if (!claim?.ok) return claim?.stop ? sayGoing(claim.stop) : undefined;
+  goingSteps = claim.steps || goingSteps + 1;
+  status({ phase: "filling", done: 0, total: 0, note: MOVING_NOTE }, { now: true });
+  movedAt = Date.now();
+  const moved = await pressAndWait({
+    el: d.press,
+    press: (el) => el.click(),
+    readStep: stepNow,
+    // A fill under way means a new step was seen (check() starts it): never scanned mid-fill.
+    fingerprint: () => (state === "busy" ? "\u0000filling" : session.stepFingerprint()),
+    wait: (ms) => new Promise((r) => setTimeout(r, ms)),
+    now: () => Date.now(),
+  });
+  if (moved === "no_change") return sayGoing("no_change");
+  lookLater();
+}
+
+/** After a press: a next page that never filled (no form there, the review) is said as it is. */
+function lookLater() {
+  clearTimeout(goingTimer);
+  goingTimer = setTimeout(() => {
+    if (!isCurrent() || state === "busy" || fillStartedAt >= movedAt) return;
+    let stop = "unsure";
+    try {
+      const d = decideAfterFill({ doc: document, url: location.href, report: {}, presence: presenceNow(), scope: openModal(), stepName: stepName(document) });
+      // Nothing was filled on this page: never pressed from here.
+      if (d.stop === "sign_in" || d.stop === "review" || d.stop === "error") stop = d.stop;
+    } catch {
+      /* a page mid-change: unsure */
+    }
+    sayGoing(stop);
+  }, GOING_LOOK_MS);
+}
+
+/** A page loaded right after a press (Taleo, iCIMS load each step afresh): looked at the same way. */
+async function goingAfterLoad() {
+  if (!keepOn) return;
+  const st = await send({ type: "keepGoing", op: "state", step: "" });
+  if (!st?.ok || !st.justPressed) return;
+  if (!TOP && !presenceNow().form) return;
+  goingSteps = st.steps || 0;
+  movedAt = Date.now();
+  lookLater();
 }
 
 // ---- Learning (spec 015, Story 3; 071 C-2) ------------------------------------
@@ -1790,6 +1916,7 @@ function start() {
     keepUserOff = !!r?.userOff;
     if (keepOn) usedHere = true; // the application they're filling, next page
     if (keepOn) check();
+    if (keepOn) goingAfterLoad().catch(() => {}); // Keep going's press loaded this page (085 B2)
   });
   watchForAdvance();
   watchFocus();

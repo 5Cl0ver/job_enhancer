@@ -7,8 +7,12 @@
 // each beside an icon (user, action-email, phone, home), then the Questions
 // as label + answer pairs.
 // PURE (DOM in, plain data out).
+//
+// Spec 085 B2: `isReviewPage` tells any site's review step (not only ADP's),
+// so "Keep going" stops there and the user presses Submit themselves.
+import { finalSubmitShown } from "./stepSheet.js";
 
-const clean = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
+const clean =(s) => String(s ?? "").replace(/\s+/g, " ").trim();
 const ICON_KEY = { user: "name", "action-email": "email", phone: "phone", home: "address" };
 const LABEL = { name: "Name", email: "Email", phone: "Phone", address: "Address" };
 // A pay question: "Desired salary", "Salary requirements", "Expected pay".
@@ -125,4 +129,47 @@ function addressAgrees(text, values) {
   const states = (values.state || []).map(clean).filter(Boolean);
   if (states.length && !states.some((s) => page.includes(words(s)))) return false;
   return true;
+}
+
+// ---- Any site's review step (spec 085 B2) ------------------------------------
+
+// The site's own name for the step on show (Workday's progress bar: "Review").
+const REVIEW_STEP = /^(?:review|summary|review (?:and|&) (?:submit|confirm)|confirm(?:ation)?(?: and submit)?)\b/i;
+// A heading that IS the review: its whole wording, never "Work Summary" or
+// "Please review to confirm accuracy" (Oracle's form text).
+const REVIEW_HEADING =
+  /^(?:review|summary|review (?:your|my|the) application|application summary|application review|review (?:and|&) (?:submit|confirm)|confirm(?: your)? (?:application|details|information)|review your (?:details|information|answers))$/i;
+const HEADINGS = "h1, h2, h3, [role='heading'], legend";
+// Boxes someone still types or picks in (an agreement's tick box never counts:
+// a review page often has one beside its Submit).
+const EDITABLE = "input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio]):not([type=reset]):not([type=image]), select, textarea, [role='combobox'], [contenteditable='true']";
+
+/** Shown to the user: not hidden by an attribute or a style, its own or a parent's. */
+function shown(el) {
+  if (typeof el.checkVisibility === "function") return el.checkVisibility();
+  const view = el.ownerDocument?.defaultView;
+  for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+    if (n.hidden || n.getAttribute("aria-hidden") === "true") return false;
+    const s = view?.getComputedStyle?.(n);
+    if (s && (s.display === "none" || s.visibility === "hidden")) return false;
+  }
+  return true;
+}
+
+/**
+ * Is this the application's review step, the last look before Submit? ADP's
+ * (readReview, unchanged); a step the site names Review / Summary / Confirm;
+ * or a shown heading that says so over a page that is mostly read-only text
+ * (at most 2 boxes) or that shows the final Submit.
+ * @param {Document} doc
+ * @param {string} [stepName] the site's own name for the step (applyPage.stepName)
+ */
+export function isReviewPage(doc, stepName = "") {
+  if (!doc?.querySelectorAll) return false;
+  if (readReview(doc)) return true;
+  if (REVIEW_STEP.test(clean(stepName))) return true;
+  const heading = [...doc.querySelectorAll(HEADINGS)].some((h) => REVIEW_HEADING.test(clean(h.textContent).replace(/[:.!]+$/, "")) && shown(h));
+  if (!heading) return false;
+  const boxes = [...doc.querySelectorAll(EDITABLE)].filter(shown).length;
+  return boxes <= 2 || finalSubmitShown(doc);
 }

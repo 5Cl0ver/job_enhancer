@@ -207,6 +207,21 @@ async def _scheduler_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         max_instances=1,
         coalesce=True,
     )
+    from app.services.fill_rate_watch import check_drops as fill_rate_watch
+
+    # Fill rates (spec 085 B2): a hiring system whose fill rate dropped in
+    # the last day is reported once (counts and system names only).
+    scheduler.add_job(
+        fill_rate_watch,
+        trigger="interval",
+        hours=24,
+        next_run_time=datetime.now(UTC) + timedelta(minutes=11),
+        args=[AsyncSessionLocal],
+        id="fill_rate_watch",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
     from app.services.admin_service import health_watch
 
     # Bugs & ideas (spec 032): a service turning down is reported once.

@@ -1411,6 +1411,7 @@ SERVER_KINDS = (
     "scout_refused",
     "service_down",
     "model_retired",
+    "fill_rate_drop",
 )
 SERVER_PER_HOUR = 30
 SENT_PER_HOUR = 20
@@ -1429,9 +1430,17 @@ _TITLES = {
     "scout_refused": "Scout turned down a {place} call",
     "service_down": "{place} is down",
     "model_retired": "NVIDIA retired the AI model {place}",
+    # Spec 085 B2 (services/fill_rate_watch.py): place = the hiring system.
+    "fill_rate_drop": "Job Catcher's fill rate dropped on {place}",
 }
 # Kinds whose place already says which one it is: no words in the title.
-_PLAIN_TITLES = ("server_error", "service_down", "email_check", "model_retired")
+_PLAIN_TITLES = (
+    "server_error",
+    "service_down",
+    "email_check",
+    "model_retired",
+    "fill_rate_drop",
+)
 # The section a server error belongs to, by its route.
 _ROUTE_SECTIONS = (
     ("/v1/apply", "apply"),

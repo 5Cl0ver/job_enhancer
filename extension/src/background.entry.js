@@ -54,6 +54,7 @@ import { detectAts } from "./autofill/track.js";
 import { SUBMIT_FRESH_MS, namesJob } from "./autofill/applied.js";
 import { promotions } from "./autofill/promote.js";
 import { applicationOf, followApplication, sameApplication, siteOf } from "./autofill/application.js";
+import { createKeepGoing } from "./background/keepGoing.js";
 
 importScripts("/config.js");
 const cfg = self.JOB_ENHANCER_CONFIG;
@@ -1116,6 +1117,22 @@ const presence = createFillPresence({
   },
   // An out-of-date Job Catcher's "NEW" shows on every tab (spec 034).
   idleBadge: () => updateBadge(),
+});
+
+// Keep going (spec 085 B2): the tab's run of Next presses, off unless the
+// user switched it on; never on an Apply for me / Apply with Claude run.
+const keepGoing = createKeepGoing({
+  storage: chrome.storage.session,
+  setting: async () => (await chrome.storage.sync.get("je_keep_going")).je_keep_going === true,
+  inRun: () => applyRun.inRun(),
+  keepFilling: async (tab) => {
+    const { [keepKey(tab.id)]: keep } = await chrome.storage.session.get(keepKey(tab.id));
+    return !!keep?.on && (keep.until || 0) > Date.now() && sameApplication(keep, await applicationIn(tab));
+  },
+  application: (tab) => applicationIn(tab),
+  sameApplication,
+  pressing: (tabId) => presence.pressingNow(tabId),
+  frames: async (tabId) => (await chrome.storage.session.get(fillKey(tabId)))[fillKey(tabId)]?.frames || {},
 });
 
 // Job Catcher's own failures, for the owner's Bugs & ideas (spec 032): the
@@ -3491,6 +3508,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           on,
           userOff: !!keep?.userOff && same,
         });
+      } else if (msg.type === "keepGoing") {
+        // Keep going (spec 085 B2): may this page press its Next, and claim the press.
+        sendResponse(await keepGoing.handle(msg, sender));
       } else if (msg.type === "pageFacts") {
         // The top frame's read of its job (spec 053): kept for its address only.
         if (sender.tab?.id != null && (sender.frameId ?? 0) === 0) {
