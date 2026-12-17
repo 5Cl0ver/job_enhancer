@@ -1,0 +1,108 @@
+# Spec 085: Job Catcher everywhere
+
+Status: draft for the owner's go · 2026-12-16 · builds on 084 (merged, switch off)
+
+## Why
+
+Job Catcher fills well on the sites it was tested on. The owner needs it to fill **any** application, learn until it does nearly all of the work, and handle work experience from the right résumé. Five requirements (owner, 2026-12-16):
+
+1. The AI sees the answers it needs: only what each question needs, nothing more.
+2. It works on every site and form, including ones it has never seen and Workday as it changes.
+3. It truly learns, until it fills whole applications on its own.
+4. It fills work experience from the résumé that goes with the job.
+5. Tests catch real mistakes but are not why building is slow.
+
+## What does not change
+
+- These stay the user's own: the final Submit, anything that signs, agrees or certifies, sign-in and account creation, and CAPTCHAs.
+- Gender, race, disability, veteran status, health, criminal history, sponsorship and work authorization are never guessed by the AI. They come only from the user's own confirmed answers. (Owner rule, 2026-12-09.)
+- Passwords, SSN and other government IDs, bank numbers and date of birth are never sent to any AI or log.
+- The app works fully with no AI; the AI only adds.
+- Every value still passes the kept gate, and today's guards (`fieldGuard`) still win.
+- A job's résumé is never used on another job's application without the user's tap. (Spec 040 lesson: every silent "carry the job across pages" rule leaked.)
+
+## What changes
+
+### A. Need-to-know AI (requirement 1)
+- For each question the rules leave, the server builds a sealed packet:
+  - the question and its choices;
+  - the job's posting text;
+  - the chosen résumé for this job;
+  - the few profile facts that question's topic needs, picked by the matcher's top candidate fields.
+- Sensitive facts never go, not even reduced (built: stricter than first drafted). Age, work authorization and sponsorship stay with the rules and the user's own confirmed answers, like self-ID and criminal history.
+- The AI returns an answer plus how sure it is. The fill combines both sides:
+  - rules and AI agree → fill;
+  - only the AI is sure → fill, marked "please check";
+  - they disagree → the rules win and the box is flagged;
+  - the AI is unsure → the box is left with a quick card.
+- The panel shows "What the AI saw" for every fill.
+- Nothing built from a profile fact is cached, kept or logged. (The résumé-only answers keep 071 C's per-user cache.)
+- Provider: the owner's NVIDIA key for now (swappable). Every AI change is checked with one real-key run before it is called done.
+
+### B. Any form, never seen before (requirement 2)
+- **One reader for every site.** It reads labels, roles and grouping the way a screen reader does, never a site's internal ids.
+- **Fill by box type, not by site.** One driver per type, each with a read-back:
+  - text, select, custom dropdown, radio and check groups;
+  - date pickers, type-to-search boxes, uploads;
+  - repeating "Add another" sections.
+- **Unknown widgets.** When a box type isn't recognized, the AI gets a plain description of the widget (no values) and chooses the steps. The steps run through the same driver, so the read-back still applies.
+- **Read-back on every fill.** If the box doesn't hold what was put in, the fill is undone and the box goes to the user. Wrong fills are caught at once, not after Submit.
+- **Fill reports** (outcome per box per hiring system, no values) flag a site whose fill rate drops within a day. That covers Workday changing.
+- **Moving through steps.** Job Catcher presses Next and Continue between steps and stops at the review page.
+
+### C. Learning (requirement 3)
+- **Corrections:** a box the user changes after a fill becomes the answer for that question everywhere. Sensitive fields still need the tap.
+- **New questions:** the first answer is used on every site after that.
+- **Shared know-how:** how a tricky widget on a site was worked (steps only, never values) is shared, so the next user's fill there just works.
+- **The score:** boxes the user had to touch per application, shown in Admin over time, aiming at zero.
+
+### D. Work experience from the right résumé (requirement 4)
+- **Data:** each résumé's jobs are read once into structured entries (employer, title, dates, location, description), stored and editable.
+- **Which job this page is for:**
+  - On a page Job Catcher can tie to a saved job (same posting id, or the user pressed Apply on that job's listing), the panel offers "Fill with <job>'s résumé" **pre-selected**.
+  - One tap confirms it for that application.
+  - With no strong tie, the panel asks which job.
+  - It is never silent (rule above).
+- **Filling:** any "Add another job" section on any site is filled job by job from that résumé, adding rows with the page's own button.
+- **Extra questions** ("Reason for leaving", "Supervisor", "May we contact?") are asked once per résumé job and remembered.
+
+### E. Tests that pay for themselves (requirement 5)
+- **Kept:**
+  - the question bank (0 wrong);
+  - the safety tests (never sign, submit, or fill sensitive answers without the user's OK);
+  - the saved real pages;
+  - the fill-engine units.
+- **Speed:**
+  - The full browser suite runs once per PR, in CI's 4 parallel groups.
+  - Locally only the tests for what changed run.
+  - One review per PR; only blockers go back.
+- **Live score each batch:** about 30 fresh real postings across many hiring systems. The score is boxes filled, wrong fills (must be 0) and boxes left. Nothing is submitted.
+- **Workday live:** the owner signs in to one or two companies in the test Chrome when that step arrives.
+
+## Delivery (one PR each, in order)
+
+1. **085-A Need-to-know AI:** the packet, combining the two sides, "What the AI saw", and a real-key check.
+2. **085-B Universal reader and drivers:** read-back on every fill, AI-guided unknown widgets, Next and Continue.
+3. **085-C Work experience:** structured résumé jobs, the pre-selected job tap, any "Add another" section, follow-up answers.
+4. **085-D Learning:** corrections, shared widget know-how, fill reports, and the Admin "boxes touched" score.
+5. **085-E Live run:** about 30 real postings plus Workday with the owner's sign-in.
+6. **Turn on:** for the owner first, then everyone. This includes 084's matcher, on top of which all of this sits.
+
+## Done means
+
+- On a fresh set of about 30 real postings across at least 8 hiring systems, including Workday:
+  - 0 wrong fills;
+  - every box Job Catcher can see is either filled or shown to the user with a reason;
+  - work experience is filled from the confirmed résumé.
+- An application seen a second time (same site or same questions) needs no typing except what the "never" rules keep for the user.
+
+## Open
+
+- **O1, NVIDIA fallback model:** the fallback model returned empty answers on 2026-12-09. Until a working fallback exists, a failed main model means rules only.
+- **O2, posting text and past answers:** the job's posting text and the user's past ordinary answers go in the packet (proposed 2026-12-09, now assumed yes under requirement 1). Built in 085-A: past answers go as facts (custom fields that pass the safety check), at most 3 per question.
+
+- **O3, a matcher wrong fill found in 085-A (084 code):** "Have you ever worked for a competitor before?" matches `app.worked_here_before` at 0.95 (fill). Once the matcher is switched on, that would put the user's "worked here before" answer into a competitor question. It must be fixed, with a bank test, before the turn-on step.
+
+## Built so far
+
+- **085-A (2026-12-16).** Most of A already existed in 071 C's sealed pass (`fill_assist`): the job's résumé, the posting, the closed-world reply check, "What the AI saw", and the combine rules in `combine.js` (agree → fill; AI-only sure → fill marked to check; disagree → rules win, flagged; unsure → card). 085-A adds the need-to-know facts (`app/profile/need_to_know.py`), proof from a fact (basis `profile`), no caching of fact answers, "From your profile" on the cards and in "What the AI saw". Facts come from the career profile store, so they start when `profile_store` is turned on. Only the field the matcher itself settled on, read the right way round, can PROVE an answer; the runner-up and facts found by shared words are context, and their answers stay a guess on a card. Only answers kept for everywhere or for this very job are used. Real-key check (`scripts/need_to_know_real.py`): 0 wrong across three runs. The model twice answered "Yes" while quoting "Can work on site: No"; such answers are dropped.

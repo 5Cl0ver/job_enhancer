@@ -118,7 +118,7 @@ class Real:
             async with asyncio.timeout(fa.DEADLINE_S):
                 for model in settings.nvidia_models:
                     try:
-                        text = await ai_boost._post(model, clean, max_tokens)
+                        text = await ai_boost.post_chat(model, clean, max_tokens)
                     except ai_boost._NextModel as exc:
                         print(f"  model {model}: {exc.why}, next")
                         continue

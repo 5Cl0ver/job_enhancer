@@ -1944,7 +1944,7 @@ export function createSession(deps) {
       const c = combine(hint ? { state: "tentative", value: hint, source: "learned" } : { state: "none" }, got);
       // The AI's reading for the panel's card (071 C-2): `pick` is one of the
       // page's own choices (our label for the id it gave), never its words.
-      const ai = got ? { pick: got.labels?.[0] ? String(got.labels[0]).slice(0, 200) : null, ...(got.text ? { text: String(got.text).slice(0, 500) } : {}), sure: !!got.sure, evidence: String(got.evidence || "").slice(0, 160), basis: got.basis === "posting" ? "posting" : "resume" } : null;
+      const ai = got ? { pick: got.labels?.[0] ? String(got.labels[0]).slice(0, 200) : null, ...(got.text ? { text: String(got.text).slice(0, 500) } : {}), sure: !!got.sure, evidence: String(got.evidence || "").slice(0, 160), basis: got.basis === "posting" || got.basis === "profile" ? got.basis : "resume" } : null;
       if (c.action !== "fill" || !onPage(f) || hasValue(f) || userEdited(f.el) || filled.has(f.id) || busy?.has(String(f.id))) {
         // A card: the AI's reading on it, nothing written. "ai_disagrees":
         // the user's earlier answer is marked, the AI's guess shown beside it.

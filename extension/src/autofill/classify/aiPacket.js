@@ -8,7 +8,8 @@
 // (q1…, o1…: never a page id, a field name, the site or the address), which
 // résumé and which saved job (the app reads their text itself, checking they
 // are the user's), and the posting text read on the page only when no saved
-// job is linked. It has no place for the profile or any kept answer.
+// job is linked. It has no place for the profile or any kept answer: the app
+// adds each question's few need-to-know profile answers itself (085 A).
 //
 // Never asked (`aiAskable`), whatever the rules left: a personal question
 // (self-identification, legal standing, health, pay, IDs, agreements — by the
@@ -52,6 +53,9 @@ const KIND_OF = {
   date: "date",
 };
 export const CHOICE_KINDS = new Set(["choice", "multi"]);
+// Where an answer was read: the résumé, the posting, or (085 A) one of the
+// need-to-know profile answers the app sent with that question.
+const BASES = new Set(["resume", "posting", "profile"]);
 
 const clean = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 
@@ -215,9 +219,11 @@ export function readReply(reply, map) {
       if (q.kind !== "date" && (payLike(text) || pronounLike(text))) continue;
       if (q.kind === "date" && !DATE.test(text)) continue;
     }
-    const basis = a.basis === "posting" ? "posting" : "resume";
-    // A "No" can't be proven by a quote (the app says so too): never sure.
-    const sure = a.sure === true && !(yesNoShaped(q) && !startsWith(labels[0], "yes"));
+    const basis = BASES.has(a.basis) ? a.basis : "resume";
+    // A "No" can't be proven by a quote from a résumé or a posting (the app
+    // says so too): never sure. One of the user's own profile answers can
+    // (085 A: the app checked the quote is that question's fact and says it).
+    const sure = a.sure === true && (basis === "profile" || !(yesNoShaped(q) && !startsWith(labels[0], "yes")));
     out.answers[q.ref] = {
       labels,
       text: CHOICE_KINDS.has(q.kind) ? null : text,

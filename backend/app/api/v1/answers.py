@@ -179,6 +179,8 @@ class SeenOut(BaseModel):
     tokens_est: int
     # The résumé's own header name was taken out too (071 C review).
     name_removed: bool = False
+    # How many need-to-know profile facts went with the questions (085 A).
+    facts: int = 0
 
 
 class FillAssistOut(BaseModel):
@@ -198,8 +200,8 @@ async def fill_assist(
     user: User = Depends(get_user_or_pass),
     db: AsyncSession = Depends(get_db),
 ) -> FillAssistOut:
-    """One AI pass over a page's open questions, from this job's résumé and
-    posting only."""
+    """One AI pass over a page's open questions, from this job's résumé, its
+    posting and each question's need-to-know profile facts (085 A)."""
     questions = [
         fa.Question(
             q.id,
@@ -244,5 +246,6 @@ async def fill_assist(
             prompt=out.seen.prompt,
             tokens_est=out.seen.tokens_est,
             name_removed=out.seen.name_removed,
+            facts=out.seen.facts,
         ),
     )

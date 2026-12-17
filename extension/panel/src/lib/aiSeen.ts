@@ -1,6 +1,7 @@
 // "What the AI saw" (071 C): the one sealed AI pass of a fill, as it went
 // out — the page's questions and their choices, the résumé chosen for this
-// job, the job posting, and the exact message sent. The background keeps it
+// job, the job posting, the few profile answers each question needed (085 A:
+// the message's "KNOWN" lines), and the exact message sent. The background keeps it
 // per tab in chrome.storage.session (`je_ai_seen:<tabId>`); the panel only
 // reads it. PURE (no React, no chrome.*): unit-tested in
 // test/cards-learn-071.spec.js.
@@ -23,6 +24,18 @@ export interface AiSeenData {
   /** The exact message sent (after personal details were taken out). */
   prompt: string;
   tokens: number | null;
+  /** The profile answers that went (085 A), read from the message itself: "Label: value". */
+  facts: string[];
+}
+
+/** The message's "KNOWN Label: value" lines, each once, in order. */
+export function factsIn(prompt: string): string[] {
+  const out: string[] = [];
+  for (const m of prompt.matchAll(/^\s*KNOWN (.+)$/gm)) {
+    const line = m[1].trim().slice(0, 300);
+    if (line && !out.includes(line)) out.push(line);
+  }
+  return out;
 }
 
 const str = (v: unknown, n = 2000) => (typeof v === "string" ? v.slice(0, n) : "");
@@ -50,6 +63,7 @@ export function readSeen(raw: unknown): AiSeenData | null {
     posting: { source, title: source === "none" ? "" : str(post?.title, 300) },
     prompt,
     tokens: typeof r.tokens_est === "number" && Number.isFinite(r.tokens_est) ? Math.round(r.tokens_est) : null,
+    facts: factsIn(prompt),
   };
 }
 

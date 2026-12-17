@@ -83,14 +83,14 @@ export interface FillNeed {
  * The AI's reading of a box (071 C): `pick` is one of the page's own
  * choices (mapped back by the background from its own list, never the AI's
  * words), or null; `text` for a box to type in. `sure` only with `evidence`
- * quoted word for word from the résumé or the posting it was sent.
+ * quoted word for word from the résumé, the posting or the profile answer it was sent.
  */
 export interface CardAi {
   pick: string | null;
   text?: string;
   sure: boolean;
   evidence: string;
-  basis: "resume" | "posting";
+  basis: "resume" | "posting" | "profile";
 }
 /** A box that already held the right answer (Chrome's own autofill): "Already filled". */
 export interface FillAlready {
