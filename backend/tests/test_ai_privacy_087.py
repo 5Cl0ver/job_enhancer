@@ -187,3 +187,105 @@ async def test_no_value_in_any_request_with_many_boxes(db_session, on, rec):
     assert rec.bodies
     for v in values.values():
         assert v not in rec.wire and v not in _sent_text(out)
+
+
+# Review of PR #265: work rights asked in other words. Each is sensitive
+# (087 hard rule: work authorization and sponsorship never go to the AI).
+OTHER_WORDS = [
+    "Will you now or in the future require an employer to file a petition on "
+    "your behalf?",
+    "Do you have unrestricted rights to live and work in Australia?",
+    "Are you currently on a TN?",
+]
+
+
+@pytest.mark.parametrize("wording", OTHER_WORDS)
+def test_work_rights_in_other_words_are_private(wording):
+    assert svc.private_wording(wording), wording
+
+
+async def test_work_rights_in_other_words_never_go_to_the_ai(db_session, on, rec):
+    for w in OTHER_WORDS:
+        await plant(db_session, on, w, "No")
+    await plant(db_session, on, "Are you open to remote roles?", "Yes")
+    boxes = [
+        svc.Box(
+            "b1",
+            "Would you need an employer to file a petition for you?",
+            "radio",
+            ("Yes", "No"),
+        ),
+        svc.Box(
+            "b2",
+            "Do you have full rights to live and work in Australia?",
+            "radio",
+            ("Yes", "No"),
+        ),
+        svc.Box("b3", "Would you work remotely?", "radio", ("Yes", "No")),
+    ]
+    out = await svc.run(db_session, on, boxes)
+    low = (_sent_text(out) + rec.wire).lower()
+    assert "petition" not in low and "live and work" not in low and " tn" not in low
+    by_box = {r.box: r for r in out.boxes}
+    assert by_box["b1"].decision == "none" and by_box["b2"].decision == "none"
+
+
+async def _plant_choice(db, user, wording, value, options):
+    cf = await write.create_custom_field(
+        db, user.id, wording, type="choice", options=options, created_from="form"
+    )
+    await write.set_answer(
+        db,
+        user.id,
+        cf.key,
+        value,
+        source="form",
+        wording=wording,
+        site=SITE_A,
+        options=options,
+        widget="combobox",
+    )
+    await db.commit()
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        # A type-ahead list: what showed was the matches for what was typed.
+        ["Zorblax Studio 2024", "Zorblax Studio Lite", "Zorblax Cloud"],
+        # A drawn list read closed: the only "choice" is the pick itself.
+        ["Zorblax Studio 2024"],
+    ],
+)
+async def test_past_choices_that_carry_the_value_never_go(db_session, on, rec, options):
+    await _plant_choice(
+        db_session,
+        on,
+        "Which design software do you use the most?",
+        "Zorblax Studio 2024",
+        options,
+    )
+    box = svc.Box(
+        "b1", "What design software do you use most often?", "combobox", ("A", "B")
+    )
+    out = await svc.run(db_session, on, [box])
+    assert rec.bodies, "the question itself still goes"
+    assert "zorblax" not in (rec.wire + _sent_text(out)).lower()
+
+
+async def test_past_closed_choices_still_go(db_session, on, rec):
+    await _plant_choice(
+        db_session,
+        on,
+        "How many days a week can you work on site?",
+        "Three",
+        ["One", "Two", "Three", "Four", "Five"],
+    )
+    box = svc.Box(
+        "b1",
+        "How many days per week could you be in the office?",
+        "select",
+        ("1", "2", "3"),
+    )
+    await svc.run(db_session, on, [box])
+    assert "One | Two | Three | Four | Five" in rec.wire

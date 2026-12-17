@@ -41,6 +41,10 @@ _SENSITIVE = re.compile(
     r"\bopt\b(?!\s*-?\s*(?:in|out)\b)|\bcpt\b|"
     r"\b(?:h-?4|l-?1|l-?2|e-?3|o-?1|j-?1|f-?1)\b|\btn (?:visa|status)\b|"
     r"\bwork status\b|\bimmigration status\b|"
+    # Work rights in other words (review of #265): "file a petition on your
+    # behalf", "rights to live and work in", "on a TN".
+    r"petition|live and work|\bright\w* to (?:live|reside|remain)\b|"
+    r"\btn\b(?=\s*(?:\?|$|/|,|\)|holder|visa|status))|"
     r"clearance|background check|drug (?:test|screen)|convict|felon|"
     r"misdemeanou?r|criminal|arrest|\boffen[cs]e|"
     r"\bage\b|\b(?:18|21)\b|\bbirth|\bdob\b|how old|"

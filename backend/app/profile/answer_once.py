@@ -152,6 +152,10 @@ class Past:
     # Read locally for the vetoes only (a yes/no, a long text); never sent.
     short_answer: str = ""
     answer_len: int = 0
+    # False when the choices themselves carry the answer (a list read closed,
+    # with the pick its only choice, or a type-ahead's matches for what was
+    # typed): then only the wording goes to the AI (087 FR-17).
+    choices_sendable: bool = True
 
 
 @dataclass
@@ -297,6 +301,30 @@ def private_wording(text: str | None, choices: Sequence[str] = ()) -> bool:
         or never_sent(t, list(choices))
         or any(guard.sensitive(c) for c in choices)
     )
+
+
+# Words a closed list's choices share without saying the answer.
+_COMMON_CHOICE_WORDS = frozenset(
+    {"yes", "not", "the", "and", "for", "with", "prefer", "say", "other", "none"}
+    | {"year", "years", "month", "months", "day", "days", "more", "less", "than"}
+)
+_TOKEN = re.compile(r"[a-z0-9]{3,}")
+
+
+def choices_carry_value(choices: Sequence[str], value: str) -> bool:
+    """Do these past choices give the answer away? A single choice (a list
+    read closed: the pick was all that showed) does; so does a list where
+    two or more choices hold a word of the answer (a type-ahead's matches
+    for what was typed). A closed list with one exact pick does not."""
+    if not choices:
+        return False
+    if len(choices) < 2:
+        return True
+    words = set(_TOKEN.findall(str(value or "").lower())) - _COMMON_CHOICE_WORDS
+    if not words:
+        return False
+    hits = sum(bool(words & set(_TOKEN.findall(str(c).lower()))) for c in choices)
+    return hits >= 2
 
 
 def _words(text: str) -> str:
@@ -472,6 +500,7 @@ async def _load_past(db, user_id: uuid.UUID) -> list[Past]:
                     offer=bool(cf is not None and cf.reuse == "offer"),
                     short_answer=short[:60].lower(),
                     answer_len=len(text),
+                    choices_sendable=not choices_carry_value(choices, short),
                 )
             )
     return out
@@ -634,7 +663,7 @@ def question_block(
         p = s.past
         said = prepare(p.wording, names, private, companies)
         line = f"    {p.handle}: <data>{said}</data>"
-        if p.choices:
+        if p.choices and p.choices_sendable:
             line += f" (choices: <data>{choices(p.choices)}</data>)"
         lines.append(line)
     return "\n".join(lines)
