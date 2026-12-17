@@ -1,5 +1,6 @@
 """One sealed AI pass per page (071 C): the questions the rules left, answered
-from the résumé chosen for this job and its posting — nothing else.
+from the résumé chosen for this job, its posting and the few profile facts
+each question needs (085 A) — nothing else.
 
 A Fill press first puts in everything the rules know (the profile, the
 user's own kept answers, the meaning library). What is left may go to the
@@ -9,11 +10,16 @@ AI ONCE for the page, as a sealed packet (POST /v1/answers/fill-assist):
   packet (q1…, o1…: never a page id, a site or an address);
 - the text of the résumé chosen for this job (the user's own, checked);
 - the job posting: the saved job's description (the user's own, checked),
-  else the posting text Job Catcher read on the page.
+  else the posting text Job Catcher read on the page;
+- under a question, its need-to-know facts (085 A,
+  ``app.profile.need_to_know``): at most 3 of the person's own non-sensitive
+  answers its topic needs ("Willing to relocate: Yes"), read here on the
+  server from the career profile, never from the request. Never contact
+  details, pay, work authorization, self-ID, age, legal answers or consent.
 
-Never the profile, never a kept answer, never an earlier question: this
-module reads no such table (a test fails if it imports one), and the
-request has no field that could carry one. Every question is checked again
+Never the whole profile, never the legacy answer tables (a test fails if
+this module imports one), and the request has no field that could carry a
+value. Every question is checked again
 here with ``answer_suggest.never_sent`` (self-ID, legal, health, pay, IDs,
 agreements: by its words or its choices), and so is one that tries to steer
 the model ("Ignore all previous instructions…"); one that is never sent comes
@@ -27,7 +33,8 @@ of that question's own choices (exactly one for a single choice, never
 words); typed text only for a typed question, within its length, with no
 name, email, phone or link; "sure" only with a quote that is word for word
 in the résumé or posting that was sent and that speaks of the question or
-the answer given. Job Catcher maps the ids back to
+the answer given, or (basis "profile") word for word one of that question's
+own facts, saying the very answer given. Job Catcher maps the ids back to
 its own labels and writes them with its strict writer.
 
 Cost: one ``ai_boost.ask`` a page (helper "fill": its own daily cap and the
@@ -35,7 +42,8 @@ app's), a 10 s deadline, ~2.6k tokens in (overflow is "budget") and a cache
 of one row per question for 7 days, keyed by the user, the applicant
 system, the question and its choices (in any order) and the résumé's text
 (and the posting's, for an answer read from the posting). A cached answer
-costs nothing.
+costs nothing. A question sent with facts is never read from or kept in the
+cache: nothing built from a profile value is kept.
 
 ``run_packet`` is the whole pass with the AI and the cache handed in: the
 route uses Smart boost and the database; scripts/fill_assist_real.py uses
@@ -63,6 +71,7 @@ from app.models.job_listing import JobListing
 from app.models.resume import Resume
 from app.models.saved_job import SavedJob
 from app.models.user import User
+from app.profile import need_to_know
 from app.services import ai_boost, apply_resume
 from app.services.answer_suggest import never_sent, pay_like, pronoun_like
 
@@ -78,7 +87,7 @@ POSTING_CHARS = 1500
 EVIDENCE_CHARS = 160
 # What may go in: the rules, the résumé, the posting and the questions
 # (characters / 4). Questions past it are skipped as "budget".
-TOKEN_BUDGET = 2600
+TOKEN_BUDGET = 3000
 # The reply's room: ~60 tokens an answer and some overhead, at most this.
 MAX_TOKENS = 1600
 # The most the whole request may take, the models included (Job Catcher
@@ -114,6 +123,8 @@ class Question:
     kind: str  # one of KINDS
     options: tuple[tuple[str, str], ...] = ()  # (("o1", "Yes"), ("o2", "No"))
     max_len: int = 120
+    # Need-to-know facts (085 A): ((label, value), ...), already sealed.
+    facts: tuple[tuple[str, str], ...] = ()
 
 
 class FillAnswer(BaseModel):
@@ -150,7 +161,7 @@ class Answer:
     option_ids: list[str]
     text: str | None
     sure: bool
-    basis: str  # "resume" | "posting"
+    basis: str  # "resume" | "posting" | "profile"
     evidence: str
     cached: bool = False
 
@@ -462,10 +473,11 @@ def looks_private(text: str) -> bool:
 # --------------------------------------------------------------------------- #
 SYSTEM = (
     "You answer job application questions for one applicant, using ONLY the "
-    "RESUME and the JOB POSTING below.\n"
+    "RESUME, the JOB POSTING and the KNOWN facts listed under a question.\n"
     "Rules:\n"
-    "- Answer a question only when the resume (about the applicant) or the "
-    "posting (about the job) says it. Never guess, never invent.\n"
+    "- Answer a question only when the resume (about the applicant), the "
+    "posting (about the job) or one of that question's KNOWN facts (the "
+    "applicant's own answers) says it. Never guess, never invent.\n"
     "- A 'choice' question: give exactly one id from that question's own list "
     "(o1, o2...) in option_ids. A 'multi' question: one or more ids from its "
     "own list. Never write a choice's words, never an id from another "
@@ -474,8 +486,9 @@ SYSTEM = (
     "its character limit (a number: digits only), and no option_ids.\n"
     "- sure is true only when evidence holds the exact words (at most 160 "
     "characters) copied from the resume or the posting that prove the "
-    "answer; basis says which: 'resume' or 'posting'. Otherwise sure is "
-    "false.\n"
+    "answer; basis says which: 'resume' or 'posting'. An answer a KNOWN fact "
+    "gives: basis 'profile' and evidence that fact copied exactly (its label, "
+    "a colon and its value). Otherwise sure is false.\n"
     "- When you can't tell, leave the question out. Leaving one out is "
     "always fine.\n"
     "- Never write a name, an email, a phone number, an address or a link.\n"
@@ -484,11 +497,60 @@ SYSTEM = (
 )
 
 
+def fact_line(label: str, value: str) -> str:
+    return f"{label}: {value}"
+
+
 def question_lines(q: Question) -> str:
+    known = [f"  KNOWN {fact_line(label, value)}" for label, value in q.facts]
     if q.kind in CHOICE_KINDS:
         head = f"{q.id} ({q.kind}): {q.text}"
-        return "\n".join([head, *(f"  {oid}: {label}" for oid, label in q.options)])
-    return f"{q.id} ({q.kind}, at most {q.max_len} characters): {q.text}"
+        options = (f"  {oid}: {label}" for oid, label in q.options)
+        return "\n".join([head, *options, *known])
+    head = f"{q.id} ({q.kind}, at most {q.max_len} characters): {q.text}"
+    return "\n".join([head, *known])
+
+
+def _quoted_facts(quote: str, q: Question) -> list[str]:
+    """The values (normalised) of the question's facts the quote copies:
+    the whole line, or the value inside the line."""
+    out = []
+    for label, value in q.facts:
+        line, v = norm(fact_line(label, value)), norm(value)
+        if v and (quote == line or (v in quote and quote in line)):
+            out.append(v)
+    return out
+
+
+def fact_denies(quote: str, q: Question, labels: Sequence[str]) -> bool:
+    """A Yes / No that says the opposite of the very fact it quotes ("Yes"
+    on "Can work on site: No", seen live): not even a suggestion."""
+    if not yes_no_shaped(q) or not labels:
+        return False
+    other = "no" if _starts(labels[0], "yes") else "yes"
+    return any(_starts(v, other) for v in _quoted_facts(quote, q))
+
+
+def fact_says(quote: str, q: Question, labels: Sequence[str], text: str | None) -> bool:
+    """Does the quote copy one of the question's own facts (the whole line,
+    or its value inside the line), and does that fact say the very answer
+    given? A Yes / No by the fact's own yes or no; a choice by its words
+    inside the fact's value (or the value inside them); a typed answer as
+    ``_says_value``."""
+    for label, value in q.facts:
+        line, v = norm(fact_line(label, value)), norm(value)
+        if not v or (quote != line and not (v in quote and quote in line)):
+            continue
+        if text is not None:
+            if _says_value(value, text):
+                return True
+        elif yes_no_shaped(q):
+            pick = "yes" if _starts(labels[0], "yes") else "no"
+            if _starts(v, pick):
+                return True
+        elif labels and all(norm(x) in v or v in norm(x) for x in labels):
+            return True
+    return False
 
 
 def build_messages(
@@ -529,7 +591,10 @@ def keep_answers(
         qid = a.id.strip().lower()
         q = asked.get(qid)
         basis = a.basis.strip().lower()
-        if q is None or qid in out or basis not in sources:
+        if q is None or qid in out or basis not in (*sources, "profile"):
+            continue
+        # "profile" only for a question that was sent with facts.
+        if basis == "profile" and not q.facts:
             continue
         text: str | None = None
         ids: list[str] = []
@@ -562,6 +627,14 @@ def keep_answers(
         # A Yes / No can't be proven by a quote: a "No" is never sure, a
         # "Yes" only with a word of the question itself in the quote.
         yes_no = yes_no_shaped(q)
+        if basis == "profile":
+            if fact_denies(quote, q, labels):
+                continue
+            sure = bool(
+                a.sure and len(quote) >= 4 and fact_says(quote, q, labels, text)
+            )
+            out[qid] = Answer(qid, ids, text, sure, basis, evidence if sure else "")
+            continue
         sure = bool(
             a.sure
             and len(quote) >= 4
@@ -640,8 +713,11 @@ async def run_packet(
         else:
             sealed.append(q)
     misses: list[Question] = []
+    # A question with facts is never read from the cache, nor kept in it.
     keys = {
-        q.id: cache_keys(user_key, ats, q, resume_text, posting_text) for q in sealed
+        q.id: cache_keys(user_key, ats, q, resume_text, posting_text)
+        for q in sealed
+        if not q.facts
     }
     # Every question's kept answer, in one read.
     kept_rows = (
@@ -650,6 +726,9 @@ async def run_packet(
         else {}
     )
     for q in sealed:
+        if q.id not in keys:
+            misses.append(q)
+            continue
         plain, with_posting = keys[q.id]
         answer = None
         known = False
@@ -709,6 +788,8 @@ async def run_packet(
     by_id = {a.id: a for a in kept}
     rows: dict[str, dict] = {}
     for q in send:
+        if q.id not in keys:
+            continue
         plain, with_posting = keys[q.id]
         a = by_id.get(q.id)
         if a is None:
@@ -716,7 +797,8 @@ async def run_packet(
         else:
             key = with_posting if a.basis == "posting" and with_posting else plain
             rows[key] = _to_cache(a, q)
-    await cache.put_many(rows)
+    if rows:
+        await cache.put_many(rows)
     return res
 
 
@@ -733,6 +815,8 @@ class Seen:
     tokens_est: int = 0
     # The résumé's own header name was taken out too (shown as [name]).
     name_removed: bool = False
+    # How many profile facts went, over all questions (085 A).
+    facts: int = 0
 
 
 # Words a résumé's first line may hold that are never a person's name.
@@ -855,6 +939,23 @@ async def fill_assist(
         posting = strip(posting_text, POSTING_CHARS, posting=True)
         seen.posting = {"source": "page", "title": None}
     resume_text = strip(resume.extracted_text, RESUME_CHARS)
+    # Need-to-know facts (085 A): read for this request only, sealed like
+    # the rest, and only ones that still say something after the sealing.
+    facts = await need_to_know.facts_for(
+        db,
+        user.id,
+        [(q.id, q.text, [label for _, label in q.options]) for q in questions],
+    )
+
+    def sealed_facts(qid: str) -> tuple[tuple[str, str], ...]:
+        out = []
+        for f in facts.get(qid, ()):
+            label = strip(f.label, need_to_know.LABEL_CHARS)
+            value = strip(f.text, need_to_know.VALUE_CHARS)
+            if label and value and not looks_private(value):
+                out.append((label, value))
+        return tuple(out)
+
     asked = [
         Question(
             q.id,
@@ -862,6 +963,7 @@ async def fill_assist(
             q.kind,
             tuple((oid, strip(label, OPTION_CHARS)) for oid, label in q.options),
             q.max_len,
+            sealed_facts(q.id),
         )
         for q in questions
     ]
@@ -902,6 +1004,7 @@ async def fill_assist(
     except TimeoutError:
         result = Result(reason=TIMEOUT)
     seen.prompt, seen.tokens_est = result.prompt, result.tokens_est
+    seen.facts = sum(len(q.facts) for q in asked) if result.calls else 0
     # Counts only: never a word of the page, the résumé or the reply.
     logger.info(
         "Fill assist: asked=%d answered=%d skipped=%d calls=%d reason=%s",

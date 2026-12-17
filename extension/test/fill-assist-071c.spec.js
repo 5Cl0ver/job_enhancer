@@ -174,6 +174,15 @@ describe("readReply: a closed world, read back as our labels", () => {
     expect(readReply({ answers: [answer] }, map).answers).toEqual({});
   });
 
+  it("085 A: a No read from the user's own profile answer stays sure; from a résumé it never is", () => {
+    const no = (basis) => readReply({ answers: [{ id: "q1", option_ids: ["o2"], sure: true, basis, evidence: "Can work on site: No" }] }, map).answers.A;
+    expect(no("profile")).toMatchObject({ labels: ["No"], sure: true, basis: "profile", evidence: "Can work on site: No" });
+    expect(no("resume")).toMatchObject({ sure: false, basis: "resume", evidence: "" });
+    expect(no("posting")).toMatchObject({ sure: false, basis: "posting" });
+    // A basis the app never sends is read as the résumé (the strictest).
+    expect(no("anything")).toMatchObject({ sure: false, basis: "resume" });
+  });
+
   it("a missing reply is unavailable; the app's reason passes through", () => {
     expect(readReply(null, map).reason).toBe("unavailable");
     expect(readReply({ available: false, reason: "cap", answers: [] }, map).reason).toBe("cap");

@@ -55,6 +55,11 @@ describe("buildCards with the AI's reading (071 C)", () => {
     expect(aiLine(c)).toBe("From the job posting: “daily use of torque wrenches”");
   });
 
+  it("085 A: an answer read from the user's own profile answer says so", () => {
+    const [c] = buildCards([{ ...TOOL, ai: { pick: null, text: "2 weeks", sure: true, evidence: "Notice period: 2 weeks", basis: "profile" } }]);
+    expect(aiLine(c)).toBe("From your profile: “Notice period: 2 weeks”");
+  });
+
   it("the user's own earlier answer wins over the AI's", () => {
     const [c] = buildCards([{ ...FORKLIFT, hint: { how: "kept", answer: "No" }, ai: AI_YES }]);
     expect(c.pick).toBe("No");
@@ -116,6 +121,11 @@ describe("readSeen: what the AI saw, checked", () => {
     expect(postingLine(s.posting)).toBe("No job posting was sent");
   });
   it("the key is the tab's", () => expect(aiSeenKey(7)).toBe("je_ai_seen:7"));
+  it("085 A: the profile answers that went are listed, read from the message itself", () => {
+    const prompt = ["QUESTIONS:", "q1 (choice): Open to moving?", "  o1: Yes", "  KNOWN Willing to relocate: Yes", "q2 (text): Notice?", "  KNOWN Notice period: 2 weeks", "  KNOWN Willing to relocate: Yes"].join("\n");
+    expect(readSeen({ ...SEEN, prompt }).facts).toEqual(["Willing to relocate: Yes", "Notice period: 2 weeks"]);
+    expect(readSeen(SEEN).facts).toEqual([]);
+  });
 });
 
 // ---- The deck, rendered ----------------------------------------------------

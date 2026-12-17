@@ -1,8 +1,9 @@
 // "What the AI saw" (071 C): a sheet over the panel with exactly what the one
 // sealed AI pass of this fill was sent — the page's questions and their
 // choices, the résumé chosen for this job, the job posting, and the message
-// itself, word for word. Never your profile, never your other answers: they
-// are never sent. Reached by a small link, only when the AI was asked.
+// itself, word for word, and (085 A) the few profile answers those questions
+// needed, listed one by one. Never the whole profile. Reached by a small
+// link, only when the AI was asked.
 import * as React from "react";
 import { FileText, X } from "lucide-react";
 import { Button } from "@/ui";
@@ -70,7 +71,9 @@ export function AiSeen({ seen, onClose }: { seen: AiSeenData; onClose: () => voi
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <h2 className="text-lg font-semibold leading-snug">What the AI saw</h2>
-            <p className="text-[13px] text-muted-foreground">Only this was sent. Never your profile or your other answers.</p>
+            <p className="text-[13px] text-muted-foreground">
+              {seen.facts.length ? "Only this was sent: the questions, and just the profile answers they needed." : "Only this was sent. Nothing from your profile."}
+            </p>
           </div>
           <Button autoFocus variant="ghost" size="icon" aria-label="Close" className="-mr-2 -mt-1 size-11 shrink-0" onClick={onClose}>
             <X />
@@ -97,6 +100,19 @@ export function AiSeen({ seen, onClose }: { seen: AiSeenData; onClose: () => voi
           </p>
           <p className="break-words pl-6">{postingLine(seen.posting)}</p>
         </section>
+
+        {seen.facts.length > 0 && (
+          <section className="flex flex-col gap-1.5" data-testid="ai-seen-facts">
+            <h3 className="text-[13px] font-medium text-quiet">From your profile</h3>
+            <ul className="flex flex-col gap-1">
+              {seen.facts.map((f) => (
+                <li key={f} className="break-words">
+                  {f}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         <details className="rounded-xl border p-3" data-testid="ai-seen-prompt">
           <summary className="min-h-11 cursor-pointer content-center text-[13px] font-medium">The exact message{seen.tokens ? ` (about ${seen.tokens.toLocaleString()} tokens)` : ""}</summary>

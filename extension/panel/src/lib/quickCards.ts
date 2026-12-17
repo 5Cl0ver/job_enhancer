@@ -244,7 +244,7 @@ export function keyAction(e: { key: string; ctrlKey?: boolean; metaKey?: boolean
   return null;
 }
 
-const BASIS: Record<CardAi["basis"], string> = { resume: "your résumé", posting: "the job posting" };
+const BASIS: Record<CardAi["basis"], string> = { resume: "your résumé", posting: "the job posting", profile: "your profile" };
 
 /**
  * The line under an AI's guess (071 C), in plain words: what it read, from
