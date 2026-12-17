@@ -93,6 +93,7 @@ async def store(
         trigger=data["trigger"],
         duration_ms=data["duration_ms"],
         boxes_seen=max(data.get("boxes_seen") or 0, len(boxes)),
+        shared=data.get("shared"),
         created_at=datetime.now(UTC),
         **_counts(boxes),
     )
@@ -108,6 +109,7 @@ async def store(
             driver=b.get("driver") or None,
             field_key=b.get("field_key") or None,
             match_layer=b.get("match_layer") or None,
+            hinted=b.get("hinted"),
         )
         for i, b in enumerate(boxes)
     ]

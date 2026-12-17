@@ -1,7 +1,9 @@
 """Shared know-how (spec 085-D): on which hiring system a kind of box holds
 only when typed, learned from everyone's fill records. Off by default; a
 hint needs 3 people (accounts a week old) and 60% of held boxes typed; the
-owner can block one; and nothing but enums and ids is ever served.
+owner can block one; and nothing but enums and ids is ever served. Only
+records made while the person shared count (Job Catcher's "Help others fill
+faster"), and a box typed because a hint said so never counts for that hint.
 Invented sites and people only."""
 
 import re
@@ -44,6 +46,7 @@ async def _record(
     system: str = "workday",
     host: str = "acme.wd5.myworkdayjobs.example",
     days_ago: int = 1,
+    shared: bool | None = True,
 ) -> None:
     r = FillRecord(
         user_id=user.id,
@@ -53,6 +56,7 @@ async def _record(
         system=system,
         host=host,
         created_at=datetime.now(UTC) - timedelta(days=days_ago),
+        shared=shared,
     )
     r.boxes = [
         FillBoxOutcome(
@@ -63,6 +67,7 @@ async def _record(
             outcome=b.get("outcome", "verified"),
             method=b.get("method"),
             driver=b.get("driver"),
+            hinted=b.get("hinted"),
         )
         for i, b in enumerate(boxes)
     ]
@@ -268,3 +273,170 @@ async def test_a_blocked_key_that_is_not_a_key_is_refused(admin_client: AsyncCli
         ADMIN, json={"enabled": True, "blocked": ["acme.example.com/apply"]}
     )
     assert r.status_code == 422
+
+
+def _row(view: dict, key: str = "workday:text:-") -> dict | None:
+    return next((h for h in view["hints"] if h["key"] == key), None)
+
+
+@pytest.mark.asyncio
+async def test_a_person_who_turned_sharing_off_never_changes_a_tally_or_a_hint(
+    admin_client: AsyncClient, db_session: AsyncSession
+):
+    """Job Catcher's "Help others fill faster" off: the record says so
+    (``shared`` false), and none of that person's records count, not even
+    the ones made while sharing was still on."""
+    await _on(admin_client)
+    await _typed_by(db_session, 2)
+    before = _row((await admin_client.get(ADMIN)).json())
+    assert (before["held"], before["typed"], before["people"]) == (4, 4, 2)
+
+    off = await _person(db_session)
+    await _record(db_session, off, [{"method": "typed"}] * 5, shared=False)
+    # Shared earlier, then turned it off: the earlier records go too.
+    changed = await _person(db_session)
+    await _record(db_session, changed, [{"method": "typed"}] * 5, days_ago=10)
+    await _record(db_session, changed, [{"method": "set"}], days_ago=2, shared=False)
+    # A Job Catcher before 085-D never said: not counted (no consent known).
+    legacy = await _person(db_session)
+    await _record(db_session, legacy, [{"method": "typed"}] * 5, shared=None)
+
+    after = _row((await admin_client.get(ADMIN)).json())
+    assert (after["held"], after["typed"], after["people"]) == (4, 4, 2)
+    assert after["why"] == "too_few"
+    assert (await admin_client.get(URL)).json()["hints"] == []
+
+
+@pytest.mark.asyncio
+async def test_an_opted_out_persons_set_boxes_never_block_a_hint_either(
+    admin_client: AsyncClient, db_session: AsyncSession
+):
+    await _on(admin_client)
+    await _typed_by(db_session, 3)
+    off = await _person(db_session)
+    await _record(db_session, off, [{"method": "set"}] * 20, shared=False)
+    assert (await admin_client.get(URL)).json()["hints"] == [
+        {"system": "workday", "widget": "text", "driver": None, "start": "typed"}
+    ]
+
+
+@pytest.mark.asyncio
+async def test_boxes_typed_because_a_hint_said_so_never_count_for_it(
+    admin_client: AsyncClient, db_session: AsyncSession
+):
+    """The feedback loop: once a hint is on, a box of that kind is typed
+    first and holds as "typed". Counting it would keep the hint on forever,
+    so only boxes filled without a hint (Job Catcher holds some fills back)
+    decide it."""
+    await _on(admin_client)
+    for _ in range(4):
+        u = await _person(db_session)
+        await _record(db_session, u, [{"method": "typed", "hinted": True}] * 5)
+    view = (await admin_client.get(ADMIN)).json()
+    assert _row(view) is None
+    assert (await admin_client.get(URL)).json()["hints"] == []
+
+
+@pytest.mark.asyncio
+async def test_a_hint_turns_off_when_fills_without_it_show_set_holds(
+    admin_client: AsyncClient, db_session: AsyncSession
+):
+    """Typed boxes under the hint (any number) never outvote the fills made
+    without it: set holds there now, so the hint stops."""
+    await _on(admin_client)
+    await _typed_by(db_session, 3)  # 6 typed, before the hint
+    for _ in range(3):
+        u = await _person(db_session)
+        await _record(db_session, u, [{"method": "typed", "hinted": True}] * 30)
+        await _record(db_session, u, [{"method": "set"}] * 3)  # held out: set holds
+    r = _row((await admin_client.get(ADMIN)).json())
+    assert (r["held"], r["typed"], r["served"], r["why"]) == (15, 6, False, "set_holds")
+    assert (await admin_client.get(URL)).json()["hints"] == []
+
+
+@pytest.mark.asyncio
+async def test_the_owners_block_still_wins_over_unhinted_fills(
+    admin_client: AsyncClient, db_session: AsyncSession
+):
+    await _on(admin_client, blocked=["workday:text:-"])
+    await _typed_by(db_session, 4)
+    r = _row((await admin_client.get(ADMIN)).json())
+    assert (r["served"], r["why"]) == (False, "blocked")
+    assert (await admin_client.get(URL)).json()["hints"] == []
+
+
+def _posted(**over) -> dict:
+    return {
+        "install_id": "install-abc123",
+        "client_record_id": "rec-" + uuid.uuid4().hex,
+        "version": "0.85.0",
+        "system": "workday",
+        "host": "acme.wd5.myworkdayjobs.example",
+        "boxes": [
+            {
+                "meaning": "city",
+                "widget": "text",
+                "source": "profile",
+                "outcome": "verified",
+                "method": "typed",
+                "hinted": True,
+            },
+            {
+                "meaning": "phone",
+                "widget": "text",
+                "source": "profile",
+                "outcome": "verified",
+                "method": "set",
+            },
+        ],
+    } | over
+
+
+@pytest.mark.asyncio
+async def test_job_catcher_says_shared_and_hinted_and_the_server_keeps_both(
+    client: AsyncClient, db_session: AsyncSession
+):
+    from sqlalchemy import select
+
+    r = await client.post("/v1/extension/fill-records", json=_posted(shared=True))
+    assert r.status_code == 201, r.text
+    off = _posted(shared=False)
+    assert (
+        await client.post("/v1/extension/fill-records", json=off)
+    ).status_code == 201
+    # A Job Catcher before 085-D says neither: kept, as unknown.
+    old = _posted()
+    for b in old["boxes"]:
+        b.pop("hinted", None)
+    assert (
+        await client.post("/v1/extension/fill-records", json=old)
+    ).status_code == 201
+    rows = {
+        r.client_record_id: r.shared
+        for r in (await db_session.scalars(select(FillRecord))).all()
+    }
+    assert sorted(rows.values(), key=str) == [False, None, True]
+    hinted = [
+        (b.meaning, b.hinted)
+        for b in (
+            await db_session.scalars(
+                select(FillBoxOutcome).order_by(FillBoxOutcome.meaning)
+            )
+        ).all()
+    ]
+    assert sorted(hinted, key=str).count(("city", True)) == 2
+    assert ("city", None) in hinted and ("phone", None) in hinted
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad", ["yes", 1, "true"])
+async def test_shared_and_hinted_are_only_ever_true_or_false(client: AsyncClient, bad):
+    body = _posted(shared=bad)
+    assert (
+        await client.post("/v1/extension/fill-records", json=body)
+    ).status_code == 422
+    body = _posted()
+    body["boxes"][0]["hinted"] = bad
+    assert (
+        await client.post("/v1/extension/fill-records", json=body)
+    ).status_code == 422

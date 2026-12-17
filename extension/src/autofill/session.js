@@ -159,7 +159,7 @@ function profileSays(field, key, copy) {
 import { TYPED_KINDS, trustedKind, asWriter, writtenValue, resetTrusted, trustedReach, trustedStopped, writeTrusted, canRestore, emptyLocked, fileListed, listedFileSizes, sameFileSize, fire, hasValue, holdsText, isOn, peekOptions, readField, restore, same, sameChoice, siteInvalid, snapshot, typeLikePerson, writeField } from "./widgets.js";
 import { leftOutcome, meaningId, panelSource, sourceOf, systemOf, widgetOf } from "./fillRecord.js";
 import { driverFor } from "./drivers/index.js";
-import { firstRung, hintsFor } from "./knowHow.js";
+import { firstRung, hintsForFill } from "./knowHow.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Boxes a page can quietly empty after taking a choice (Workday's search
@@ -984,7 +984,8 @@ export function createSession(deps) {
     // written out is the same number.)
     const siteChanged = !!res.changed && !samePhone(res.actual, values?.[0], homeCode);
     if (siteChanged) Object.assign(entry, { unsure: true, verify: "changed", check_note: CHANGED_NOTE });
-    filled.set(field.id, { field, snap, values, fill: fillNo, entry, method, fresh: true, ...(siteChanged ? { siteChanged: true } : {}) });
+    // Typed first by a hint (085-D): the record says so, and the app never counts it for that hint.
+    filled.set(field.id, { field, snap, values, fill: fillNo, entry, method, fresh: true, ...(siteChanged ? { siteChanged: true } : {}), ...(first ? { hinted: true } : {}) });
     wroteAt.set(field.id, ++writeSeq);
     needYou.delete(field.id);
     already.delete(field.id);
@@ -1183,7 +1184,8 @@ export function createSession(deps) {
    */
   async function fillKnown(copy, { auto = false, onProgress, skipFiles = false, decider = null } = {}) {
     fillNo++;
-    knowHere = hintsFor(copy.knowHow, systemOf(doc.location?.href || ""));
+    // Some fills go without hints (HOLD_OUT): only those keep testing a hint.
+    knowHere = hintsForFill(copy.knowHow, systemOf(doc.location?.href || ""), (deps.random || Math.random)());
     legacySeen.clear();
     const leftovers = [];
     // A review page (spec 056): its rows are compared, never changed.
@@ -2181,12 +2183,13 @@ export function createSession(deps) {
     const out = [];
     // `method`: which rung of the write ladder took (071 A) — only for a box that holds what was written.
     // `driver`: the widget driver a list is (072 D2), when one knows it.
-    const add = (field, source, outcome, reason, method = null) => {
+    // `hinted`: typed first because a shared know-how hint said so (085-D).
+    const add = (field, source, outcome, reason, method = null, hinted = false) => {
       // (085 B1: a typed or split date's own driver, a box no driver works by its shape code.)
       const driver = driverFor(field)?.id || field.driverId;
       // The answer matcher's field and layer (084), only for a box it decided.
       const match = field.matchLayer ? { match_layer: field.matchLayer, ...(field.matchKey ? { field_key: field.matchKey } : {}) } : {};
-      out.push({ meaning: meaningId(field), widget: widgetOf(field.kind), source: sourceOf(source, field.kind), outcome, reason_code: reason || null, method, ...(driver ? { driver } : {}), ...match });
+      out.push({ meaning: meaningId(field), widget: widgetOf(field.kind), source: sourceOf(source, field.kind), outcome, reason_code: reason || null, method, ...(driver ? { driver } : {}), ...match, ...(hinted ? { hinted: true } : {}) });
     };
     const read = (field) => {
       try {
@@ -2202,7 +2205,7 @@ export function createSession(deps) {
       else if (x.overUser || (f.kind !== "file" && f.el && userEdited(f.el) && !holds(f, read(f), x.entry.value))) add(f, x.entry.source, "changed_by_user", "");
       else {
         const outcome = x.outcome || "verified";
-        add(f, x.entry.source, outcome, x.reason || "", outcome === "did_not_stick" ? null : x.method || "set");
+        add(f, x.entry.source, outcome, x.reason || "", outcome === "did_not_stick" ? null : x.method || "set", !!x.hinted);
       }
     }
     for (const x of emptiedByUser.values()) if (!filled.has(x.field.id)) add(x.field, x.source, "changed_by_user", "emptied");

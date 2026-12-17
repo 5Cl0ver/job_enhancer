@@ -12,6 +12,13 @@
 // hint costs a moment, never a wrong value.
 
 export const START = "typed";
+/**
+ * The share of fills that use no hint at all (the usual ladder from rung 1).
+ * A box typed because a hint said so holds as "typed" whatever the truth, so
+ * the app never counts it (services/fill_know_how.py); these held-out fills
+ * are what keep testing a hint, so one that stops being right turns off.
+ */
+export const HOLD_OUT = 0.2;
 /** The record's widget words a typed start can help (text, textarea, a spin date part). */
 export const WIDGETS = new Set(["text", "textarea", "date"]);
 export const MAX_HINTS = 500;
@@ -39,6 +46,14 @@ export function validateKnowHow(raw) {
   if (!raw.enabled) return { ok: true, enabled: false, hints: [] };
   const hints = raw.hints.slice(0, MAX_HINTS).map(cleanHint).filter(Boolean);
   return { ok: true, enabled: true, hints };
+}
+
+/**
+ * The hints one fill uses: this page's system's, or none when the fill is
+ * held out (`roll`, 0 to 1, under HOLD_OUT).
+ */
+export function hintsForFill(hints, system, roll) {
+  return Number(roll) < HOLD_OUT ? [] : hintsFor(hints, system);
 }
 
 /** The hints for this page's system (none for "generic": every unknown site is not one site). */

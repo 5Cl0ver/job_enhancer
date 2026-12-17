@@ -181,6 +181,8 @@ test("every fill is measured: one record when the step is left, outcomes per box
   const version = await ext.worker.evaluate(() => chrome.runtime.getManifest().version);
   expect(rec).toMatchObject({ version, system: "generic", host: "localhost", step_index: 0, step_kind: "contact", trigger: "press", job_confidence: "none", saved_job_id: null });
   expect(rec.install_id).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
+  // 085-D: "Help others fill faster" is on unless turned off, and the record says so.
+  expect(rec.shared).toBe(true);
   expect(rec.duration_ms).toBeGreaterThan(0);
   const by = Object.fromEntries(rec.boxes.map((b) => [b.meaning, b]));
   expect(by.first_name).toMatchObject({ outcome: "changed_by_user", source: "profile", widget: "text" });

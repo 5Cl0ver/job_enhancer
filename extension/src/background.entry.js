@@ -17,7 +17,7 @@ import { createProfileSaves } from "./background/profileSaves.js";
 import { dayOf, pendingPicked, savesFor } from "./autofill/profile/save.js";
 import { RULES_ALARM, RULES_EVERY_MIN, createFillRules } from "./background/fillRules.js";
 import { createFillKnowHow } from "./background/fillKnowHow.js";
-import { VOTES_KEY, createVoteQueue } from "./background/voteQueue.js";
+import { SHARE_OFF_KEY, VOTES_KEY, createVoteQueue } from "./background/voteQueue.js";
 // The rule map shipped inside Job Catcher (072 D1): used until the app's is fetched.
 import SHIPPED_RULES from "../../backend/app/services/fill_rules/rules.json";
 import { createFillPresence } from "./background/fillPresence.js";
@@ -1098,6 +1098,9 @@ const fillRecords = createFillRecords({
   },
   // A record is only ever sent under the account that made it.
   owner: async () => String((await chrome.storage.local.get("je_email")).je_email || "").toLowerCase(),
+  // Settings, "Help others fill faster" (the switch shared meaning votes
+  // obey): each record says whether it may feed shared know-how (085-D).
+  sharing: async () => (await chrome.storage.local.get(SHARE_OFF_KEY))[SHARE_OFF_KEY] !== true,
   post: async (body) => {
     const token = await getValidToken();
     if (!token) return "later";

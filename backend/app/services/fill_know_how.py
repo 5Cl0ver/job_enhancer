@@ -25,6 +25,19 @@ A hint is served only when:
 - at least ``MIN_SHARE`` (60%) of the held boxes of that kind needed typing,
 - and the owner hasn't blocked it (Admin).
 
+Consent: only records made while the person shared count. Job Catcher's
+Settings switch "Help others fill faster" (the one shared meaning votes
+obey, ``je_share_meanings_off``) is said on every record (``shared``); a
+record that doesn't say True (sharing off, or a Job Catcher before 085-D
+that never said) is never counted, and a person with any record made with
+sharing off in the window counts for nothing at all, not even their
+earlier shared records.
+
+No echo: a box typed first because a hint said so (``hinted``) holds as
+"typed" whatever the truth, so counting it would keep a hint on for ever.
+Only boxes filled without a hint decide (Job Catcher holds the hints back
+on some fills, ``HOLD_OUT`` in ``autofill/knowHow.js``, so there are some).
+
 A bad hint can only cost time: the fill still reads the box back and
 climbs or undoes as before (extension ``autofill/knowHow.js``).
 """
@@ -108,6 +121,10 @@ async def tallies(db: AsyncSession, now: datetime | None = None) -> list[dict]:
     now = now or datetime.now(UTC)
     since = now - timedelta(days=DAYS)
     old_enough = now - timedelta(days=MIN_AGE_DAYS)
+    # Anyone who filled with sharing off in the window: none of theirs count.
+    opted_out = select(FillRecord.user_id).where(
+        FillRecord.created_at >= since, FillRecord.shared.is_(False)
+    )
     rows = (
         await db.execute(
             select(
@@ -122,6 +139,10 @@ async def tallies(db: AsyncSession, now: datetime | None = None) -> list[dict]:
             .join(User, User.id == FillRecord.user_id)
             .where(
                 FillRecord.created_at >= since,
+                FillRecord.shared.is_(True),
+                FillRecord.user_id.not_in(opted_out),
+                # Typed because a hint said so: the hint's own echo.
+                FillBoxOutcome.hinted.is_not(True),
                 FillBoxOutcome.outcome == "verified",
                 FillBoxOutcome.method.is_not(None),
                 FillBoxOutcome.widget.in_(WIDGETS),

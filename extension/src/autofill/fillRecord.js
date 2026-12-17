@@ -151,6 +151,8 @@ function cleanBox(b) {
     ...(typeof b.driver === "string" && DRIVER.test(b.driver) ? { driver: b.driver } : {}),
     ...(MATCH_LAYERS.includes(b.match_layer) ? { match_layer: b.match_layer } : {}),
     ...(MATCH_LAYERS.includes(b.match_layer) && typeof b.field_key === "string" && b.field_key.length <= 80 && FIELD_KEY.test(b.field_key) ? { field_key: b.field_key } : {}),
+    // Typed first because a shared know-how hint said so (085-D): only ever true.
+    ...(b.hinted === true ? { hinted: true } : {}),
   };
 }
 
