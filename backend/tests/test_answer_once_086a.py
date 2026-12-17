@@ -901,3 +901,65 @@ def test_job_relative():
     assert guard.job_relative("How did you hear about this role?")
     assert not guard.job_relative("Are you a US citizen?")
     assert not guard.job_relative("Are you open to remote roles?")
+
+
+# ── review: a tool, degree or kind of job the short lists don't know ─────
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        (
+            "How many years of experience do you have with Snowflake?",
+            "How many years of experience do you have with Databricks?",
+        ),
+        (
+            "Do you have experience with React?",
+            "Do you have experience with React Native?",
+        ),
+        ("Do you have a Bachelor's degree?", "Do you have a Master's degree?"),
+        ("do you have a bachelor's degree?", "do you have a master's degree?"),
+        (
+            "Are you interested in full-time roles?",
+            "Are you interested in part-time roles?",
+        ),
+        ("Are you open to contract work?", "Are you open to permanent work?"),
+    ],
+)
+def test_a_named_thing_tells_two_wordings_apart(a, b):
+    assert guard.discriminators(a, b), (a, b)
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        (
+            "Are you comfortable working Pacific Time hours?",
+            "Can you work PST business hours?",
+        ),
+        ("Willing to Relocate?", "Are you open to relocating?"),
+        ("Are you located in the US?", "Do you live in the United States?"),
+        ("Do you have experience with Snowflake?", "Have you worked with Snowflake?"),
+    ],
+)
+def test_alike_wordings_still_have_no_discriminator(a, b):
+    assert guard.discriminators(a, b) == []
+
+
+async def test_an_unknown_tool_is_never_filled_into_another(
+    client, on, db_session, brain
+):
+    await teach(
+        db_session, on, "How many years of experience do you have with Snowflake?", "4"
+    )
+    brain.think = pick_by("Snowflake")  # the model wrongly calls them the same
+    q = "How many years of experience do you have with Databricks?"
+    (r,) = (await ask(client, box("b1", q)))["boxes"]
+    assert r["decision"] == "card" and "name" in r["why"], r
+
+
+async def test_the_same_tool_in_other_words_still_fills(client, on, db_session, brain):
+    await teach(
+        db_session, on, "Do you have experience with Snowflake?", "Yes, 3 years"
+    )
+    brain.think = pick_by("Snowflake")
+    (r,) = (await ask(client, box("b1", "Have you worked with Snowflake?")))["boxes"]
+    assert r["decision"] == "fill" and r["value"] == "Yes, 3 years", r

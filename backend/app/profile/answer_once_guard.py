@@ -491,6 +491,115 @@ def currency(text: str | None) -> frozenset[str]:
     return frozenset(m.lower() for m in _CURRENCY.findall(str(text or "")))
 
 
+# A degree or a kind of job: "Bachelor's" is not "Master's", "full-time" is
+# not "part-time", whatever else the two wordings share.
+_LEVELS = {
+    "bachelor": "bachelor",
+    "bachelors": "bachelor",
+    "undergraduate": "bachelor",
+    "master": "master",
+    "masters": "master",
+    "mba": "mba",
+    "phd": "doctorate",
+    "ph.d": "doctorate",
+    "doctorate": "doctorate",
+    "doctoral": "doctorate",
+    "associate degree": "associate",
+    "associates degree": "associate",
+    "high school": "high_school",
+    "ged": "high_school",
+    "full-time": "full_time",
+    "full time": "full_time",
+    "fulltime": "full_time",
+    "part-time": "part_time",
+    "part time": "part_time",
+    "parttime": "part_time",
+    "contract": "contract",
+    "contractor": "contract",
+    "temporary": "temporary",
+    "temp": "temporary",
+    "seasonal": "seasonal",
+    "internship": "internship",
+    "intern": "internship",
+    "permanent": "permanent",
+    "freelance": "freelance",
+}
+
+
+def levels(text: str | None) -> frozenset[str]:
+    return frozenset(_LEVELS[v] for v in _phrases(str(text or ""), _LEVELS))
+
+
+# A name the short lists don't know ("Snowflake" vs "Databricks", "React
+# Native" vs "React"): a capitalised word inside a sentence, or a word with
+# a digit, "+" or "#" in it. Words the other readers already compare (time
+# zones, places), and a few that are capitalised without naming anything,
+# are left out. A Title Case label ("Willing To Relocate") tells nothing
+# this way and is skipped.
+_NAME_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9+#.'’\-]*")
+_NOT_NAMES = frozenset(
+    {
+        "i",
+        "i'm",
+        "i’m",
+        "time",
+        "hours",
+        "standard",
+        "daylight",
+        "zone",
+        "coast",
+        "us",
+        "u.s",
+        "u.s.",
+        "united",
+        "states",
+        "yes",
+        "no",
+    }
+)
+_SMALL = frozenset({"a", "an", "the", "of", "to", "in", "on", "at", "for", "and", "or"})
+
+
+def _name_words(sentence: str) -> list[str]:
+    return [m.group(0).rstrip(".'’-") for m in _NAME_TOKEN.finditer(sentence)]
+
+
+def names(text: str | None) -> frozenset[str] | None:
+    """The named things in a wording, lowercased; None for a Title Case
+    label (most words capitalised), where case says nothing."""
+    t = str(text or "")
+    known = set(_ZONES) | {
+        w for v in (*_STATES, *_COUNTRIES, *_CITIES) for w in v.split()
+    }
+    found: set[str] = set()
+    inner = 0
+    capital = 0
+    for sentence in re.split(r"[.?!:;\n]+(?:\s|$)", t):
+        words = _name_words(sentence)
+        for n, w in enumerate(words):
+            low = w.lower()
+            if low.endswith(("'s", "’s")):
+                low = low[:-2]
+            odd = any(c.isdigit() for c in w) and any(c.isalpha() for c in w)
+            odd = odd or "+" in w or "#" in w
+            cap = n > 0 and w[:1].isupper()
+            if n > 0 and low not in _SMALL:
+                inner += 1
+                capital += cap
+            if (cap or odd) and low not in _NOT_NAMES and low not in known:
+                found.add(low)
+    if inner and capital * 2 > inner:
+        return None  # Title Case: case names nothing here
+    return frozenset(found)
+
+
+def _names_differ(a: str | None, b: str | None) -> bool:
+    na, nb = names(a), names(b)
+    if na is None or nb is None:
+        return False
+    return na != nb
+
+
 def discriminators(a: str | None, b: str | None) -> list[str]:
     """Why two wordings may be two questions (empty: nothing tells them
     apart). ``subject`` is in the list too; the caller drops such a pair
@@ -507,6 +616,10 @@ def discriminators(a: str | None, b: str | None) -> list[str]:
     ):
         if read(a) != read(b):
             out.append(name)
+    if levels(a) != levels(b):
+        out.append("level")
+    if _names_differ(a, b):
+        out.append("name")
     return out
 
 
