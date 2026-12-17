@@ -536,10 +536,11 @@ def _tokens(text: str) -> list[str]:
 
 
 def _yes_no_word(value: str) -> str | None:
-    """A fact value that starts with a plain yes or no ("Yes", "No.", "no,
-    never"): that word. "Not sure" or "None" is neither."""
+    """A fact value that is a plain yes or no and nothing else ("Yes",
+    "No."): that word. "Yes, up to 25%", "Not sure" or "None" is neither:
+    it says more than the question's yes or no can hold (085 A re-check)."""
     t = _tokens(value)
-    return t[0] if t and t[0] in ("yes", "no") else None
+    return t[0] if len(t) == 1 and t[0] in ("yes", "no") else None
 
 
 def _numbers(text: str) -> list[str]:
@@ -594,7 +595,12 @@ def fact_says(quote: str, q: Question, labels: Sequence[str], text: str | None) 
             pick = "yes" if _starts(labels[0], "yes") else "no"
             if _yes_no_word(v) == pick:
                 return True
-        elif labels and all(_choice_is(x, v) for x in labels):
+        # Several choices: all the fact says, never part of it.
+        elif (
+            labels
+            and all(_choice_is(x, v) for x in labels)
+            and (q.kind != "multi" or len(labels) >= len(v.split(",")))
+        ):
             return True
     return False
 

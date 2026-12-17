@@ -386,3 +386,28 @@ async def test_a_failure_reading_facts_never_fails_the_pass(
     res = await client.post(URL, json=_body(resume, [FORKLIFT]))
     assert res.status_code == 200, res.text
     assert len(wire.calls) == 1 and "KNOWN" not in wire.user_message()
+
+
+def test_a_yes_no_is_proven_only_by_a_plain_yes_or_no():
+    """085 A re-check: "Yes, up to 25%" never proves a Yes to "travel 50%?"."""
+    for fact, ok in (
+        ("Yes", True),
+        ("Yes.", True),
+        ("Yes, up to 25%", False),
+        ("Yes, but not weekends", False),
+    ):
+        q = _fq("choice", ("Yes", "No"), [("Willing to travel", fact)])
+        assert (
+            fa.fact_says(fa.norm(f"Willing to travel: {fact}"), q, ["Yes"], None) is ok
+        ), fact
+
+
+def test_a_multi_choice_is_sure_only_when_it_holds_all_the_fact_says():
+    q = _fq(
+        "multi",
+        ("Full-time", "Part-time", "Contract"),
+        [("Job types", "Full-time, Part-time")],
+    )
+    quote = fa.norm("Job types: Full-time, Part-time")
+    assert not fa.fact_says(quote, q, ["Full-time"], None)
+    assert fa.fact_says(quote, q, ["Full-time", "Part-time"], None)
