@@ -193,7 +193,8 @@ export function createCapture({ notice, onDirty = () => {}, onIdle = null, now =
  * @returns {() => void} unwire
  */
 export function watchCapture({ doc, win, capture, ours = () => false }) {
-  // As before: any press of the page's own button (Job Catcher never presses Next itself).
+  // As before: any press of the page's own button. (Job Catcher presses Next
+  // itself only with Keep going on, spec 085 B2: learned the same way.)
   const onClick = (e) => {
     if (advanceButtonIn(e.composedPath?.() || [])) capture.onAdvance();
   };

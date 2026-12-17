@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- HAND-MADE fixture (spec 085 B2), not a saved page: no real Workday
+     review step has been saved yet. Shaped like Workday's last step: the
+     progress bar's current step is "Review", the answers are read-only text,
+     and the footer button that sends the application says "Submit" (Workday
+     keeps data-automation-id="pageFooterNextButton" on it). Every name and
+     answer is invented. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Apply - Brightwater Health Careers</title>
+  </head>
+  <body>
+    <ol data-automation-id="progressBar">
+      <li>completed step 1 of 4 My Information</li>
+      <li>completed step 2 of 4 Application Questions</li>
+      <li>completed step 3 of 4 Voluntary Disclosures</li>
+      <li data-automation-id="progressBarActiveStep">current step 4 of 4 Review</li>
+    </ol>
+    <main>
+      <h2>Review</h2>
+      <section>
+        <h3>My Information</h3>
+        <div><span>Legal Name</span> <span>Alex Rivera</span></div>
+        <div><span>Email Address</span> <span>alex.rivera@example.com</span></div>
+        <div><span>Phone Number</span> <span>(503) 555-0142</span></div>
+      </section>
+      <section>
+        <h3>Application Questions</h3>
+        <div><span>Are you legally authorized to work in the United States?</span> <span>Yes</span></div>
+        <div><span>Will you now or in the future require sponsorship?</span> <span>No</span></div>
+      </section>
+    </main>
+    <footer>
+      <button type="button" data-automation-id="pageFooterBackButton">Back</button>
+      <button type="button" data-automation-id="pageFooterNextButton">Submit</button>
+    </footer>
+  </body>
+</html>

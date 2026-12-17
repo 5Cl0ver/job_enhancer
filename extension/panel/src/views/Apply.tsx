@@ -510,6 +510,7 @@ export function Apply({
       {markError && <Alert tone="error">{markError}</Alert>}
       <div className="flex flex-col gap-1 border-t border-divider pt-3">
         <SuperAutofill tabId={tab.id} running={fill.keep} />
+        <KeepGoing />
         <ShortcutHint />
       </div>
       <p className="text-[13px] leading-relaxed text-quiet" data-testid="never-submits">
@@ -573,6 +574,79 @@ function SuperAutofill({ tabId, running }: { tabId: number | null; running: bool
   );
 }
 
+/**
+ * Keep going (spec 085 B2): with Super autofill on, a page that filled with
+ * nothing left for the user has its own Next / Continue pressed, and the
+ * next page fills by itself; it stops at the review page. One setting, kept
+ * in chrome.storage.sync (je_keep_going), OFF unless switched on.
+ */
+function KeepGoing() {
+  const [on, setOn] = React.useState(false);
+  const [superOn, setSuperOn] = React.useState(true);
+  React.useEffect(() => {
+    const read = () =>
+      chrome.storage.sync
+        .get(["je_keep_going", "je_super"])
+        .then(({ je_keep_going, je_super }) => {
+          setOn(je_keep_going === true);
+          setSuperOn(je_super !== false);
+        })
+        .catch(() => {});
+    read();
+    const onChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === "sync" && ("je_keep_going" in changes || "je_super" in changes)) read();
+    };
+    chrome.storage.onChanged.addListener(onChanged);
+    return () => chrome.storage.onChanged.removeListener(onChanged);
+  }, []);
+  async function change(next: boolean) {
+    setOn(next);
+    await chrome.storage.sync.set({ je_keep_going: next }).catch(() => {});
+  }
+  return (
+    <div className="flex items-start justify-between gap-3 text-xs">
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-1">
+          <b className="font-medium">Keep going</b>
+          <InfoBubble help={HELP.keepGoing} />
+        </div>
+        <span className="block text-muted-foreground" data-testid="keep-going-line">
+          {!on
+            ? "Off: you press Next on each page yourself."
+            : !superOn
+              ? "Works only while Super autofill is on."
+              : "On: presses Next for you and stops at the review page. Never presses Submit."}
+        </span>
+      </div>
+      <Switch checked={on} label="Keep going" onCheckedChange={change} />
+    </div>
+  );
+}
+
+/** Why Keep going stopped, in the panel's words (spec 085 B2). */
+function goingSays(going: NonNullable<FillStatus["going"]>): { tone: "ok" | "warn"; text: string } {
+  const moved = going.steps > 0 ? `Moved through ${going.steps === 1 ? "1 page" : `${going.steps} pages`}. ` : "";
+  const page = going.steps + 1;
+  switch (going.stopped) {
+    case "user_busy":
+      return { tone: "warn", text: `${moved}Paused: you're working on this page — press Fill again to keep going.` };
+    case "review":
+      return { tone: "ok", text: `${moved}Stopped at the review page: check it, then press Submit yourself.` };
+    case "needs_you":
+      return { tone: "warn", text: `${moved}Page ${page} needs you: answer what's below, then press Next yourself.` };
+    case "error":
+      return { tone: "warn", text: `${moved}The page showed an error: fix it, then press Next yourself.` };
+    case "no_change":
+      return { tone: "warn", text: `${moved}Next didn't move the page, so Keep going stopped. Check the page, then continue yourself.` };
+    case "sign_in":
+      return { tone: "warn", text: `${moved}A sign-in, account or check page: do it yourself, then press Autofill.` };
+    case "limit":
+      return { tone: "warn", text: `${moved}Keep going stops after this many pages. Check the page, then continue yourself.` };
+    default:
+      return { tone: "warn", text: `${moved}No clear Next button here, so nothing was pressed. Check the page, then continue yourself.` };
+  }
+}
+
 const PROBLEM: Record<string, string> = {
   signed_out: "Sign in to Job Enhancer first (top of this panel), then press Autofill.",
   asleep: "Couldn't reach Job Enhancer (it may be waking up). Try again in a moment.",
@@ -632,6 +706,9 @@ function StatusLine({
     text = status.checks
       ? `${status.checks === 1 ? "1 answer differs" : `${status.checks} answers differ`} from your profile. Check below, then fix it with Edit on the page.`
       : "Your answers on this review page match your profile.";
+  } else if (status?.phase === "done" && status.going) {
+    // Keep going stopped here (085 B2): why, and what the user does next.
+    ({ tone, text } = goingSays(status.going));
   } else if (status?.phase === "done" && status.signedOut) {
     // The fill shown ran signed out, from what this browser kept (081 B: the
     // tester signed in and saw "1 of 16 filled", the profile not used yet).

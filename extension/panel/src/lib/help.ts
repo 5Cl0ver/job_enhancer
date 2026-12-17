@@ -14,6 +14,12 @@ export const HELP = {
     why: "Long applications (Workday, for example) go page after page without pressing each time.",
     needs: "Nothing. It never submits: you always press Submit yourself.",
   },
+  keepGoing: {
+    title: "Keep going",
+    what: "After a page fills with nothing left for you, Job Catcher presses the page's own Next or Continue, fills the next page, and stops at the review page.",
+    why: "Long applications move page after page without you pressing Next each time.",
+    needs: "Super autofill on. It never presses Submit, Apply or Send, never agrees, signs or certifies anything, never signs in or creates an account. It stops whenever a question needs you, you start working on the page, the page shows an error, or Next didn't move the page.",
+  },
   pointAtBox: {
     title: "Teach a box",
     what: "Click any box on the page to see what Job Catcher thinks it is, and fix or teach the answer.",

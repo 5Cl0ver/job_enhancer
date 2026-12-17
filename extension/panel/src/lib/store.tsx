@@ -175,8 +175,12 @@ export interface FillStatus {
   /** A review page was checked against the profile (spec 056); `checks`: answers that differ. */
   review?: boolean;
   checks?: number;
+  /** Keep going (spec 085 B2) stopped here, and why; `steps`: Next presses in this run. */
+  going?: { stopped: GoingStop; steps: number };
   at: number;
 }
+/** Why Keep going stopped (autofill/keepGoing.js decideAfterFill). */
+export type GoingStop = "user_busy" | "needs_you" | "review" | "error" | "no_change" | "sign_in" | "limit" | "unsure";
 /** Does the tab have a form (any frame), and the latest status. null: not known yet. */
 export interface Presence {
   form: boolean;
