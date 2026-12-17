@@ -204,7 +204,11 @@ export function bestJobMatch(
   // the company on the page, and no requisition of the page's own that isn't the job's.
   const own = pageRefs(page, more.facts);
   const where = workdayAddress(page.url)?.location || more.facts?.location || "";
-  const fits = fair.filter((j) => titleInTab(page.title, j.title) && companyOnPage(page, j.company) && !otherReq(own, j) && (!where || placeFits(j.location, where)));
+  // Only the host and the tab title name the company here (companyFits does
+  // the same): a path's route word ("/oneclick-ui/company/…") is never the
+  // employer "Compa" (085 W4).
+  const onHost = { url: hostOnly(page.url), title: page.title };
+  const fits = fair.filter((j) => titleInTab(page.title, j.title) && companyOnPage(onHost, j.company) && !otherReq(own, j) && (!where || placeFits(j.location, where)));
   // One posting saved more than once: any of them is this page. Two
   // postings (one title in two places): asked about, never a guess.
   const best = new Set(fits.map(postingOf)).size === 1 ? fits[0] : sameSure[0];

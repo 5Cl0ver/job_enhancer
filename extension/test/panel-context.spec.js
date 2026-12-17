@@ -126,6 +126,12 @@ describe("bestJobMatch never links a page to the wrong saved job", () => {
     expect(bestJobMatch({ url: "https://job-boards.greenhouse.io/acme/jobs/55", title: "Software Engineer at Acme" }, odd)).toBeNull();
   });
 
+  it("a route word in the address is never the employer (085 W4: /oneclick-ui/company/… is not 'Compa')", () => {
+    const compa = [{ ...SAVED[0], id: "c", title: "Software Engineer", company: "Compa", url: "" }];
+    const page = { url: "https://jobs.smartrecruiters.com/oneclick-ui/company/Quillstone/publication/0f1e2d3c?dcr_ci=Quillstone", title: "Software Engineer" };
+    expect(bestJobMatch(page, compa)).toBeNull();
+  });
+
   it("the most specific title wins", () => {
     const both = [
       { ...SAVED[1], id: "short", title: "Software Engineer", url: "" },
