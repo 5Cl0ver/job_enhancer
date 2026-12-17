@@ -2805,9 +2805,9 @@
       "transform": null
     },
     "trick-253": {
-      "field_key": "app.worked_here_before",
-      "decision": "fill",
-      "layer": "pattern",
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
       "transform": null
     },
     "trick-254": {
@@ -2940,6 +2940,84 @@
       "field_key": null,
       "decision": "fallback",
       "layer": null,
+      "transform": null
+    },
+    "other_employer-333": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_employer-334": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_employer-335": {
+      "field_key": "auth.government_employee",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "other_employer-336": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_employer-337": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_employer-338": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_employer-339": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_employer-340": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_employer-341": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "other_employer-342": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "worked_here_before-343": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "worked_here_before-344": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "worked_here_before-345": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
       "transform": null
     }
   }

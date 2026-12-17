@@ -139,7 +139,7 @@ class Question:
    - then: candidate (rule's `field`, rule's `score`, `pattern`, rule's `transform`).
 6. **Near** (layer 5). For each entry in the near pool: skip unless the pivot words and number tokens of the entry equal those of `T` (pivots are 083's list); overlap = |entry ∩ T| / |entry ∪ T|; if overlap ≥ 0.60, candidate (field, weight × overlap rounded to 3 places, `near`).
 7. **Options** (layer 6). For each detected set with `discover: true`: candidate (set's `field`, set's `score`, `options`).
-8. **Drop** every candidate whose field doesn't fit (step 2), and every candidate for a strict field from a layer other than the four exact ones when `clean_question(text)` holds a token of `patterns.subjects` (the question asks about a spouse, a parent, a reference, a household...). This drop also applies to the AI's answer (step 11).
+8. **Drop** every candidate whose field doesn't fit (step 2), and every candidate for a strict field from a layer other than the four exact ones when `clean_question(text)` holds a token of `patterns.subjects` (the question asks about a spouse, a parent, a reference, a household...), and (spec 085, O3) every candidate for a field in `patterns.here_fields` (worked, applied, relatives or referred here: facts about THIS company) from a layer other than the four exact ones when `clean_question(text)` holds a phrase of `patterns.elsewhere` (the question asks about another employer: a competitor, a client, an agency, a government, another company, other positions). These drops also apply to the AI's answer (step 11).
 9. **Score.** Per field keep the best candidate. Then:
    - if two or more different layers named the field, and the best one is not `near`, or two or more non-`near` layers did: +0.03;
    - for each detected set whose `field` is this field, when the best layer is not `options`: +0.02;
@@ -184,7 +184,7 @@ Shipped in `backend/app/profile/data/`, copied byte for byte from this spec's `d
 | File | Holds | Size now |
 |---|---|---|
 | `concepts_en.json` | `concepts`: name → list of phrases. About 75 concepts. | 7.2 KB |
-| `patterns_en.json` | `negation`: words for the guard. `attest`, `attest_except`: step 0. `subjects`, `strict_fields`, `filler`: the strict-field rules (steps 5 and 8). `rules`: list of `{id, field, all, any?, none?, only?, max_tokens?, score, transform?}`. 98 rules. | 26 KB |
+| `patterns_en.json` | `negation`: words for the guard. `attest`, `attest_except`: step 0. `subjects`, `strict_fields`, `filler`: the strict-field rules (steps 5 and 8). `here_fields`, `elsewhere`: the employer drop (step 8; spec 085, O3). `rules`: list of `{id, field, all, any?, none?, only?, max_tokens?, score, transform?}`. 98 rules. | 26 KB |
 | `attributes.json` | `autocomplete`: token → field. `autocomplete_ignored`: tokens never used (`on`, `off`, `new-password`, ...). `input_type`: `email`, `tel` → field. `systems`: system → `{id?, name?, automation?, strip_prefix?, from}`. | 6 KB |
 | `option_sets_en.json` | `placeholders`, `decline`, `sets` (name → `{labels?, share, min, discover, field?, score?, fits_types}`), `veto` (type → set names), `veto_fields` (field → set names). | 9.7 KB |
 | `type_compat.json` | `kinds`, `types` (catalog type → scan kinds), `fields` (field → scan kinds, overriding its type). | 1.8 KB |
@@ -196,7 +196,7 @@ Load-time checks (each one a test too):
 - every `field` named anywhere exists in the catalog and is stored or derived;
 - every `#name` exists in `concepts`;
 - every rule id is unique; `score` is between 0.80 and 0.99; `transform` is only `negate` and only on a `yes_no` field;
-- every `strict_fields` and `attest_except` entry is a catalog field, and every strict field is `yes_no`;
+- every `strict_fields`, `here_fields` and `attest_except` entry is a catalog field, and every strict field is `yes_no`;
 - every `veto` key is a catalog type; every `veto_fields` key is a catalog field; every set name used exists;
 - every `type_compat.types` key is a catalog type or a 083 custom-field type (`write.CUSTOM_TYPES`, which adds `essay`), and every kind is a scan kind;
 - no seed wording collides with a catalog example (section 2.2).

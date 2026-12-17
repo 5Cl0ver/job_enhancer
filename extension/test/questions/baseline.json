@@ -1,11 +1,11 @@
 {
   "public": {
-    "answerable": 175,
-    "right": 175,
-    "left": 0,
+    "answerable": 178,
+    "right": 176,
+    "left": 2,
     "wrong": 0,
-    "leave": 40,
-    "pct_right": 100
+    "leave": 50,
+    "pct_right": 98.9
   },
   "private": {
     "answerable": 83,

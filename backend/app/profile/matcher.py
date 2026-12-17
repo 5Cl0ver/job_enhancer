@@ -114,6 +114,9 @@ class _Patterns(_File):
     attest_except: tuple[str, ...]
     subjects: tuple[str, ...]
     strict_fields: tuple[str, ...]
+    here_note: str | None = None
+    here_fields: tuple[str, ...]
+    elsewhere: tuple[str, ...]
     filler: tuple[str, ...]
     rules: tuple[PatternRule, ...]
 
@@ -185,6 +188,10 @@ class MatchData:
     attest_except: frozenset[str]
     subjects: frozenset[str]  # cleaned tokens
     strict_fields: frozenset[str]
+    # Fields about THIS company (worked, applied, relatives, referred here)
+    # and the phrases that put a question at another employer (spec 085 O3).
+    here_fields: frozenset[str]
+    elsewhere: Phrases  # cleaned
     filler: tuple[str, ...]
     attributes: Attributes
     option_sets: OptionSets
@@ -279,6 +286,8 @@ def load(path: Path = DATA_DIR) -> MatchData:
         _need(f.type == "yes_no", f"patterns_en.json: strict field {key} is {f.type}")
     for key in pat.attest_except:
         _field(key, "patterns_en.json attest_except")
+    for key in pat.here_fields:
+        _field(key, "patterns_en.json here_fields")
     _need(catalog.field(ATTEST_FIELD) is not None, f"catalog: no {ATTEST_FIELD}")
 
     # Attributes.
@@ -368,6 +377,8 @@ def load(path: Path = DATA_DIR) -> MatchData:
         attest_except=frozenset(pat.attest_except),
         subjects=frozenset(t for w in pat.subjects for t in tokens(w)),
         strict_fields=frozenset(pat.strict_fields),
+        here_fields=frozenset(pat.here_fields),
+        elsewhere=tuple(sorted({t for t in (tokens(w) for w in pat.elsewhere) if t})),
         filler=pat.filler,
         attributes=att,
         option_sets=opt,
@@ -534,6 +545,13 @@ def negations(t: tuple[str, ...], d: MatchData) -> list[frozenset[int]]:
     for ph in d.negation_phrases:
         out += [frozenset(range(i, i + len(ph))) for i in _find(t, ph)]
     return out
+
+
+def elsewhere(t: tuple[str, ...], d: MatchData) -> bool:
+    """Does the question name another employer (a competitor, a client, an
+    agency, a government, another company…)? Then it never asks about this
+    company, whatever its other words (spec 085, O3)."""
+    return any(_find(t, ph) for ph in d.elsewhere)
 
 
 def _items(
@@ -924,6 +942,7 @@ class RulesMatcher:
 
         nothing: Decision = "fallback" if cleaned and q.kind != "file" else "unknown"
         about_other = bool(d.subjects & set(words))
+        about_elsewhere = elsewhere(words, d)
 
         def other_person(c: Candidate) -> bool:
             """Step 8's subject drop: a strict or sensitive field named by
@@ -938,12 +957,24 @@ class RulesMatcher:
                 )
             )
 
+        def other_employer(c: Candidate) -> bool:
+            """Step 8's employer drop (spec 085, O3): a field about this
+            company named by any layer but the four exact ones when the
+            question names another employer ("Have you ever worked for a
+            competitor?" is never "worked here before")."""
+            return (
+                about_elsewhere
+                and c.layer not in EXACT_WORDINGS
+                and c.field_key in d.here_fields
+            )
+
         cands: list[Candidate] = []
         seen: list[Candidate] = [exact] if exact else []
         if (
             exact
             and fits(exact.field_key, q.kind, sets, None, d)
             and not other_person(exact)
+            and not other_employer(exact)
         ):
             cands = [exact]  # final: the later layers don't run for it
         else:
@@ -958,7 +989,9 @@ class RulesMatcher:
             cands = [
                 c
                 for c in cands
-                if fits(c.field_key, q.kind, sets, None, d) and not other_person(c)
+                if fits(c.field_key, q.kind, sets, None, d)
+                and not other_person(c)
+                and not other_employer(c)
             ]
         m = decide(cands, sets, t.custom, d, qid=q.id, nothing=nothing)
         # A sensitive field was named, even if dropped or beaten: the caller
@@ -978,10 +1011,14 @@ def ai_keeps(q: Question, field_key: str, d: MatchData | None = None) -> bool:
     never offered one, and an old cache entry naming one is dropped here);
     it must fit the box and its choices (step 2); and a yes/no field is
     dropped when the wording reads its opposite (``negated``), since the AI
-    gives no transform and would fill the wrong answer (D28)."""
+    gives no transform and would fill the wrong answer (D28). A field about
+    this company is dropped when the question names another employer (spec
+    085, O3: step 8's employer drop)."""
     d = d or data()
     f = catalog.field(field_key)
     if f is None or f.sensitive or field_key in d.strict_fields:
+        return False
+    if field_key in d.here_fields and elsewhere(tokens(q.text), d):
         return False
     if not fits(field_key, q.kind, option_sets(q.options, d), None, d):
         return False

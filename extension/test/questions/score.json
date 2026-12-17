@@ -1,17 +1,17 @@
 {
- "questions": 490,
- "answerable": 175,
- "right": 175,
- "left": 0,
+ "questions": 503,
+ "answerable": 178,
+ "right": 176,
+ "left": 2,
  "wrong": 0,
  "wrong_answers": 0,
  "filled_left_boxes": 0,
- "leave": 40,
+ "leave": 50,
  "skipped": 275,
  "unjudged": 0,
- "pct_right": 100,
+ "pct_right": 98.9,
  "pct_wrong": 0,
- "pct_left": 0,
+ "pct_left": 1.1,
  "per_meaning": {
   "needs_sponsorship": {
    "answerable": 30,
@@ -53,6 +53,14 @@
    "leave": 0,
    "filled_wrongly": 0
   },
+  "worked_here_before": {
+   "answerable": 17,
+   "right": 15,
+   "wrong": 0,
+   "left": 2,
+   "leave": 0,
+   "filled_wrongly": 0
+  },
   "based_in_country": {
    "answerable": 15,
    "right": 15,
@@ -69,20 +77,20 @@
    "leave": 0,
    "filled_wrongly": 0
   },
-  "worked_here_before": {
-   "answerable": 14,
-   "right": 14,
-   "wrong": 0,
-   "left": 0,
-   "leave": 0,
-   "filled_wrongly": 0
-  },
   "how_heard": {
    "answerable": 12,
    "right": 12,
    "wrong": 0,
    "left": 0,
    "leave": 0,
+   "filled_wrongly": 0
+  },
+  "other_employer": {
+   "answerable": 0,
+   "right": 0,
+   "wrong": 0,
+   "left": 0,
+   "leave": 10,
    "filled_wrongly": 0
   },
   "work_auth_status": {
@@ -288,19 +296,19 @@
  },
  "per_site": {
   "generic": {
-   "answerable": 103,
-   "right": 103,
+   "answerable": 105,
+   "right": 104,
    "wrong": 0,
-   "left": 0,
-   "leave": 33,
+   "left": 1,
+   "leave": 40,
    "filled_wrongly": 0
   },
   "workday": {
-   "answerable": 31,
+   "answerable": 32,
    "right": 31,
    "wrong": 0,
-   "left": 0,
-   "leave": 0,
+   "left": 1,
+   "leave": 2,
    "filled_wrongly": 0
   },
   "greenhouse": {
@@ -308,7 +316,7 @@
    "right": 30,
    "wrong": 0,
    "left": 0,
-   "leave": 0,
+   "leave": 1,
    "filled_wrongly": 0
   },
   "icims": {
@@ -332,22 +340,22 @@
    "wrong": 0
   },
   "B": {
-   "questions": 171,
+   "questions": 181,
    "answerable": 1,
    "right": 1,
    "left": 0,
    "either": 65,
-   "leave": 105,
+   "leave": 115,
    "missing": 0,
    "wrong": 0
   },
   "C": {
-   "questions": 65,
+   "questions": 75,
    "answerable": 0,
    "right": 0,
    "left": 0,
    "either": 2,
-   "leave": 63,
+   "leave": 73,
    "missing": 0,
    "wrong": 0
   }
