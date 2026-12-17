@@ -7,7 +7,9 @@ Usage (from backend/, with the key in the environment — never from a file):
     NVIDIA_API_KEY=nvapi-... .venv/bin/python scripts/need_to_know_real.py
 
 Like fill_assist_real.py (whose invented résumé, posting and model caller it
-reuses): no database, a cache in memory. The questions are worded the way a
+reuses): no database, a cache in memory. Every fact is given as a proof fact
+(the matcher's own field: the AI and the checks are what is tested here). The
+questions are worded the way a
 rules table would likely miss; each carries the facts the server would give
 it. Checks: every answer a fact gives comes back sure and right; a fact that
 doesn't settle the question ("Up to 25%" for "travel up to 50%?") is never a
@@ -31,11 +33,11 @@ def fact(key: str, value: str) -> tuple[str, str]:
 
 def choice(qid, text, labels, facts, kind="choice"):
     options = tuple((f"o{i}", label) for i, label in enumerate(labels, 1))
-    return fa.Question(qid, text, kind, options, 120, tuple(facts))
+    return fa.Question(qid, text, kind, options, 120, tuple(facts), tuple(facts))
 
 
 def typed(qid, text, kind, max_len, facts):
-    return fa.Question(qid, text, kind, (), max_len, tuple(facts))
+    return fa.Question(qid, text, kind, (), max_len, tuple(facts), tuple(facts))
 
 
 QUESTIONS = [

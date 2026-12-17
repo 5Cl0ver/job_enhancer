@@ -18,6 +18,8 @@ from sqlalchemy import func, select
 
 from app.models.ai_cache import AiCache
 from app.profile import catalog, need_to_know, write
+from app.profile.interfaces import Match
+from app.services import fill_assist as fa
 
 from .test_fill_assist_071c import (  # noqa: F401 (fixtures)
     URL,
@@ -36,7 +38,7 @@ RELOCATE = _q(
 )
 EDUCATION = _q(
     "q2",
-    "What is the highest level of school you have finished?",
+    "Highest level of education",
     options=("High school", "Bachelor's degree", "Master's degree"),
 )
 FORKLIFT = _q("q3", "Do you have a forklift certificate?", options=("Yes", "No"))
@@ -229,4 +231,158 @@ def test_facts_come_only_from_the_safe_list():
     for never in ("CustomAnswer", "ApplicationProfile", "legacy", "store", "models"):
         assert never not in imported | names, never
     assert "ai_safe_answers" in attrs
-    assert not attrs & {"get_profile", "values", "user_answers", "legacy_profile"}
+    # Nothing else of ``read`` (``read.values``, ``read.get_profile``...).
+    of_read = {
+        n.attr
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Attribute)
+        and isinstance(n.value, ast.Name)
+        and n.value.id == "read"
+    }
+    assert of_read <= {
+        "ai_safe_answers",
+        "Answer",
+        "private_question",
+        "private_answer",
+    }
+
+
+# --------------------------------------------------------------------------- #
+# The review's blockers (2026-12-16): each failed before its fix.
+# --------------------------------------------------------------------------- #
+def _fq(kind, labels, facts, proofs=None):
+    options = tuple((f"o{i}", label) for i, label in enumerate(labels, 1))
+    return fa.Question(
+        "q1",
+        "Q?",
+        kind,
+        options,
+        120,
+        tuple(facts),
+        tuple(facts if proofs is None else proofs),
+    )
+
+
+@pytest.mark.parametrize(
+    ("labels", "fact", "pick", "ok"),
+    [
+        (("Less than 1 year", "10+ years", "2-5 years"), "1", "10+ years", False),
+        (("13 or more", "1-2"), "3", "13 or more", False),
+        (("Yes", "No", "Not sure"), "No", "Not sure", False),
+        (
+            ("High school", "Bachelor's", "Master's"),
+            "Bachelor's degree",
+            "Bachelor's",
+            True,
+        ),
+        (("Up to 25%", "Up to 50%"), "Up to 25%", "Up to 25%", True),
+        (("Up to 25%", "Up to 50%"), "Up to 50%", "Up to 25%", False),
+        (("Willing", "Unwilling"), "Not willing", "Willing", False),
+    ],
+)
+def test_a_choice_is_proven_only_by_the_same_words_and_numbers(labels, fact, pick, ok):
+    q = _fq("choice", labels, [("Fact", fact)])
+    assert fa.fact_says(fa.norm(f"Fact: {fact}"), q, [pick], None) is ok
+
+
+@pytest.mark.parametrize(
+    ("fact", "text", "ok"),
+    [
+        ("2 weeks", "2 weeks", True),
+        ("5 years", "5", True),
+        ("None", "No", False),
+        ("Not willing", "No", False),
+        ("15 years", "5", False),
+        ("2 weeks", "2", True),
+    ],
+)
+def test_a_typed_answer_is_proven_only_by_the_same_words(fact, text, ok):
+    q = _fq("text", (), [("Fact", fact)])
+    assert fa.fact_says(fa.norm(f"Fact: {fact}"), q, [], text) is ok
+
+
+def test_a_context_fact_never_proves_nor_drops_an_answer():
+    q = _fq("choice", ("Yes", "No"), [("Worked here before", "No")], proofs=[])
+    quote = fa.norm("Worked here before: No")
+    assert not fa.fact_says(quote, q, ["No"], None)
+    assert not fa.fact_denies(quote, q, ["Yes"])
+    # "Not sure" or "None" as a proof fact is no yes or no either.
+    q = _fq("choice", ("Yes", "No"), [("Travel", "None")])
+    assert not fa.fact_says(fa.norm("Travel: None"), q, ["No"], None)
+
+
+async def test_a_negated_question_gets_no_proof(db_session, test_user):
+    await write.set_answer(
+        db_session, test_user.id, "avail.relocate", True, source="you", confirmed=True
+    )
+    await db_session.commit()
+    got = await need_to_know.facts_for(
+        db_session,
+        test_user.id,
+        [
+            ("q1", "Are you unwilling to relocate?", ["Yes", "No"]),
+            ("q2", "Are you willing to relocate?", ["Yes", "No"]),
+        ],
+    )
+    assert got["q1"] and not any(f.proof for f in got["q1"])
+    assert [f.proof for f in got["q2"]] == [True]
+
+
+async def test_shared_words_alone_never_prove(db_session, test_user, monkeypatch):
+    """A fact found by shared words only (the matcher named no field) goes
+    as context, never as proof."""
+    await write.set_answer(
+        db_session, test_user.id, "avail.relocate", True, source="you", confirmed=True
+    )
+    await db_session.commit()
+
+    async def no_field(self, db, user_id, questions):
+        return [Match(q.id, None, None, 0.0) for q in questions]
+
+    monkeypatch.setattr(need_to_know.RulesMatcher, "match", no_field)
+    got = await need_to_know.facts_for(
+        db_session,
+        test_user.id,
+        [("q1", "Have you ever had to relocate for a previous job?", ["Yes", "No"])],
+    )
+    assert got["q1"] and not any(f.proof for f in got["q1"])
+
+
+async def test_another_jobs_answer_is_never_a_fact(db_session, test_user):
+    """An answer kept for one job (``app.worked_here_before`` is per job) is
+    a fact for that job only."""
+    mine = await _job(db_session, test_user.id)
+    other = await _job(db_session, test_user.id, title="Other job")
+    await write.set_answer(
+        db_session,
+        test_user.id,
+        "app.worked_here_before",
+        True,
+        source="you",
+        confirmed=True,
+        saved_job_id=other.id,
+    )
+    await db_session.commit()
+    q = [("q1", "Have you worked for this company before?", ["Yes", "No"])]
+    for job_id in (None, mine.id):
+        got = await need_to_know.facts_for(
+            db_session, test_user.id, q, saved_job_id=job_id
+        )
+        assert "q1" not in got, job_id
+    got = await need_to_know.facts_for(
+        db_session, test_user.id, q, saved_job_id=other.id
+    )
+    assert [f.text for f in got["q1"]] == ["Yes"]
+
+
+async def test_a_failure_reading_facts_never_fails_the_pass(
+    client, db_session, on, wire, monkeypatch
+):
+    async def broken(*a, **k):
+        raise RuntimeError("database hiccup")
+
+    monkeypatch.setattr(need_to_know, "facts_for", broken)
+    resume = await _resume(db_session, on.id)
+    res = await client.post(URL, json=_body(resume, [FORKLIFT]))
+    assert res.status_code == 200, res.text
+    assert len(wire.calls) == 1 and "KNOWN" not in wire.user_message()

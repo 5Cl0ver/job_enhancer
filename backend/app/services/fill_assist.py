@@ -125,6 +125,9 @@ class Question:
     max_len: int = 120
     # Need-to-know facts (085 A): ((label, value), ...), already sealed.
     facts: tuple[tuple[str, str], ...] = ()
+    # Which of them may prove an answer (``need_to_know.Fact.proof``): the
+    # matcher's own field, read the right way round. The rest are context.
+    proofs: tuple[tuple[str, str], ...] = ()
 
 
 class FillAnswer(BaseModel):
@@ -511,44 +514,87 @@ def question_lines(q: Question) -> str:
     return "\n".join([head, *known])
 
 
-def _quoted_facts(quote: str, q: Question) -> list[str]:
-    """The values (normalised) of the question's facts the quote copies:
-    the whole line, or the value inside the line."""
+def _quoted_proofs(quote: str, q: Question) -> list[str]:
+    """The values (normalised) of the question's PROOF facts the quote
+    copies: the whole line, or the value inside the line."""
     out = []
-    for label, value in q.facts:
+    for label, value in q.proofs:
         line, v = norm(fact_line(label, value)), norm(value)
         if v and (quote == line or (v in quote and quote in line)):
             out.append(v)
     return out
 
 
+_TOKEN = re.compile(r"[a-z0-9]+")
+_NEGATING = frozenset(
+    ("no", "not", "never", "none", "nor", "without", "unwilling", "cannot", "cant")
+)
+
+
+def _tokens(text: str) -> list[str]:
+    return _TOKEN.findall(norm(text).replace("'", ""))
+
+
+def _yes_no_word(value: str) -> str | None:
+    """A fact value that starts with a plain yes or no ("Yes", "No.", "no,
+    never"): that word. "Not sure" or "None" is neither."""
+    t = _tokens(value)
+    return t[0] if t and t[0] in ("yes", "no") else None
+
+
+def _numbers(text: str) -> list[str]:
+    return [n.replace(",", "") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", text)]
+
+
+def _choice_is(label: str, value: str) -> bool:
+    """Is the choice what the fact says? Every word of the choice is in
+    the value ("Bachelor's" in "Bachelor's degree"), the value says no "not"
+    the choice doesn't, and the numbers are the same numbers ("10+ years" is
+    never "1", "13 or more" never "3")."""
+    lt, vt = _tokens(label), _tokens(value)
+    if not lt or not set(lt) <= set(vt):
+        return False
+    if (set(vt) - set(lt)) & _NEGATING:
+        return False
+    return sorted(_numbers(label)) == sorted(_numbers(value))
+
+
+def _text_is(text: str, value: str) -> bool:
+    """Is the typed answer what the fact says? The same words, or the same
+    single number ("5" for "5 years")."""
+    if _tokens(text) == _tokens(value):
+        return True
+    plain = text.replace(",", "")
+    return (
+        bool(_NUMBER.fullmatch(plain))
+        and _numbers(value) == [plain]
+        and not set(_tokens(value)) & _NEGATING
+    )
+
+
 def fact_denies(quote: str, q: Question, labels: Sequence[str]) -> bool:
-    """A Yes / No that says the opposite of the very fact it quotes ("Yes"
-    on "Can work on site: No", seen live): not even a suggestion."""
+    """A Yes / No that says the opposite of the very proof fact it quotes
+    ("Yes" on "Can work on site: No", seen live): not even a suggestion."""
     if not yes_no_shaped(q) or not labels:
         return False
     other = "no" if _starts(labels[0], "yes") else "yes"
-    return any(_starts(v, other) for v in _quoted_facts(quote, q))
+    return any(_yes_no_word(v) == other for v in _quoted_proofs(quote, q))
 
 
 def fact_says(quote: str, q: Question, labels: Sequence[str], text: str | None) -> bool:
-    """Does the quote copy one of the question's own facts (the whole line,
-    or its value inside the line), and does that fact say the very answer
-    given? A Yes / No by the fact's own yes or no; a choice by its words
-    inside the fact's value (or the value inside them); a typed answer as
-    ``_says_value``."""
-    for label, value in q.facts:
-        line, v = norm(fact_line(label, value)), norm(value)
-        if not v or (quote != line and not (v in quote and quote in line)):
-            continue
+    """Does the quote copy one of the question's PROOF facts, and does that
+    fact say the very answer given? A Yes / No by the fact being a plain yes
+    or no; a choice by ``_choice_is`` (every choice picked); a typed answer
+    by ``_text_is``. A context fact never proves anything."""
+    for v in _quoted_proofs(quote, q):
         if text is not None:
-            if _says_value(value, text):
+            if _text_is(text, v):
                 return True
         elif yes_no_shaped(q):
             pick = "yes" if _starts(labels[0], "yes") else "no"
-            if _starts(v, pick):
+            if _yes_no_word(v) == pick:
                 return True
-        elif labels and all(norm(x) in v or v in norm(x) for x in labels):
+        elif labels and all(_choice_is(x, v) for x in labels):
             return True
     return False
 
@@ -941,15 +987,25 @@ async def fill_assist(
     resume_text = strip(resume.extracted_text, RESUME_CHARS)
     # Need-to-know facts (085 A): read for this request only, sealed like
     # the rest, and only ones that still say something after the sealing.
-    facts = await need_to_know.facts_for(
-        db,
-        user.id,
-        [(q.id, q.text, [label for _, label in q.options]) for q in questions],
-    )
+    # A failure here costs the facts, never the pass (and never past the
+    # deadline): nothing but that it failed is logged.
+    try:
+        async with asyncio.timeout_at(end):
+            facts = await need_to_know.facts_for(
+                db,
+                user.id,
+                [(q.id, q.text, [label for _, label in q.options]) for q in questions],
+                saved_job_id=job[0].id if job is not None else None,
+            )
+    except Exception:  # noqa: BLE001 — the facts only add
+        logger.warning("Fill assist: facts unavailable")
+        facts = {}
 
-    def sealed_facts(qid: str) -> tuple[tuple[str, str], ...]:
+    def sealed_facts(qid: str, proof: bool = False) -> tuple[tuple[str, str], ...]:
         out = []
         for f in facts.get(qid, ()):
+            if proof and not f.proof:
+                continue
             label = strip(f.label, need_to_know.LABEL_CHARS)
             value = strip(f.text, need_to_know.VALUE_CHARS)
             if label and value and not looks_private(value):
@@ -964,6 +1020,7 @@ async def fill_assist(
             tuple((oid, strip(label, OPTION_CHARS)) for oid, label in q.options),
             q.max_len,
             sealed_facts(q.id),
+            sealed_facts(q.id, proof=True),
         )
         for q in questions
     ]
@@ -1004,7 +1061,10 @@ async def fill_assist(
     except TimeoutError:
         result = Result(reason=TIMEOUT)
     seen.prompt, seen.tokens_est = result.prompt, result.tokens_est
-    seen.facts = sum(len(q.facts) for q in asked) if result.calls else 0
+    # The facts that really went: the message's own KNOWN lines.
+    seen.facts = sum(
+        1 for line in result.prompt.splitlines() if line.lstrip().startswith("KNOWN ")
+    )
     # Counts only: never a word of the page, the résumé or the reply.
     logger.info(
         "Fill assist: asked=%d answered=%d skipped=%d calls=%d reason=%s",

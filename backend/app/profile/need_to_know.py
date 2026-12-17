@@ -13,8 +13,18 @@ guessed, and never sent, even shortened ("over 18: yes" included).
 
 Which facts a question gets: the fields the matcher named for it (its field
 and its runner-up), then the answers whose label or linked wording shares
-its words, at most ``MAX_FACTS``. Nothing is cached, kept or logged here: the
-facts are read for one request and go with it.
+its words, at most ``MAX_FACTS``. Only an answer kept for everywhere, or for
+this very saved job (never another job's). A custom answer whose label or
+value reads as private (``never_sent``, ``read.private_question``,
+``read.private_answer``) never goes.
+
+Only one fact can PROVE an answer (``Fact.proof``): the field the matcher
+itself settled on (``fill`` or ``check``), read the right way round (no
+``negate``: "Are you unwilling to relocate?" is never proven by "Willing to
+relocate: Yes"). The runner-up and the facts found by shared words go as
+context only: the AI may use them, but its answer stays a guess the user
+checks. Nothing is cached, kept or logged here: the facts are read for one
+request and go with it.
 """
 
 import uuid
@@ -25,6 +35,7 @@ from app.profile import catalog, read
 from app.profile.clean import clean_question
 from app.profile.interfaces import Question
 from app.profile.matcher import RulesMatcher
+from app.services.answer_suggest import never_sent
 
 MAX_FACTS = 3
 LABEL_CHARS = 80
@@ -52,6 +63,8 @@ CUSTOM_PREFIX = "custom."
 class Fact:
     label: str
     text: str
+    # The matcher's own field, read the right way round: may prove an answer.
+    proof: bool = False
 
 
 def may_go(field_key: str) -> bool:
@@ -68,14 +81,39 @@ def _words(*texts: str | None) -> set[str]:
     return {w for t in texts if t for w in clean_question(t).split()}
 
 
-def _fact(a: read.Answer) -> Fact | None:
+def _fact(a: read.Answer, proof: bool) -> Fact | None:
     text = " ".join(str(a.value_text or "").split())
     label = " ".join(str(a.label or "").split())
     if not text or not label:
         return None
+    if a.field_key.startswith(CUSTOM_PREFIX) and (
+        never_sent(label, [])
+        or read.private_question(label, a.question)
+        or read.private_answer(text)
+    ):
+        return None
     if len(text) > VALUE_CHARS:
         text = text[:VALUE_CHARS].rsplit(" ", 1)[0] + " …"
-    return Fact(label[:LABEL_CHARS], text)
+    return Fact(label[:LABEL_CHARS], text, proof)
+
+
+def _mine(
+    answers: Sequence[read.Answer], saved_job_id: uuid.UUID | None
+) -> dict[str, read.Answer]:
+    """One answer per field: this saved job's own, else the one kept for
+    everywhere. Another job's or a company's answer is never used."""
+    out: dict[str, read.Answer] = {}
+    for a in answers:
+        if a.scope == "everywhere":
+            out.setdefault(a.field_key, a)
+    for a in answers:
+        if (
+            a.scope == "job"
+            and saved_job_id is not None
+            and a.saved_job_id == saved_job_id
+        ):
+            out[a.field_key] = a
+    return out
 
 
 def _topic(question: str, answers: Sequence[read.Answer]) -> list[str]:
@@ -95,24 +133,34 @@ def _topic(question: str, answers: Sequence[read.Answer]) -> list[str]:
 
 
 async def facts_for(
-    db, user_id: uuid.UUID, questions: Sequence[tuple[str, str, Sequence[str]]]
+    db,
+    user_id: uuid.UUID,
+    questions: Sequence[tuple[str, str, Sequence[str]]],
+    *,
+    saved_job_id: uuid.UUID | None = None,
 ) -> dict[str, list[Fact]]:
     """``questions``: (id, text, choice labels). Returns id → its facts (an
     id with none is left out)."""
     if not questions:
         return {}
-    safe = [a for a in await read.ai_safe_answers(db, user_id) if may_go(a.field_key)]
-    if not safe:
+    by_key = _mine(
+        [a for a in await read.ai_safe_answers(db, user_id) if may_go(a.field_key)],
+        saved_job_id,
+    )
+    if not by_key:
         return {}
-    by_key = {a.field_key: a for a in safe}
+    safe = list(by_key.values())
     matches = await RulesMatcher().match(
         db, user_id, [Question(id=i, text=t, options=tuple(o)) for i, t, o in questions]
     )
     out: dict[str, list[Fact]] = {}
     for (qid, text, _), m in zip(questions, matches, strict=True):
+        proof = (
+            m.field_key if m.decision in ("fill", "check") and not m.transform else None
+        )
         keys = [k for k in (m.field_key, m.runner_up) if k in by_key]
         keys += [k for k in _topic(text, safe) if k not in keys]
-        facts = [f for k in keys if (f := _fact(by_key[k])) is not None]
+        facts = [f for k in keys if (f := _fact(by_key[k], k == proof)) is not None]
         if facts:
             out[qid] = facts[:MAX_FACTS]
     return out
