@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Apply: Warehouse Associate at Fernwick Freight</title>
+</head>
+<body>
+<!-- 085 B1: Ant Design markup as the library renders it: a Switch is a
+     button with role switch, aria-checked and class ant-switch, named by its
+     form item's label; a Checkbox and a Radio.Group are native inputs (read
+     as before). The script does what the library does on a click.
+     Invented company and questions. -->
+<h1>Warehouse Associate</h1>
+<form id="application" class="ant-form ant-form-vertical">
+  <div class="ant-form-item"><div class="ant-row ant-form-item-row">
+    <div class="ant-col ant-form-item-label"><label for="app_fn" class="ant-form-item-required" title="First name">First name</label></div>
+    <div class="ant-col ant-form-item-control"><div class="ant-form-item-control-input"><div class="ant-form-item-control-input-content"><input id="app_fn" class="ant-input" type="text" value=""></div></div></div>
+  </div></div>
+  <div class="ant-form-item"><div class="ant-row ant-form-item-row">
+    <div class="ant-col ant-form-item-label"><label for="app_email" class="ant-form-item-required" title="Email">Email</label></div>
+    <div class="ant-col ant-form-item-control"><div class="ant-form-item-control-input"><div class="ant-form-item-control-input-content"><input id="app_email" class="ant-input" type="text" value=""></div></div></div>
+  </div></div>
+  <div class="ant-form-item"><div class="ant-row ant-form-item-row">
+    <div class="ant-col ant-form-item-label"><label for="app_overtime" title="Are you available for overtime?">Are you available for overtime?</label></div>
+    <div class="ant-col ant-form-item-control"><div class="ant-form-item-control-input"><div class="ant-form-item-control-input-content">
+      <button id="app_overtime" type="button" role="switch" aria-checked="false" class="ant-switch"><div class="ant-switch-handle"></div><span class="ant-switch-inner"><span class="ant-switch-inner-checked"></span><span class="ant-switch-inner-unchecked"></span></span></button>
+    </div></div></div>
+  </div></div>
+  <div class="ant-form-item"><div class="ant-row ant-form-item-row">
+    <div class="ant-col ant-form-item-label"><label for="app_shift" title="Preferred shift">Preferred shift</label></div>
+    <div class="ant-col ant-form-item-control"><div class="ant-form-item-control-input"><div class="ant-form-item-control-input-content">
+      <div id="app_shift" class="ant-radio-group ant-radio-group-outline">
+        <label class="ant-radio-wrapper"><span class="ant-radio"><input class="ant-radio-input" type="radio" name="shift" value="day"><span class="ant-radio-inner"></span></span><span>Day</span></label>
+        <label class="ant-radio-wrapper"><span class="ant-radio"><input class="ant-radio-input" type="radio" name="shift" value="night"><span class="ant-radio-inner"></span></span><span>Night</span></label>
+      </div>
+    </div></div></div>
+  </div></div>
+  <button type="submit" class="ant-btn ant-btn-primary"><span>Submit application</span></button>
+</form>
+<script>
+  document.body.addEventListener("click", function (e) {
+    var sw = e.target.closest && e.target.closest(".ant-switch");
+    if (!sw) return;
+    var on = sw.getAttribute("aria-checked") !== "true";
+    sw.setAttribute("aria-checked", String(on));
+    sw.classList.toggle("ant-switch-checked", on);
+  });
+</script>
+</body>
+</html>

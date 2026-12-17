@@ -78,6 +78,8 @@ export const WHY: Record<string, string> = {
   new_question: "New question",
   // The AI's state is never the user's concern (D43): it reads as a new question.
   ai_off: "New question",
+  // A box no driver can work yet (085 B1): a read-only calendar, a drawn spin box, a slider.
+  unknown_widget: "Job Catcher can't work this kind of box yet: fill it on the page",
 };
 
 /** "Which is this?" (084): the last choice, which leaves the box for the user's own answer. */

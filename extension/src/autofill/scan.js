@@ -10,7 +10,7 @@ import { AGREEMENT_OPTION, MARKETING } from "./classify/profileKeys.js";
 import { applicantHost, isApplyUrl } from "./hosts.js";
 import { isOnScreen } from "./visible.js";
 import { uploadKind } from "./resolve.js";
-import { KNOWN_BOX, PROMPT_BOX, inStandInList, isListTrigger, listHosts, pickerLabel, reactDatepicker, select2Source, standIn } from "./drivers/index.js";
+import { KNOWN_BOX, PROMPT_BOX, dateGroups, inStandInList, isListTrigger, listHosts, pickerFormat, pickerLabel, reactDatepicker, select2Source, standIn, typedDate } from "./drivers/index.js";
 
 // The widget drivers' shapes, where the rest of Job Catcher has always found them.
 export { PROMPT_BOX, isListTrigger, standIn };
@@ -763,7 +763,10 @@ function listQuestion(el) {
 /**
  * Every fillable field, in page order.
  * @param {Document|ShadowRoot} root
- * @param {{getShadow?: Function, visible?: (el: Element) => boolean}} [opts]
+ * @param {{getShadow?: Function, visible?: (el: Element) => boolean, universal?: boolean}} [opts]
+ *   `universal` (085 B1, the answer matcher's switch on): boxes drawn with
+ *   ARIA roles alone, typed date boxes, dates in separate parts and boxes no
+ *   driver can work are read too (anyBoxes below). Off: exactly as before.
  * @returns {Field[]}
  */
 export function collectFields(root, opts = {}) {
@@ -828,6 +831,8 @@ export function collectFields(root, opts = {}) {
       if (["hidden", "submit", "button", "reset", "image", "password", "range", "color"].includes(type)) continue;
       if (type === "radio" || type === "checkbox") {
         if (!choiceVisible(el, visible)) continue;
+        // A library's hidden copy beside its drawn choice (Radix): the drawn one is the box (085 B1).
+        if (opts.universal && ariaTwin(el)) continue;
         const name = el.getAttribute("name") || "";
         // Workday's checkboxes often have no shared name: the ones in one
         // question's box are one list (spec 034), never separate lone boxes.
@@ -882,9 +887,11 @@ export function collectFields(root, opts = {}) {
       const combo = listBox || el.getAttribute("role") === "combobox" || /^(list|both)$/.test(el.getAttribute("aria-autocomplete") || "");
       // A react-datepicker box (072 D2b) is a date, asked by the label beside its wrapper.
       const picker = !combo && reactDatepicker.detect(el);
-      const kind = combo ? "combobox" : picker || type === "date" ? "date" : type === "month" ? "month" : "text";
+      // Any other box that says its date format ("MM/DD/YYYY"), 085 B1: a date typed in that format.
+      const typed = !combo && !picker && opts.universal && typedDate.detect(el);
+      const kind = combo ? "combobox" : picker || typed || type === "date" ? "date" : type === "month" ? "month" : "text";
       const pickerQ = picker ? textOf(pickerLabel(el) || el.ownerDocument.createElement("i")) : "";
-      add({ id: fieldId(el), kind, el, mark: kind === "combobox" ? comboBox(el) : el, question: pickerQ || questionFor(el), hints: hintsOf(el) });
+      add({ id: fieldId(el), kind, el, mark: kind === "combobox" ? comboBox(el) : el, question: pickerQ || questionFor(el), hints: hintsOf(el), ...(typed ? { typedDate: true, driverId: typedDate.id } : {}) });
       continue;
     }
     if (tag === "TEXTAREA") {
@@ -924,7 +931,8 @@ export function collectFields(root, opts = {}) {
       add({ id: fieldId(el), kind: "combobox", el, mark: host, question: listQuestion(el), hints });
       continue;
     }
-    if (el.isContentEditable && el.getAttribute?.("contenteditable") != null && !el.parentElement?.closest("[contenteditable]")) {
+    // (A drawn spin box, MUI's date sections, is no text box: anyBoxes lists it, 085 B1.)
+    if (el.isContentEditable && el.getAttribute?.("contenteditable") != null && !el.parentElement?.closest("[contenteditable]") && !(opts.universal && el.getAttribute("role") === "spinbutton")) {
       if (!visible(el)) continue;
       add({ id: fieldId(el), kind: "editable", el, mark: el, question: questionFor(el), hints: hintsOf(el) });
       continue;
@@ -967,6 +975,13 @@ export function collectFields(root, opts = {}) {
     add({ id: fieldId(buttons[0]), kind: "buttons", el: buttons[0], mark: set, options, question: groupQuestion(buttons, options.map((o) => o.label)), hints: {} });
   }
 
+  // 085 B1: what no reading above took, read by its ARIA role; dates in parts joined.
+  if (opts.universal) {
+    anyBoxes(els, fields, { add, hintsOf, visible });
+    joinDateParts(fields, add);
+    for (const f of fields) f.universal = true;
+  }
+
   // An upload box that doesn't say what it's for is the résumé's only when
   // it's the page's one such box (resolve.js isResumeUpload).
   // A box that clearly is the résumé's leaves none of the unclear ones to it.
@@ -978,6 +993,204 @@ export function collectFields(root, opts = {}) {
   // Page order (groups were added last).
   const order = new Map(els.map((el, i) => [el, i]));
   return fields.sort((a, b) => (order.get(a.el) ?? 0) - (order.get(b.el) ?? 0));
+}
+
+// ---- Any box, never seen before (085 B1) ----------------------------------
+// With the answer matcher's switch on (`universal`), a box is read the way a
+// screen reader reads it (its role, its name, its group) whatever library
+// drew it, after every reading above (which keeps each site's own handling):
+//   - drawn radios (Headless UI's RadioGroup: role=radio, aria-checked) are
+//     a group of choices ("buttons"), pressed and read back like Ashby's;
+//   - drawn checkboxes and switches (Radix, Headless UI, Ant: role=checkbox /
+//     switch, aria-checked) are tick boxes, or one list when a named group
+//     holds several (never with an agreement among them);
+//   - an always-open list (role=listbox, its role=option choices,
+//     aria-selected) is a group of choices too;
+//   - a box no driver can work (a read-only calendar box like flatpickr's, a
+//     drawn spin box like MUI's date sections, a slider, a drawn text box)
+//     is listed as "unknown": the user is told, it's never dropped, and its
+//     shape (tag, role, which aria attributes it has: never its words or
+//     value) goes in the fill record so drivers can be added for it.
+// Only elements no reading above took (nor anything inside one).
+
+const DRAWN_CHOICE = '[role="radio"], [role="checkbox"], [role="switch"]';
+
+/** A hidden native choice beside (or inside) a drawn one: Radix's "bubble" input. */
+function ariaTwin(el) {
+  if (el.getAttribute("aria-hidden") !== "true") return false;
+  return [el.previousElementSibling, el.nextElementSibling, el.parentElement].some((n) => n && n.tagName !== "INPUT" && n.matches?.(DRAWN_CHOICE));
+}
+
+// A list that is a pop-up's (a dropdown's menu, open while the page was
+// read), never one always on show: by its classes, a known library's pop-up,
+// a box that opens it, or a list drawn straight into the page's body.
+const POPUP_CLASS = /menu|dropdown|popover|popup|popper|overlay/i;
+const POPUP_AT = '[data-popper-placement], [role=combobox], [data-automation-activepopup="true"], [data-automation-id="activeListContainer"]';
+function popupList(el) {
+  if (el.parentElement?.tagName === "BODY" || el.closest?.(POPUP_AT)) return true;
+  for (let n = el, hop = 0; n && hop < 6; n = n.parentElement, hop++) {
+    if (POPUP_CLASS.test(n.getAttribute?.("class") || "")) return true;
+  }
+  const root = el.getRootNode?.() || el.ownerDocument;
+  return !!el.id && !!root.querySelector?.(`[aria-controls~="${esc(el.id)}"], [aria-owns~="${esc(el.id)}"]`);
+}
+
+/** A read-only box a calendar library draws (flatpickr's default): it can't be typed in. */
+function readonlyPicker(el) {
+  if (!el.readOnly || (el.getAttribute("type") || "text").toLowerCase() !== "text") return false;
+  // A read-only box that opens a list is a dropdown (read above).
+  if (el.getAttribute("role") === "combobox" || el.getAttribute("aria-haspopup") === "listbox") return false;
+  const words = `${el.getAttribute("class") || ""} ${el.getAttribute("name") || ""} ${el.id || ""} ${el.parentElement?.getAttribute?.("class") || ""}`;
+  // (flatpickr spells it "pickr".)
+  return !!pickerFormat(el) || /date|calendar|pickr?/i.test(words) || /^(dialog|grid)$/.test(el.getAttribute("aria-haspopup") || "");
+}
+
+const ROLE_CODE = { textbox: "tb", spinbutton: "sb", slider: "sl" };
+const SHAPE_FLAGS = [
+  ["aria-haspopup", "h"],
+  ["aria-expanded", "e"],
+  ["aria-valuenow", "v"],
+  ["contenteditable", "c"],
+];
+
+/**
+ * A widget's shape, as a short code for the fill record (a driver id,
+ * fillRecord.js): "u_" + its tag (any custom element is "ce") + its role
+ * ("ro": a read-only box) + a letter per aria attribute it HAS (h popup, e
+ * expanded, v value, c editable, r read-only, g in a group of them). Never
+ * a value, a label, an id or a class.
+ */
+export function shapeCode(el, box = el) {
+  const tag = String(el.tagName || "").toLowerCase();
+  const t = tag.includes("-") ? "ce" : tag.replace(/[^a-z0-9]/g, "").slice(0, 8) || "x";
+  const role = ROLE_CODE[el.getAttribute?.("role")] || (tag === "input" ? "ro" : "x");
+  const flags = SHAPE_FLAGS.filter(([a]) => el.hasAttribute?.(a)).map(([, f]) => f).join("") + (el.readOnly ? "r" : "") + (box !== el ? "g" : "");
+  return `u_${t}_${role}${flags ? `_${flags}` : ""}`.slice(0, 24);
+}
+
+function anyBoxes(els, fields, { add, hintsOf, visible }) {
+  const taken = new Set();
+  for (const f of fields) for (const n of [f.el, f.mark, ...(f.options || []).map((o) => o.el)]) if (n) taken.add(n);
+  const inside = (el) => {
+    for (let n = el; n; n = n.parentElement) if (taken.has(n)) return true;
+    return false;
+  };
+  const usable = (el) => !el.disabled && el.getAttribute("aria-disabled") !== "true" && visible(el) && !inside(el);
+  const push = (map, key, el) => (map.get(key) || map.set(key, []).get(key)).push(el);
+  const radios = new Map(); // group → drawn radios
+  const ticks = new Map(); // group (or the box itself) → drawn checkboxes and switches
+  const lists = [];
+  const odd = new Map(); // the box around a widget no driver works → its pieces
+  for (const el of els) {
+    const tag = el.tagName;
+    if (tag === "INPUT") {
+      if (readonlyPicker(el) && usable(el)) push(odd, el, el);
+      continue;
+    }
+    if (tag === "SELECT" || tag === "TEXTAREA") continue;
+    const role = el.getAttribute?.("role") || "";
+    if (!/^(radio|checkbox|switch|listbox|spinbutton|slider|textbox)$/.test(role) || !usable(el)) continue;
+    if (role === "radio") push(radios, el.closest("[role=radiogroup], [role=group]") || el.parentElement, el);
+    else if (role === "checkbox" || role === "switch") push(ticks, el.closest("[role=group], fieldset") || el, el);
+    else if (role === "listbox") {
+      if (!popupList(el)) lists.push(el);
+    } else if (role === "textbox") {
+      // (A drawn box you type in, contenteditable, is a text box above.)
+      if (!el.isContentEditable && el.getAttribute("contenteditable") == null) push(odd, el, el);
+    } else push(odd, el.closest("[role=group]") || el, el);
+  }
+
+  for (const [set, members] of radios) {
+    if (members.length < 2) continue;
+    // A choice with no name of its own is never guessed: the group isn't read.
+    const labels = members.map((m) => ownChoiceLabel(m) || textOf(m));
+    if (labels.some((l) => !l)) continue;
+    const hints = hintsOf(set);
+    hints.required = hints.required || set.getAttribute?.("aria-required") === "true";
+    add({ id: fieldId(members[0]), kind: "buttons", el: members[0], mark: set, options: members.map((el, i) => ({ el, label: labels[i] })), question: groupQuestion(members, labels), hints });
+  }
+
+  for (const [group, members] of ticks) {
+    const labels = members.map((m) => ownChoiceLabel(m) || textOf(m));
+    const question = group !== members[0] && members.length >= 2 ? groupQuestion(members, labels) : "";
+    // One list: a named group of named choices, nothing to type in it, no agreement among them.
+    if (question && labels.every(Boolean) && !group.querySelector(TYPED_BOX) && !labels.some((l) => AGREEMENT_OPTION.test(l))) {
+      add({ id: fieldId(members[0]), kind: "checkbox_list", el: members[0], mark: group, options: members.map((el, i) => ({ el, label: labels[i] })), question, hints: hintsOf(members[0]) });
+      continue;
+    }
+    for (const el of members) {
+      const own = questionFor(el) || ownChoiceLabel(el) || textOf(el);
+      const q = VALUE_WORD.test(own) ? groupTitle(el) || nearbyText(el, 6) || "" : own;
+      add({ id: fieldId(el), kind: "checkbox", el, mark: el.closest("label") || el, options: [{ el, label: own }], question: q, hints: hintsOf(el) });
+    }
+  }
+
+  for (const list of lists) {
+    const options = [...list.querySelectorAll("[role=option]")].filter((o) => o.closest("[role=listbox]") === list && visible(o) && o.getAttribute("aria-disabled") !== "true");
+    const labels = options.map((o) => textOf(o));
+    // A long list (countries, states) always on show is a dropdown's, not a question's choices.
+    if (options.length < 2 || options.length > 30 || labels.some((l) => !l)) continue;
+    const kind = list.getAttribute("aria-multiselectable") === "true" ? "checkbox_list" : "radio";
+    add({ id: fieldId(options[0]), kind, el: options[0], mark: list, options: options.map((el, i) => ({ el, label: labels[i] })), question: questionFor(list) || groupQuestion(options, labels), hints: hintsOf(list) });
+  }
+
+  for (const [box, pieces] of odd) {
+    const el = pieces[0];
+    const question = (box === el ? questionFor(el) : questionFor(box) || groupTitle(el)) || labelAround(el);
+    // A box with no question can't be shown to the user: not listed.
+    if (!question || !/[\p{L}\p{N}]/u.test(question)) continue;
+    const hints = hintsOf(el);
+    hints.required = hints.required || box.getAttribute?.("aria-required") === "true";
+    add({ id: fieldId(el), kind: "unknown", el, mark: box, pieces, question, hints, driverId: shapeCode(el, box) });
+  }
+}
+
+/**
+ * The label a library puts on the widget's own wrapper (Ant Design's Form.Item
+ * labels its Slider's root, not the handle with role=slider): a label[for]
+ * naming one of the 3 elements above it, while that one holds no other box.
+ */
+function labelAround(el) {
+  const root = el.getRootNode?.() || el.ownerDocument;
+  let n = el.parentElement;
+  for (let hop = 0; n && hop < 3; hop++, n = n.parentElement) {
+    if (n.matches?.("form, fieldset, body") || n.querySelectorAll(ONE_CONTROL).length > 1) return "";
+    const label = n.id ? root.querySelector?.(`label[for="${esc(n.id)}"]`) : null;
+    const t = label && !label.contains(el) ? textOf(label) : "";
+    if (t) return t;
+  }
+  return "";
+}
+
+/** The question of a date asked in parts: its fieldset's legend or group's name, the question each part was read with, else the words above it. */
+function dateGroupName(box, parts) {
+  for (let n = box, hop = 0; n && hop < 3; n = n.parentElement, hop++) {
+    if (n.tagName === "FIELDSET") {
+      const legend = [...n.children].find((c) => c.tagName === "LEGEND");
+      if (legend && textOf(legend)) return textOf(legend);
+    }
+    if (/^(group|radiogroup)$/.test(n.getAttribute?.("role") || "")) {
+      const root = n.getRootNode?.() || n.ownerDocument;
+      const named = clean(n.getAttribute("aria-label")) || byIds(root, n.getAttribute("aria-labelledby"));
+      if (named) return named;
+    }
+    // Never past the date's own part of the page.
+    if (n.querySelectorAll(TYPED_BOX).length > parts.length) break;
+  }
+  const asked = parts.map((p) => clean(p.question)).filter((q) => q && !DATE_PART.test(q));
+  if (asked.length && asked.every((q) => q === asked[0])) return asked[0];
+  return nearbyText(box, 3);
+}
+
+/** Month / day / year boxes that make one date: one date box (kind "date" with `parts`). */
+function joinDateParts(fields, add) {
+  const ordered = [...fields].sort((a, b) => (a.el === b.el ? 0 : a.el.compareDocumentPosition(b.el) & 4 ? -1 : 1));
+  for (const g of dateGroups(ordered, dateGroupName)) {
+    for (const f of g.fields) fields.splice(fields.indexOf(f), 1);
+    const first = g.fields[0];
+    const hints = { ...first.hints, required: g.fields.some((f) => f.hints?.required) };
+    add({ id: fieldId(first.el), kind: "date", el: first.el, mark: g.box, parts: g.parts, question: g.question, hints, driverId: "split_date" });
+  }
 }
 
 const PHONEISH = /\btel\b|phone|mobile|\bcell\b/i;

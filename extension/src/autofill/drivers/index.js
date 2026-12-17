@@ -22,6 +22,11 @@ export { select2, select2Source, select2Chosen, searchBoxOpen } from "./select2.
 export { shadowList, isListTrigger, listHosts, LIST_TRIGGER } from "./shadowList.js";
 export { workdayList } from "./workdayList.js";
 export { workdayPrompt, PROMPT_BOX, CHIP, CHIP_LIST } from "./workdayPrompt.js";
+// 085 B1, with the answer matcher's switch on only: a date box typed in its
+// own format, and a date asked in separate month / day / year boxes. Named in
+// the fill record by the box itself (`field.driverId`), never by DRIVERS.
+export { typedDate } from "./typedDate.js";
+export { splitDate, dateGroups, datePart, monthOf } from "./splitDate.js";
 
 /** In the order they're told apart: the most particular shape first. */
 export const DRIVERS = [workdayPrompt, shadowList, select2, icimsDrawn, rcSelect, workdayList, reactDatepicker, reactSelect];

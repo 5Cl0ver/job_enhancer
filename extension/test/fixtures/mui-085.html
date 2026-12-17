@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Apply: Route Planner at Harborview Transit</title>
+</head>
+<body>
+<!-- 085 B1: MUI X date markup as the library renders it.
+     - DatePicker (v6, input DOM): a text input with placeholder MM/DD/YYYY
+       that takes the date typed in that format; its calendar opens from a
+       button beside it (never clicked by Job Catcher).
+     - DateField (v7+, accessible DOM): a role=group of contenteditable
+       role=spinbutton sections, with a hidden proxy input; no driver works it
+       yet, so it is listed for the user ("unknown_widget").
+     The script keeps the typed date only when it reads as MM/DD/YYYY (as
+     MUI does). Invented company and questions. -->
+<h1>Route Planner</h1>
+<form id="application">
+  <label for="fn">First name</label><input id="fn" name="fn" type="text">
+  <label for="em">Email</label><input id="em" name="em" type="email">
+
+  <div class="MuiFormControl-root MuiTextField-root">
+    <label class="MuiFormLabel-root MuiInputLabel-root" data-shrink="true" for="mui-start" id="mui-start-label">When can you start?</label>
+    <div class="MuiInputBase-root MuiOutlinedInput-root MuiInputBase-formControl MuiInputBase-adornedEnd">
+      <input aria-invalid="false" autocomplete="off" id="mui-start" placeholder="MM/DD/YYYY" type="text" inputmode="text" class="MuiInputBase-input MuiOutlinedInput-input MuiInputBase-inputAdornedEnd" value="">
+      <div class="MuiInputAdornment-root MuiInputAdornment-positionEnd"><button class="MuiButtonBase-root MuiIconButton-root" tabindex="0" type="button" aria-label="Choose date"><svg class="MuiSvgIcon-root" focusable="false" aria-hidden="true" viewBox="0 0 24 24"></svg></button></div>
+    </div>
+  </div>
+
+  <div class="MuiFormControl-root MuiTextField-root">
+    <label class="MuiFormLabel-root MuiInputLabel-root" data-shrink="true" for="mui-grad" id="mui-grad-label">Expected graduation date</label>
+    <div class="MuiPickersInputBase-root MuiPickersOutlinedInput-root">
+      <div class="MuiPickersSectionList-root MuiPickersInputBase-sectionsContainer" role="group" aria-labelledby="mui-grad-label" contenteditable="false">
+        <span class="MuiPickersSectionList-section"><span class="MuiPickersSectionList-sectionContent" role="spinbutton" contenteditable="true" tabindex="0" aria-label="Month" aria-valuemin="1" aria-valuemax="12" aria-valuetext="Empty" aria-readonly="false" inputmode="numeric">MM</span><span class="MuiPickersInputBase-sectionAfter">/</span></span>
+        <span class="MuiPickersSectionList-section"><span class="MuiPickersSectionList-sectionContent" role="spinbutton" contenteditable="true" tabindex="-1" aria-label="Day" aria-valuemin="1" aria-valuemax="31" aria-valuetext="Empty" aria-readonly="false" inputmode="numeric">DD</span><span class="MuiPickersInputBase-sectionAfter">/</span></span>
+        <span class="MuiPickersSectionList-section"><span class="MuiPickersSectionList-sectionContent" role="spinbutton" contenteditable="true" tabindex="-1" aria-label="Year" aria-valuemin="0" aria-valuemax="9999" aria-valuetext="Empty" aria-readonly="false" inputmode="numeric">YYYY</span></span>
+      </div>
+      <input id="mui-grad" aria-hidden="true" tabindex="-1" class="MuiPickersInputBase-input" value="" style="position:absolute;opacity:0;pointer-events:none;width:100%;bottom:0;left:0;">
+    </div>
+  </div>
+
+  <button type="submit">Submit application</button>
+</form>
+<script>
+  // MUI keeps a typed date only when it reads in its own format.
+  var start = document.getElementById("mui-start");
+  start.addEventListener("blur", function () {
+    if (start.value && !/^(0[1-9]|1[0-2])\/(0[1-9]|[12]\d|3[01])\/\d{4}$/.test(start.value)) start.value = "";
+  });
+</script>
+</body>
+</html>

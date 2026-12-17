@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Apply: Night Dock Lead at Fernwick Freight</title>
+</head>
+<body>
+<!-- 085 B1: Headless UI v2 markup (RadioGroup, Switch) as its
+     docs render it: radios and switches drawn as divs / buttons with ARIA
+     roles only, no native inputs; the switch styled with Tailwind's
+     "data-[checked]:" class as the docs show (a class is never read as on).
+     The script does what the library does on a click (aria-checked moves).
+     Invented company and questions. -->
+<h1>Night Dock Lead</h1>
+<form id="application">
+  <label for="fn">First name</label><input id="fn" name="fn" type="text">
+  <label for="em">Email</label><input id="em" name="em" type="email">
+
+  <div role="radiogroup" aria-labelledby="headlessui-label-r1" id="headlessui-radiogroup-r0" data-headlessui-state="">
+    <label id="headlessui-label-r1">Which shift do you prefer?</label>
+    <div role="radio" aria-checked="false" tabindex="0" id="headlessui-radio-r2" aria-labelledby="headlessui-label-r3" data-headlessui-state=""><span id="headlessui-label-r3">Day shift</span></div>
+    <div role="radio" aria-checked="false" tabindex="-1" id="headlessui-radio-r4" aria-labelledby="headlessui-label-r5" data-headlessui-state=""><span id="headlessui-label-r5">Night shift</span></div>
+  </div>
+
+  <div class="field">
+    <label id="headlessui-label-r7" for="headlessui-switch-r6">Are you willing to relocate?</label>
+    <button id="headlessui-switch-r6" role="switch" type="button" tabindex="0" aria-checked="false" aria-labelledby="headlessui-label-r7" data-headlessui-state="" class="group relative inline-flex h-6 w-11 bg-gray-200 data-[checked]:bg-indigo-600"><span class="knob"></span></button>
+  </div>
+
+  <div class="field">
+    <label id="headlessui-label-r9" for="headlessui-switch-r8">I agree to the privacy policy</label>
+    <button id="headlessui-switch-r8" role="switch" type="button" tabindex="0" aria-checked="false" aria-labelledby="headlessui-label-r9" data-headlessui-state="" class="switch"><span class="knob"></span></button>
+  </div>
+
+  <button type="submit">Submit application</button>
+</form>
+<script>
+  // What Headless UI does on a click: the pressed radio is checked, the rest
+  // not; a switch flips.
+  document.body.addEventListener("click", function (e) {
+    var radio = e.target.closest && e.target.closest('[role="radio"]');
+    if (radio) {
+      radio.closest('[role="radiogroup"]').querySelectorAll('[role="radio"]').forEach(function (r) {
+        r.setAttribute("aria-checked", String(r === radio));
+        r.setAttribute("data-headlessui-state", r === radio ? "checked" : "");
+      });
+    }
+    var sw = e.target.closest && e.target.closest('[role="switch"]');
+    if (sw) {
+      var on = sw.getAttribute("aria-checked") !== "true";
+      sw.setAttribute("aria-checked", String(on));
+      sw.setAttribute("data-headlessui-state", on ? "checked" : "");
+    }
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Apply: Forklift Operator at Larkspur Logistics</title>
+</head>
+<body>
+<!-- 085 B1: Radix Primitives markup (Checkbox, Switch) as the library
+     renders it: a button with role checkbox or switch, aria-checked and
+     data-state, named by a label "for" it, with its hidden "bubble" input
+     (aria-hidden, tabindex -1) beside it: never a box of its own. Plus a
+     group of checkboxes under a named role=group. The script does what the
+     library does on a click. Invented company and questions. -->
+<h1>Forklift Operator</h1>
+<form id="application">
+  <label for="fn">First name</label><input id="fn" name="fn" type="text">
+  <label for="em">Email</label><input id="em" name="em" type="email">
+
+  <div class="row">
+    <button type="button" role="checkbox" aria-checked="false" data-state="unchecked" value="on" id="radix-r1" class="CheckboxRoot"></button>
+    <input type="checkbox" aria-hidden="true" tabindex="-1" value="on" style="transform: translateX(-100%); position: absolute; pointer-events: none; opacity: 0; margin: 0px; width: 25px; height: 25px;">
+    <label class="Label" for="radix-r1">Do you hold a current forklift certification?</label>
+  </div>
+
+  <div class="row">
+    <label class="Label" for="radix-r2">Can you work weekends?</label>
+    <button type="button" role="switch" aria-checked="false" data-state="unchecked" value="on" id="radix-r2" class="SwitchRoot"><span data-state="unchecked" class="SwitchThumb"></span></button>
+    <input type="checkbox" aria-hidden="true" tabindex="-1" value="on" style="transform: translateX(-100%); position: absolute; pointer-events: none; opacity: 0; margin: 0px; width: 42px; height: 25px;">
+  </div>
+
+  <div role="group" aria-labelledby="langs-label" class="group">
+    <p id="langs-label">Which languages do you speak?</p>
+    <div class="row"><button type="button" role="checkbox" aria-checked="false" data-state="unchecked" id="radix-r3"></button><label for="radix-r3">English</label></div>
+    <div class="row"><button type="button" role="checkbox" aria-checked="false" data-state="unchecked" id="radix-r4"></button><label for="radix-r4">Spanish</label></div>
+    <div class="row"><button type="button" role="checkbox" aria-checked="false" data-state="unchecked" id="radix-r5"></button><label for="radix-r5">French</label></div>
+  </div>
+
+  <div class="row">
+    <button type="button" role="checkbox" aria-checked="false" data-state="unchecked" id="radix-r6"></button>
+    <label for="radix-r6">I certify that the information above is true and complete</label>
+  </div>
+
+  <button type="submit">Submit application</button>
+</form>
+<script>
+  // What Radix does on a click: the box flips, its data-state and its hidden copy follow.
+  document.body.addEventListener("click", function (e) {
+    var box = e.target.closest && e.target.closest('[role="checkbox"], [role="switch"]');
+    if (!box || box.tagName === "INPUT") return;
+    var on = box.getAttribute("aria-checked") !== "true";
+    box.setAttribute("aria-checked", String(on));
+    box.setAttribute("data-state", on ? "checked" : "unchecked");
+    var twin = box.parentElement.querySelector('input[aria-hidden="true"]');
+    if (twin) twin.checked = on;
+  });
+</script>
+</body>
+</html>
