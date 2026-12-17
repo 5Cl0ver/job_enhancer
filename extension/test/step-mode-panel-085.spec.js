@@ -135,8 +135,8 @@ describe("One page at a time: the Next page button", () => {
     expect(b.textContent).toContain("Next page");
     expect(host.textContent).toContain("Never Submit");
     await click(b);
-    expect(sendMessage).toHaveBeenCalledTimes(1);
-    expect(sendMessage).toHaveBeenCalledWith({ type: "nextPage", tabId: 9, frameId: 4 });
+    // Pressed once (086 C's review only reads its list: "reviewGet").
+    expect(sendMessage.mock.calls.filter(([m]) => m.type !== "reviewGet")).toEqual([[{ type: "nextPage", tabId: 9, frameId: 4 }]]);
   });
 
   it("not ready: why instead of the button (\"2 boxes need you first\")", async () => {

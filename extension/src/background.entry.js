@@ -24,8 +24,9 @@ import { createFillPresence } from "./background/fillPresence.js";
 import { createTrusted } from "./background/trusted.js";
 import { QUEUE_KEY as FILL_RECORDS_KEY, createFillRecords } from "./background/fillRecords.js";
 import { createSuggester } from "./background/suggest.js";
-import { SEEN_PREFIX, createFillAssist } from "./background/fillAssist.js";
+import { SEEN_PREFIX, createFillAssist, seenKey } from "./background/fillAssist.js";
 import { createEssayDraft } from "./background/essayDraft.js";
+import { createReviewLog } from "./background/reviewLog.js";
 import { hintsFor } from "./autofill/classify/suggestHint.js";
 import { createConnect } from "./background/connect.js";
 import { APPLY_ALARM, createApplyRun } from "./background/applyRun.js";
@@ -1102,8 +1103,33 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && "je_autofill" in changes && changes.je_autofill.newValue?.email !== changes.je_autofill.oldValue?.email) {
     suggester.forget(null);
     fillAssist.forget(null);
+    // Nor the application's review (086 C), nor whether it's on for this account.
+    reviewLog.clearAll().catch(() => {});
+    chrome.storage.session.remove(REVIEW_SWITCH_KEY).catch(() => {});
   }
 });
+
+// The application's review (spec 086 C, background/reviewLog.js): every box
+// filled on every page of one application and where its answer came from,
+// kept in this browser's session storage only, for the panel's "Review this
+// application". Behind the app's `review_sources` switch (asked once, kept
+// for 30 minutes). Nothing here presses anything.
+const reviewLog = createReviewLog({ storage: chrome.storage.session });
+const REVIEW_SWITCH_KEY = "je_review_switch";
+const REVIEW_SWITCH_MS = 30 * 60_000;
+chrome.tabs.onRemoved.addListener((tabId) => reviewLog.forget(tabId).catch(() => {}));
+async function reviewOn() {
+  const email = String((await chrome.storage.local.get("je_email")).je_email || "").toLowerCase();
+  const { [REVIEW_SWITCH_KEY]: held } = await chrome.storage.session.get(REVIEW_SWITCH_KEY).catch(() => ({}));
+  if (held && held.email === email && Date.now() - held.at < REVIEW_SWITCH_MS) return held.on === true;
+  const token = await getValidToken();
+  if (!token) return false;
+  const res = await fetchWithTimeout(`${cfg.API_BASE}/v1/review/switch`, { headers: { Authorization: `Bearer ${token}` } }, 10_000).catch(() => null);
+  if (!res) return held?.email === email && held.on === true; // the app asleep: what it last said
+  const on = res.ok && (await res.json().catch(() => null))?.on === true;
+  await chrome.storage.session.set({ [REVIEW_SWITCH_KEY]: { on, email, at: Date.now() } }).catch(() => {});
+  return on;
+}
 
 const fillRecords = createFillRecords({
   store: {
@@ -3695,6 +3721,51 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // step is left, then sent once. Only from a page's own reader.
         if (sender.tab?.id != null) await fillRecords.keep(sender.tab.id, sender.frameId ?? 0, msg);
         sendResponse({ ok: true });
+      } else if (msg.type === "reviewBoxes") {
+        // What a step's boxes show now (086 C, autofill/reviewSnap.js): into
+        // the application's review log, keyed by the job picked for the fill
+        // (else the host). The AI's reading of this step goes with it.
+        const tabId = sender.tab?.id;
+        const frame = sender.frameId ?? 0;
+        if (tabId != null && sender.tab?.url && (await reviewOn().catch(() => false))) {
+          const { [seenKey(tabId)]: seen } = await chrome.storage.session.get(seenKey(tabId)).catch(() => ({}));
+          await reviewLog
+            .note(tabId, {
+              savedJobId: fillJobs.get(tabId)?.saved_job_id || null,
+              url: sender.tab.url,
+              title: typeof msg.step === "string" && msg.step ? msg.step : String(sender.tab.title || ""),
+              step: typeof msg.step === "string" ? msg.step : "",
+              frame,
+              boxes: Array.isArray(msg.boxes) ? msg.boxes.slice(0, 150) : [],
+              hiddenFrames: frame === 0 ? Number(msg.hiddenFrames) || 0 : 0,
+              aiSeen: seen && (seen.frameId ?? 0) === frame ? seen : null,
+            })
+            .catch(() => null);
+          chrome.runtime.sendMessage({ type: "reviewChanged", tabId }).catch(() => {});
+        }
+        sendResponse({ ok: true });
+      } else if (msg.type === "reviewGet") {
+        // The panel's Review (086 C): the tab's application, every page.
+        if (!fromExtension(sender) || msg.tabId == null) {
+          sendResponse({ ok: false });
+          return;
+        }
+        const on = await reviewOn().catch(() => false);
+        sendResponse({ ok: true, on, record: on ? await reviewLog.forTab(msg.tabId).catch(() => null) : null });
+      } else if (msg.type === "reviewVerdict") {
+        // "Right" / "Not the same question" on a row reusing the user's own
+        // earlier answer (086 C): kept on the row, and said to the box's frame
+        // (086 A's meaning link, "meaningVerdict") while that page is on show.
+        if (!fromExtension(sender) || msg.tabId == null) {
+          sendResponse({ ok: false });
+          return;
+        }
+        const verdict = msg.verdict === "right" || msg.verdict === "not_same" ? msg.verdict : null;
+        const box = verdict ? await reviewLog.verdict(msg.tabId, { page: Number(msg.page) || 0, id: String(msg.id || ""), frame: Number(msg.frame) || 0 }, verdict).catch(() => null) : null;
+        if (box && msg.current === true) {
+          chrome.tabs.sendMessage(msg.tabId, { type: "meaningVerdict", id: box.id, verdict, question: box.question }, { frameId: box.frame }).catch(() => {});
+        }
+        sendResponse({ ok: !!box });
       } else if (msg.type === "fillStatus") {
         // One page at a time (085): the frame that holds the Next page button
         // is the one its press goes to.

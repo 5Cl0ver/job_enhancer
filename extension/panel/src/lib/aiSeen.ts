@@ -73,3 +73,12 @@ export function postingLine(p: AiSeenData["posting"]): string {
   if (p.source === "page") return p.title ? `This page's posting “${p.title}”` : "This page's posting";
   return "No job posting was sent";
 }
+
+/**
+ * "What the AI saw" for one step of an application's review (086 C): the
+ * reading kept with that page of the review log (background/reviewLog.js),
+ * so a guess on page 1 still opens what was sent for page 1 at the end.
+ */
+export function seenForPage(page: { ai_seen?: unknown } | null | undefined): AiSeenData | null {
+  return page ? readSeen(page.ai_seen) : null;
+}

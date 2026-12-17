@@ -396,7 +396,7 @@ export function Apply({
         <StatusLine presence={fill.presence} busy={busy} filledNow={entries.length} needNow={needYou.length} onlyYouNow={needYou.filter((n) => n.personal || n.only_you).length} alreadyNow={already.length} tabId={tab.id} />
         {/* One page at a time (085): asked once on a multi-step application, then the Next page button. */}
         {doneStatus?.phase === "done" && doneStatus.next && !filling && <StepModeAsk />}
-        {doneStatus?.phase === "done" && <NextPage next={doneStatus.next} tabId={tab.id} filling={filling} />}
+        {doneStatus?.phase === "done" && <NextPage next={doneStatus.next} tabId={tab.id} filling={filling} going={doneStatus.going} reviewPage={review} />}
         {/* The choice above says whose files: no second line about it. */}
         {work.on ? (
           <WorkChoiceLine work={work} />

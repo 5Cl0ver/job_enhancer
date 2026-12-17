@@ -11,6 +11,7 @@ import { FillScoreCard } from "@/components/admin/FillScoreCard";
 import { ProfileMatcherCard } from "@/components/admin/ProfileMatcherCard";
 import { EssayDraftsCard } from "@/components/admin/EssayDraftsCard";
 import { WorkExperienceCard } from "@/components/admin/WorkExperienceCard";
+import { ReviewSourcesCard } from "@/components/admin/ReviewSourcesCard";
 import { TestPagesCard } from "@/components/admin/TestPagesCard";
 import { SignupTrendChart } from "@/components/admin/SignupTrendChart";
 import { useAdminStats } from "@/hooks/useAdmin";
@@ -86,6 +87,7 @@ function AdminDashboard() {
           <ProfileMatcherCard />
           <EssayDraftsCard />
           <WorkExperienceCard />
+          <ReviewSourcesCard />
           <TestPagesCard />
         </>
       )}
