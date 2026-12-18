@@ -91,6 +91,21 @@ HELPERS = {
 }
 HEALTH_KEY = "ai_model_health"
 OK, EOL, FAILING = "ok", "eol", "failing"
+# 090 FR-201: a model that timed out is skipped for this long (per process),
+# so a dead first model doesn't eat every call's deadline.
+SLOW_FOR_S = 600.0
+_SLOW: dict[str, float] = {}
+
+
+def mark_slow(model: str | None) -> None:
+    if model:
+        _SLOW[model] = time.monotonic() + SLOW_FOR_S
+
+
+def _is_slow(model: str) -> bool:
+    until = _SLOW.get(model)
+    return until is not None and until > time.monotonic()
+
 
 # Tests swap in a fake (httpx.MockTransport): no test ever reaches NVIDIA.
 _transport: httpx.AsyncBaseTransport | None = None
@@ -469,9 +484,15 @@ async def post_chat(
             retry_after=r.headers.get("Retry-After"),
         )
     try:
-        content = r.json()["choices"][0]["message"].get("content")
+        choice = r.json()["choices"][0]
+        content = choice["message"].get("content")
+        finish = choice.get("finish_reason")
     except (ValueError, KeyError, IndexError, TypeError, AttributeError):
         raise _NextModel("unreadable reply") from None
+    # 090 FR-202: a reasoning model that spent every token thinking answers
+    # nothing, cut off for length: the next model, never "junk, stop".
+    if not str(content or "").strip() and finish == "length":
+        raise _NextModel("cut off thinking")
     return str(content or "")
 
 
@@ -761,7 +782,9 @@ async def ask(
                     )
             except TimeoutError:
                 # Past the deadline: a model may still have answered (and
-                # been paid), so nothing is given back.
+                # been paid), so nothing is given back. The model it was
+                # waiting on is skipped for a while (090 FR-201).
+                mark_slow(tried.get("current"))
                 logger.info("Smart boost %s: past its %ss deadline", helper, deadline_s)
                 why["why"] = "timeout"
                 return None
@@ -800,11 +823,16 @@ def _validate(data: Any, schema: type[T]) -> T | None:
 
 async def models_to_try(db: AsyncSession) -> list[str]:
     """The configured models in order, leaving out any the daily check found
-    retired (unless every one is: then all, in case it came back)."""
+    retired or failing, and any that timed out in the last ``SLOW_FOR_S``
+    (090 FR-201). Never empty: when every one is left out, the ones not
+    retired (or all, in case one came back)."""
     models = settings.nvidia_models
     health = await model_health(db)
-    alive = [m for m in models if (health.get(m) or {}).get("state") != EOL]
-    return alive or models
+    state = {m: (health.get(m) or {}).get("state") for m in models}
+    not_gone = [m for m in models if state[m] != EOL]
+    working = [m for m in not_gone if state[m] != FAILING]
+    fast = [m for m in working if not _is_slow(m)]
+    return fast or working or not_gone or models
 
 
 async def models_in_order() -> list[str]:
@@ -845,6 +873,7 @@ async def _ask_models(
             logger.info("Smart boost %s: the shared AI bucket is empty, stop", helper)
             break
         seen["sent"] = True
+        seen["current"] = model
         t0 = time.monotonic()
         try:
             text = await post_chat(
@@ -857,6 +886,8 @@ async def _ask_models(
             )
         except _NextModel as exc:
             timed_out = timed_out or exc.timed_out
+            if exc.timed_out:
+                mark_slow(model)
             logger.info("Smart boost %s: model=%s %s, next", helper, model, exc.why)
             continue
         except _Stop as exc:

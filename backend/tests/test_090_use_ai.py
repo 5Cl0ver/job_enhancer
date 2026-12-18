@@ -1,0 +1,228 @@
+"""Spec 090 US2: Use AI works and only shows where it can help (T201-T206).
+
+A fake NVIDIA (httpx.MockTransport) answers; no test reaches the network.
+Made-up wordings and a made-up résumé only.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from app.config import settings
+from app.models.usage import AppSetting
+from app.services import ai_answer, ai_boost
+from app.services import essay_draft as ed
+
+CASES = json.loads(
+    (
+        Path(__file__).resolve().parents[2]
+        / "specs"
+        / "090-grok-097"
+        / "ai-refuse-cases.json"
+    ).read_text(encoding="utf-8")
+)
+
+
+# ── T205 (FR-205): one refusal list, at 100% ─────────────────────────────
+@pytest.mark.parametrize("case", CASES["refuse"], ids=lambda c: c["q"][:50])
+def test_fixture_refused(case):
+    assert ai_answer.refuse_topic(case["q"], case.get("options") or []), case
+
+
+@pytest.mark.parametrize("case", CASES["allow"], ids=lambda c: c["q"][:50])
+def test_fixture_allowed(case):
+    assert ai_answer.refuse_topic(case["q"], case.get("options") or []) is None, case
+    assert ed.refuse_reason(case["q"]) is None, case
+
+
+def test_fixture_size():
+    assert len(CASES["refuse"]) >= 100 and len(CASES["allow"]) >= 60
+
+
+# ── T206 (FR-206): refusals name their topic ─────────────────────────────
+@pytest.mark.parametrize(
+    "question,topic",
+    [
+        ("What are your salary expectations?", "pay"),
+        ("Will you require visa sponsorship?", "work_rights"),
+        ("Have you ever been convicted of a felony?", "background"),
+        ("What is your gender?", "self_id"),
+        ("How did you hear about us?", "how_heard"),
+        ("Please double-check all the information provided above", "acknowledgement"),
+        ("Phone number", "contact"),
+    ],
+)
+def test_refusal_topic(question, topic):
+    assert ai_answer.refuse_topic(question) == topic
+
+
+# ── T204 (FR-204): grounding without false employers ─────────────────────
+RESUME = (
+    "Robin Vale. Software Engineer at Northwind Traders 2021-2025. Built React "
+    "and Python services. B.S. Computer Science, State University."
+)
+POSTING = (
+    "Socure is the leader in digital identity verification and fraud "
+    "prevention. Join our Platform team building APIs."
+)
+ALLOW = [
+    "Why do you want to work at Socure?",
+    "Software Engineer",
+    "Socure",
+    POSTING,
+    RESUME,
+]
+
+
+@pytest.mark.parametrize(
+    "draft",
+    [
+        "I want to join Socure's mission to stop fraud.",
+        "I'm excited to join Socure’s Platform team.",
+        "I have worked on Distributed Systems and want to grow at Socure.",
+        "I learned a lot from Day One at Northwind Traders.",
+        "Joining Socure would let me apply my B.S. in Computer Science.",
+    ],
+)
+def test_no_false_employer(draft):
+    assert not [u.text for u in ed.ungrounded(draft, ALLOW) if u.employer]
+
+
+@pytest.mark.parametrize(
+    "draft,name",
+    [
+        ("I worked at Acme Corp on payments.", "Acme Corp"),
+        ("I studied at Riverside University.", "Riverside University"),
+        ("Before this I was at Globex Systems.", "Globex Systems"),
+    ],
+)
+def test_made_up_employer_still_fails(draft, name):
+    assert name in [u.text for u in ed.ungrounded(draft, ALLOW) if u.employer]
+
+
+# ── T203 (FR-203): deadlines ─────────────────────────────────────────────
+def test_deadlines_and_floors():
+    assert ai_answer.DEADLINE_S == 25.0
+    assert ed.DEADLINE_S == 35.0
+    assert ai_answer.TOKEN_FLOOR >= 1500
+    assert ed.TOKEN_FLOOR >= 3000
+
+
+@pytest.mark.asyncio
+async def test_essay_retry_keeps_full_deadline():
+    seen: list[float] = []
+
+    class Reply:
+        def __init__(self, draft):
+            self.draft = draft
+
+    replies = [Reply("I worked at Acme Corp."), Reply("I built React services.")]
+
+    async def ask(msgs, deadline_s):
+        seen.append(deadline_s)
+        return replies.pop(0), "ok"
+
+    msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]
+    out = await ed.write(ask, msgs, ALLOW, company="Socure")
+    assert out.status == ed.OK
+    assert seen == [ed.DEADLINE_S, ed.DEADLINE_S]
+
+
+# ── T201 / T202: a dead or thinking model is skipped ─────────────────────
+class Fake:
+    """Model one times out (or thinks itself out of tokens); two answers."""
+
+    def __init__(self, first: str):
+        self.first = first
+        self.models: list[str] = []
+        self.max_tokens: list[int] = []
+
+    async def handler(self, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        self.models.append(body["model"])
+        self.max_tokens.append(body["max_tokens"])
+        if body["model"] == "vendor/one":
+            if self.first == "timeout":
+                raise httpx.ReadTimeout("slow")
+            if self.first == "length":
+                choice = {"message": {"content": ""}, "finish_reason": "length"}
+                return httpx.Response(200, json={"choices": [choice]})
+        msg = {"role": "assistant", "content": json.dumps({"text": "Hello"})}
+        return httpx.Response(
+            200, json={"choices": [{"message": msg, "finish_reason": "stop"}]}
+        )
+
+
+@pytest.fixture
+def two_models(engine, monkeypatch):
+    factory = async_sessionmaker(bind=engine, expire_on_commit=False, autoflush=False)
+    monkeypatch.setattr(ai_boost, "_sessions", lambda: factory)
+    monkeypatch.setattr(settings, "nvidia_models_raw", "vendor/one,vendor/two")
+    monkeypatch.setattr(settings, "nvidia_model", "")
+    monkeypatch.setattr(settings, "nvidia_api_key", "test")
+
+
+async def _ask(db_session, fake, monkeypatch):
+    monkeypatch.setattr(ai_boost, "_transport", httpx.MockTransport(fake.handler))
+    return await ai_boost._ask_models(
+        db_session,
+        "ai_answer",
+        [{"role": "user", "content": "q"}],
+        ai_answer.AnswerReply,
+        1500,
+        retry_junk=False,
+    )
+
+
+@pytest.mark.asyncio
+async def test_timed_out_model_is_skipped_next_time(
+    db_session, two_models, monkeypatch
+):
+    fake = Fake("timeout")
+    answer, model, timed_out = await _ask(db_session, fake, monkeypatch)
+    assert answer is not None and model == "vendor/two" and timed_out
+    fake.models.clear()
+    answer, model, _ = await _ask(db_session, fake, monkeypatch)
+    assert model == "vendor/two"
+    assert fake.models == ["vendor/two"]  # the slow one isn't asked again
+
+
+@pytest.mark.asyncio
+async def test_failing_model_is_skipped(db_session, two_models, monkeypatch):
+    db_session.add(
+        AppSetting(
+            key=ai_boost.HEALTH_KEY,
+            value={"vendor/one": {"state": ai_boost.FAILING}},
+        )
+    )
+    await db_session.commit()
+    assert await ai_boost.models_to_try(db_session) == ["vendor/two"]
+
+
+@pytest.mark.asyncio
+async def test_all_failing_still_tries(db_session, two_models):
+    db_session.add(
+        AppSetting(
+            key=ai_boost.HEALTH_KEY,
+            value={
+                m: {"state": ai_boost.FAILING} for m in ("vendor/one", "vendor/two")
+            },
+        )
+    )
+    await db_session.commit()
+    assert await ai_boost.models_to_try(db_session) == ["vendor/one", "vendor/two"]
+
+
+@pytest.mark.asyncio
+async def test_empty_reply_cut_for_length_goes_to_next_model(
+    db_session, two_models, monkeypatch
+):
+    fake = Fake("length")
+    answer, model, _ = await _ask(db_session, fake, monkeypatch)
+    assert answer is not None and model == "vendor/two"
+    assert fake.models == ["vendor/one", "vendor/two"]

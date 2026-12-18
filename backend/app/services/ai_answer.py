@@ -45,10 +45,9 @@ from app.config import settings
 from app.models.resume import Resume
 from app.models.saved_job import SavedJob
 from app.models.user import User
-from app.services import ai_boost, allowance, essay_switch
+from app.services import ai_boost, ai_never, allowance, essay_switch
 from app.services import essay_draft as ed
 from app.services import fill_assist as fa
-from app.services.answer_suggest import never_sent
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +61,12 @@ OPTION_CHARS = 100
 MAX_OPTIONS = 40
 DEFAULT_LIMIT = 300
 MAX_LIMIT = 2000
-DEADLINE_S = 12.0
+# 090 FR-203: room for a reasoning model (and a dead first one skipped).
+DEADLINE_S = 25.0
+# 090 FR-202: a reasoning model thinks first; too few tokens answer nothing.
+TOKEN_FLOOR = 1500
+# Each model's own limit (a thinking model needs more than 8 s, 090 T207).
+MODEL_TIMEOUT_S = 12.0
 
 OK = ed.OK
 NO_JOB = ed.NO_JOB
@@ -103,22 +107,31 @@ def value_bearing(text: object) -> bool:
 _RATE_VERB = re.compile(r"\brate (?=your(?:self)?\b)", re.I)
 
 
-def refuse_reason(question: str | None, options: Sequence[str] = ()) -> str | None:
-    """Why this box never gets an AI suggestion, or None. Unsure: refused."""
+def refuse_topic(question: str | None, options: Sequence[str] = ()) -> str | None:
+    """What this box asks that never gets an AI suggestion (090 FR-206:
+    "pay", "work_rights", "how_heard", "contact"…), or None. Unsure:
+    refused. The same list as Job Catcher's (``ai_never``, FR-205)."""
     q = _RATE_VERB.sub("assess ", " ".join(str(question or "").split()))
-    why = ed.refuse_reason(q)
+    why = ed.refuse_topic(q)
     if why:
         return why
     if _CONTACT.search(q):
         return "contact"
     opts = [" ".join(str(o or "").split()) for o in options or ()]
+    opts = [o for o in opts if o]
     if value_bearing(q) or any(value_bearing(o) for o in opts):
         return "private"
-    if never_sent(q, opts):
-        return "private"
-    if any(ed.refuse_reason(o) == "private" for o in opts if o):
+    hit = ai_never.choices_topic(opts)
+    if hit:
+        return hit
+    if any(ed.refuse_reason(o) == "private" for o in opts):
         return "private"
     return None
+
+
+def refuse_reason(question: str | None, options: Sequence[str] = ()) -> str | None:
+    """Why this box never gets an AI suggestion, or None (``refuse_topic``)."""
+    return refuse_topic(question, options)
 
 
 def same(a: str, b: str) -> bool:
@@ -254,6 +267,8 @@ class AnswerOut:
     offer: dict | None = None
     why: str | None = None
     cached: bool = False
+    # 090 FR-206: what a refused question asks ("pay", "how_heard"…).
+    topic: str | None = None
 
 
 def cache_key(user_id, job_id, resume_text: str, question: str, options) -> str:
@@ -307,8 +322,9 @@ async def suggest(
         return AnswerOut(OFF, why="switch")
     options = [fa.clean(o, OPTION_CHARS) for o in options or () if fa.clean(o, 1)]
     options = list(dict.fromkeys(options))[:MAX_OPTIONS]
-    if refuse_reason(question, options):
-        return AnswerOut(REFUSED, why="question")
+    topic = refuse_topic(question, options)
+    if topic:
+        return AnswerOut(REFUSED, why="question", topic=topic)
     if await gate(db, user):
         return AnswerOut(OFF, why="ai")
     if saved_job_id is None:
@@ -376,11 +392,12 @@ async def suggest(
         HELPER,
         messages,
         AnswerReply,
-        max_tokens=min(800, limit // 3 + 120),
+        max_tokens=max(TOKEN_FLOOR, limit // 3 + 120),
         deadline_s=DEADLINE_S,
         cache=False,
         status=status,
         retry_junk=False,
+        model_timeout_s=MODEL_TIMEOUT_S,
     )
     if reply is None:
         why = status.get("why") or "failed"

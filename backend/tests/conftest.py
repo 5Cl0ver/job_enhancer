@@ -173,6 +173,17 @@ def _no_github_releases():
 
 
 @pytest.fixture(autouse=True)
+def _no_slow_models_carried():
+    """A model a test timed out is skipped for ten minutes (090 FR-201):
+    never into the next test."""
+    from app.services import ai_boost
+
+    ai_boost._SLOW.clear()
+    yield
+    ai_boost._SLOW.clear()
+
+
+@pytest.fixture(autouse=True)
 def _no_real_database_for_server_errors(monkeypatch):
     """A 500 in a test is kept by ``catch_server_error`` in a session of its
     own (``AsyncSessionLocal``): with a real DATABASE_URL in .env that would
