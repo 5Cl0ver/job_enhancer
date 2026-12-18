@@ -199,6 +199,82 @@ one-tap Undo. Sensitive fills are always flagged.
 - SC-10. AI mapping: boxes read right ≥ 80% on the 15 labeled pages, 0 AI
   fills, wrong AI cards ≤ 5%.
 
+## Added 2026-12-17 (owner): Use AI on any question, and résumé entry help (PR 7)
+
+The owner asked for two more AI helps. Both follow the rules above: the AI
+only suggests, the user's tap fills, and the app works fully without them.
+
+### US8. "Use AI" on any question (P2)
+
+Every question row in the panel's list gets a **Use AI** button, not only
+essays (086 B's "Write a draft" stays on essay rows). The AI writes a short
+answer, or picks one of the box's own choices, from three things only: the
+saved job's posting, the résumé confirmed for that job, and the user's saved
+answers that `need_to_know` allows. The user reads it, can edit it, and taps
+**Use it**. Nothing goes in a box before that tap.
+
+Acceptance:
+- No button, and no AI call when asked anyway, for pay, work authorization
+  and sponsorship, background and criminal checks, age, self-ID, health,
+  secrets (passwords, SSN, government IDs, bank, date of birth), contact
+  details, signatures and attestations. A box whose choices say any of
+  these (a list of genders, of pay bands) is refused too.
+- A choice box: the suggestion is exactly one of the page's own choices, or
+  nothing ("Couldn't pick one of its choices"). Never a new choice.
+- A typed box: names, numbers and acronyms the posting, the résumé and the
+  facts don't hold are listed to check. A made-up employer or school: no
+  suggestion.
+- No job picked: "Pick the job first". No résumé confirmed for the job: one
+  tap to use the main résumé, as in 086 B.
+
+### US9. AI help for "enter your résumé" pages (P2)
+
+When the rules (085 C/E) cannot place the confirmed résumé's jobs and
+schools on a work history or education page (odd layouts, one box per
+bullet, "Title and company" in one box, dates in one box), the panel shows
+**Place my résumé with AI**. The AI sees only the page outline (each left
+box's label, kind and section; never a value, never a choice list) and the
+parsed résumé's entries. It answers which entry and which part of it goes in
+each box. The app builds every value itself from the parsed résumé, so the
+AI never writes a value. The user sees each box with its proposed value and
+taps **Use** (or **Use all**).
+
+Acceptance:
+- A proposal for a box the outline doesn't hold, a part the résumé doesn't
+  have, or a value that fits none of a list's own choices is dropped.
+- Each box gets at most one proposal; a résumé part goes to at most one box.
+- Sensitive, secret and file boxes are never in the outline.
+- Nothing is filled before the tap.
+
+### Requirements (PR 7)
+
+- FR-23. `POST /v1/answers/ai-answer` (US8) and `POST
+  /v1/answers/history-help` (US9). Every outcome is a status (`ok`,
+  `no_job`, `needs_tap`, `refused`, `off`, `ai_failed`, `limit`,
+  `no_history`), never an error, except another person's job or résumé
+  (404).
+- FR-24. Both sit behind the `essay_drafts` switch (pilot = the owner by
+  default, the admin can change it), its AI part, the server's AI writing
+  flag and the person's Smart boost. Off: no button, no call.
+- FR-25. Both go through `ai_boost.ask` (the shared AI bucket of PR 1) and
+  share one daily limit of 60 a person (the owner too). A failed call is
+  refunded.
+- FR-26. What goes to the AI is sealed as in 086 B: `strip_pii` with the
+  user's name, email, phone and address, the posting's steering sentences
+  cut, question and labels treated as data. A résumé file name is never sent.
+- FR-27. The résumé help reads the résumé's stored reading
+  (`parsed_history`) only. It never reads the résumé again or writes to it.
+- FR-28. Job Catcher hides both buttons on refused boxes; the server checks
+  again. A suggestion is put in only by the user's tap (`useText`, origin
+  `ai_answer`, `ai_answer_edited` or `ai_history`), and Keep going never
+  uses one.
+
+### Success criteria (PR 7)
+
+- SC-11. 0 AI calls for refused questions (each refused family tested).
+- SC-12. 0 values in what is sent for the résumé help's outline; 0 AI-written
+  values filled (every value is built from the parsed résumé).
+
 ## Out of scope
 
 - Bot walls, Oracle's code login.

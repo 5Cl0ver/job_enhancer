@@ -181,6 +181,34 @@ Rules for every task:
 - [ ] T608 One real-key run on the 15 labeled pages: boxes read right ≥ 80%,
   0 AI fills, wrong AI cards ≤ 5%.
 
+## PR 7: Use AI on any question + résumé entry help (`087-7-use-ai-anywhere`)
+
+- [ ] T701 Add US8, US9, FR-23 to FR-28 and SC-11, SC-12 to spec.md.
+- [ ] T702 [US8] Tests: every refused family (pay, work rights, background,
+  age, self-ID, health, secrets, contact details, signatures, a refused
+  choice list) gets `refused` with 0 AI calls. Then `refuse_reason` in
+  `services/ai_answer.py`.
+- [ ] T703 [US8] Tests: the AI sees this job's posting, its confirmed
+  résumé and need-to-know facts, never the main résumé, another job's
+  posting, the name, email, phone or address. A pick not among the choices
+  is `ai_failed`. A made-up employer is `ai_failed`. Switch off: `off`, 0
+  calls. Then `ai_answer.suggest` and `POST /v1/answers/ai-answer`.
+- [ ] T704 [US9] Tests: the outline sent holds labels, kinds and sections
+  only (no choices, no values); proposals for unknown boxes, unknown parts,
+  a part used twice or a value no choice fits are dropped; every value is
+  built from `parsed_history`; no reading means `no_history` with 0 calls.
+  Then `services/history_help.py` and `POST /v1/answers/history-help`.
+- [ ] T705 [US8] [US9] vitest: the background clients (`background/aiAnswer.js`)
+  never send a refused question, send no values in the outline, and return a
+  status on every failure. Panel tests: Use AI on a short row, Use it is the
+  only write; Place my résumé with AI lists proposals, Use and Use all write.
+- [ ] T706 Session: a left box in a job or school block says its section and
+  block on its row; `useText` keeps the AI origins (vitest).
+- [ ] T707 e2e on a recorded page: Use AI fills only after Use it; never on
+  the pay box.
+- [ ] T708 One real-key check (`scripts/check_ai_answer.py`): employer
+  wordings and a made-up résumé only, never the production database.
+
 ## Release
 
 - [ ] T900 Run the blind set once. 0 wrong fills.
