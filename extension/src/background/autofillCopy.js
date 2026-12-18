@@ -84,6 +84,22 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh, onRu
   let generation = 0;
   // Cover-letter fetches under way (spec 031): never kept after they land.
   const lettersInFlight = new Map();
+  // Résumés asked to be read into work history this browser session (090 FR-503).
+  const readAsked = new Set();
+
+  /**
+   * The bundle says the usual résumé isn't read into work history yet
+   * (`history_pending`): ask the app to read it now (once a session), so
+   * Add Position / Add Education rows have something to fill next press.
+   */
+  async function readPending(headers, b) {
+    const id = b?.history_pending === true && b?.resume?.id ? String(b.resume.id) : "";
+    if (!id || readAsked.has(id)) return false;
+    readAsked.add(id);
+    const res = await wakeFetch(`${api}/v1/autofill/resumes/${encodeURIComponent(id)}/read`, { method: "POST", headers }).catch(() => null);
+    if (!res?.ok) readAsked.delete(id);
+    return !!res?.ok;
+  }
 
   async function fetchResume(headers, meta, gen) {
     const { [RESUME]: cached } = await chrome.storage.local.get(RESUME);
@@ -140,6 +156,7 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh, onRu
       if (!res.ok) return false;
       const b = await res.json();
       if (gen !== generation) return false; // signed out meanwhile
+      await readPending(headers, b).catch(() => {});
       // Is the app's free AI writing on (spec 041)? Said every time.
       const aiWriting = b.ai_writing === true;
       // Is this person's Smart boost on (spec 060 B)? Quick-card suggestions are asked for only then.

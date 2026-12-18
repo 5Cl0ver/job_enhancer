@@ -19,6 +19,7 @@ import { send } from "@/lib/chrome";
 import { CHOICE_KINDS, historyNeeds } from "@/lib/quickCards";
 import type { FillNeed } from "@/lib/store";
 import { useEssayOn } from "@/components/EssayDraft";
+import { AI_WAIT, AiSaidLine, aiSaid } from "@/components/AiSaid";
 
 type Status = "ok" | "no_job" | "needs_tap" | "refused" | "off" | "ai_failed" | "limit" | "no_history";
 
@@ -33,6 +34,8 @@ interface AnswerReply {
   text?: string;
   flags?: string[];
   offer?: Offer | null;
+  why?: string | null;
+  topic?: string | null;
 }
 
 interface Proposal {
@@ -47,14 +50,14 @@ interface HelpReply {
   offer?: Offer | null;
 }
 
-/** What each outcome says (exported for its test). */
+/** What each outcome says (exported for its test; 090: one line, one button, `AiSaid`). */
 export const AI_SAYS: Record<Exclude<Status, "ok" | "needs_tap">, string> = {
-  no_job: "Pick the job first: the answer comes from that job's posting.",
-  refused: "Only you answer this one.",
-  off: "Use AI needs Smart boost on (Settings).",
-  ai_failed: "Couldn't find an answer your résumé backs. Answer it yourself.",
-  limit: "That's today's AI answers. Try again tomorrow.",
-  no_history: "Your résumé hasn't been read yet. Open it in the app and press Read my résumé.",
+  no_job: aiSaid({ status: "no_job" }).text,
+  refused: aiSaid({ status: "refused" }).text,
+  off: aiSaid({ status: "off" }).text,
+  ai_failed: aiSaid({ status: "ai_failed" }).text,
+  limit: aiSaid({ status: "limit" }).text,
+  no_history: aiSaid({ status: "no_history" }).text,
 };
 
 /** The default limit of a typed answer when the box has none of its own. */
@@ -68,9 +71,7 @@ function TapResume({ offer, busy, onUse, onCancel, what }: { offer?: Offer | nul
   if (!offer) return <Muted>Add a résumé first: {what} comes from it.</Muted>;
   return (
     <div className="flex flex-col gap-1.5" data-testid="ai-tap">
-      <p className="text-xs">
-        This job has no résumé picked. Use {offer.resume_name} for {what}?
-      </p>
+      <p className="text-xs">Write it from {offer.resume_name}?</p>
       <div className="flex gap-1.5">
         <Button size="sm" busy={busy} onClick={() => onUse(offer)}>
           Use {offer.resume_name}
@@ -139,10 +140,13 @@ export function UseAi({ need, tabId }: { need: FillNeed; tabId: number }) {
   if (!reply || (reply.status !== "ok" && reply.status !== "needs_tap")) {
     return (
       <div className="flex flex-col gap-1 pt-1.5">
-        <Button variant="outline" size="sm" className="self-start" busy={busy} onClick={() => ask()} data-testid="ai-ask">
-          <Sparkles aria-hidden /> Use AI
-        </Button>
-        {reply?.status && <Muted data-testid="ai-said">{said(reply.status)}</Muted>}
+        {!reply?.status && (
+          <button type="button" className="inline-flex cursor-pointer items-center gap-1 self-start text-xs text-primary underline underline-offset-2 disabled:opacity-60" disabled={busy} onClick={() => ask()} data-testid="ai-ask">
+            <Sparkles aria-hidden className="size-3" /> Use AI
+          </button>
+        )}
+        {busy && <Muted data-testid="ai-wait">{AI_WAIT}</Muted>}
+        {reply?.status && !busy && <AiSaidLine outcome={reply} need={need} tabId={tabId} onAgain={() => ask({ again: true })} />}
       </div>
     );
   }

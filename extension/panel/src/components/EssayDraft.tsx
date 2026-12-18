@@ -9,6 +9,7 @@ import { PenLine } from "lucide-react";
 import { Button, Muted, Textarea } from "@/ui";
 import { send } from "@/lib/chrome";
 import type { FillNeed } from "@/lib/store";
+import { AI_WAIT, AiSaidLine, aiSaid } from "@/components/AiSaid";
 
 type Status = "ok" | "no_job" | "needs_tap" | "refused" | "off" | "ai_failed" | "limit";
 
@@ -18,14 +19,16 @@ interface Reply {
   flags?: string[];
   used?: { job_title?: string; company?: string; resume_name?: string } | null;
   offer?: { resume_id: string; resume_name: string } | null;
+  why?: string | null;
+  topic?: string | null;
 }
 
-/** What each outcome says (exported for its test). */
+/** What each outcome says (exported for its test; 090: one line, one button, `AiSaid`). */
 export const ESSAY_SAYS: Record<Exclude<Status, "ok" | "needs_tap">, string> = {
-  no_job: "Pick the job first: the draft is written from that job's posting.",
-  refused: "Only you write this one.",
-  off: "Drafts need Smart boost on (Settings).",
-  ai_failed: "Couldn't write a draft that sticks to your résumé. Try again, or write it yourself.",
+  no_job: aiSaid({ status: "no_job" }).text,
+  refused: aiSaid({ status: "refused" }).text,
+  off: aiSaid({ status: "off" }).text,
+  ai_failed: aiSaid({ status: "ai_failed" }).text,
   limit: "That's today's drafts. Try again tomorrow.",
 };
 
@@ -112,11 +115,14 @@ export function EssayDraft({ need, tabId }: { need: FillNeed; tabId: number }) {
   if (!reply || (reply.status !== "ok" && reply.status !== "needs_tap")) {
     return (
       <div className="flex flex-col gap-1 pt-1.5">
-        <Button variant="outline" size="sm" className="self-start" busy={busy} onClick={() => write()} data-testid="essay-write">
-          <PenLine aria-hidden /> Write a draft
-        </Button>
-        {reply?.status && reply.status !== "ok" && (
-          <Muted data-testid="essay-said">{ESSAY_SAYS[reply.status as keyof typeof ESSAY_SAYS] || ESSAY_SAYS.ai_failed}</Muted>
+        {!reply?.status && (
+          <Button variant="outline" size="sm" className="self-start" busy={busy} onClick={() => write()} data-testid="essay-write">
+            <PenLine aria-hidden /> Write a draft
+          </Button>
+        )}
+        {busy && <Muted data-testid="essay-wait">{AI_WAIT}</Muted>}
+        {reply?.status && reply.status !== "ok" && !busy && (
+          reply.status === "limit" ? <Muted data-testid="essay-said">{ESSAY_SAYS.limit}</Muted> : <AiSaidLine outcome={reply} need={need} tabId={tabId} onAgain={() => write({ again: true })} testId="essay-said" />
         )}
       </div>
     );
@@ -127,7 +133,7 @@ export function EssayDraft({ need, tabId }: { need: FillNeed; tabId: number }) {
       <div className="flex flex-col gap-1.5 pt-1.5" data-testid="essay-tap">
         {offer ? (
           <>
-            <p className="text-xs">This job has no résumé picked. Use {offer.resume_name} for this draft?</p>
+            <p className="text-xs">Write it from {offer.resume_name}?</p>
             <div className="flex gap-1.5">
               <Button
                 size="sm"

@@ -9,9 +9,10 @@
 // (src/background/workChoice.js); the panel only shows and asks.
 import * as React from "react";
 import { Zap } from "lucide-react";
-import { Button, Card, Muted, Select } from "@/ui";
+import { Button, Card, Muted } from "@/ui";
 import { send } from "@/lib/chrome";
 import { usePanel } from "@/lib/store";
+import { JobPick, PICK_SAYS } from "./JobPick";
 
 export interface WorkJob {
   jobId: string;
@@ -86,7 +87,7 @@ function TiedChoice({ work, onFill, filling, disabled }: ChoiceProps) {
     if (tab.id == null) return;
     setNote("");
     const r = (await send({ type: "confirmWorkChoice", tabId: tab.id, jobId: pick === "job" ? tie.jobId : null })) as { ok?: boolean } | null;
-    if (!r?.ok) return setNote("The page changed. Choose again.");
+    if (!r?.ok) return setNote(PICK_SAYS.failed);
     work.refresh();
     onFill();
   };
@@ -118,62 +119,23 @@ function TiedChoice({ work, onFill, filling, disabled }: ChoiceProps) {
   );
 }
 
-const USUAL = "usual";
-
 /**
- * No strong tie (spec 085: "the panel asks which job"): one of the saved
- * jobs or my usual résumé, nothing pre-selected; the button confirms the
- * pick for this application and fills.
+ * No strong tie (spec 085: "the panel asks which job"): the one job
+ * question (090 FR-501, `JobPick`): one of the saved jobs or my usual
+ * résumé, nothing pre-selected; "Fill this page" confirms the pick for this
+ * application and fills.
  */
 function PickChoice({ work, onFill, filling, disabled }: ChoiceProps) {
-  const { tab, saved } = usePanel();
-  const [pick, setPick] = React.useState("");
-  const [note, setNote] = React.useState("");
-  // The list as the page shows it (089): a pick that reached the list but not its change event still counts.
-  const list = React.useRef<HTMLSelectElement>(null);
-  React.useEffect(() => setPick(""), [tab.url]);
-  const chosen = pick && pick !== USUAL ? saved.jobs.find((j) => j.id === pick) || null : null;
-  const go = async () => {
-    const picked = pick || list.current?.value || "";
-    if (tab.id == null) return;
-    // Never a silent press (089): nothing picked says so.
-    if (!picked) return setNote("Choose the job in the list first.");
-    setNote("");
-    const r = (await send({ type: "confirmWorkChoice", tabId: tab.id, jobId: picked === USUAL ? null : picked })) as { ok?: boolean } | null;
-    if (!r?.ok) return setNote("The page changed. Choose again.");
-    work.refresh();
-    onFill();
-  };
-  const label = pick === USUAL ? "Fill with my usual résumé" : chosen ? `Fill with ${chosen.title}'s résumé` : "Choose a job first";
   return (
     <Card className="flex flex-col gap-2" data-testid="work-choice">
-      <span className="text-[13px] text-quiet">Which job is this application for?</span>
-      <Select
-        ref={list}
-        aria-label="Job for this application"
-        value={pick}
-        onChange={(e) => {
-          setPick(e.target.value);
-          setNote("");
+      <JobPick
+        busy={filling || disabled}
+        hint="Its résumé and your past jobs go in for this application only."
+        onDone={() => {
+          work.refresh();
+          onFill();
         }}
-        onInput={(e) => setPick((e.target as HTMLSelectElement).value)}
-      >
-        <option value="" disabled>
-          Choose…
-        </option>
-        <option value={USUAL}>None of these: my usual résumé</option>
-        {saved.jobs.map((j) => (
-          <option key={j.id} value={j.id}>
-            {`${j.title}${j.company ? ` · ${j.company}` : ""}${j.resume_id ? "" : " (your usual résumé)"}`}
-          </option>
-        ))}
-      </Select>
-      <Muted>Its résumé and your past jobs go in for this application only. Nothing goes in until you press.</Muted>
-      <Button onClick={go} busy={filling} disabled={filling || disabled} className="h-auto w-full whitespace-normal py-2" data-testid="work-choice-fill">
-        {!filling && <Zap />}
-        {filling ? "Filling…" : label}
-      </Button>
-      {note && <span className="text-xs text-destructive">{note}</span>}
+      />
     </Card>
   );
 }
@@ -189,7 +151,7 @@ export function WorkChoiceLine({ work }: { work: WorkState & { refresh: () => vo
   };
   return (
     <p className="text-xs text-muted-foreground" data-testid="work-choice-line">
-      This application: <b className="text-foreground">{work.confirmed.jobId ? `${work.confirmed.title}'s résumé` : "your usual résumé"}</b>
+      Filling for <b className="text-foreground">{work.confirmed.jobId ? work.confirmed.title || "this job" : "your usual résumé"}</b>
       {" · "}
       <button type="button" className="cursor-pointer text-primary underline underline-offset-2" onClick={change}>
         Change

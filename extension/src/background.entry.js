@@ -37,6 +37,7 @@ import { APPLY_ALARM, createApplyRun } from "./background/applyRun.js";
 import { BOT_ALARM, createBotRunner } from "./bot/runner.js";
 import { createTabJobs } from "./background/tabJobs.js";
 import { createWorkChoice, workStep } from "./background/workChoice.js";
+import { createAiJob } from "./background/aiJob.js";
 import { createCaughtReporter, fillFailure, isSaveFailure, ownerReport, placeOf, userReport } from "./background/bugReports.js";
 import { RECENT_PAGES_KEY, addRecentPage, isRecentPlace } from "./background/recentPages.js";
 import { capture } from "./background/pagePhoto.js";
@@ -53,7 +54,7 @@ import { refusedStatus, saveInChunks } from "./background/answerSaves.js";
 import { PROFILE_PREFIX, QUEUE_ALARM, createAnswerQueue, keepTimer, mergeQueued, ownerFrom, ownerlessCount, ownerlessList, signedOutCopy } from "./background/answerQueue.js";
 import { secretAnswer, withoutSecrets } from "./autofill/classify/secrets.js";
 import { applicantHost, applyFrameHost, pageId, postingKey, siteKey } from "./autofill/hosts.js";
-import { addressNamesJob, answerLasts, bestJobMatch, carriedJob, memoLasts } from "../panel/src/lib/context.ts";
+import { addressNamesJob, answerLasts, bestJobMatch, carriedJob, confirmKeys, confirmedJob, memoLasts } from "../panel/src/lib/context.ts";
 import { onJobBoard, pageOf, postingLevelId, sameApplication as samePosting } from "./tabJob.js";
 import { LEARNABLE_PROFILE, profileValue } from "./autofill/session.js";
 import { foundOn } from "./autofill/classify/precedence.js";
@@ -1860,7 +1861,9 @@ async function confirmedFor(tab) {
   if (tab?.id == null || !tab.url) return undefined;
   const page = pageOf(tab.url);
   const { [PAGE_CONFIRM]: held = {} } = await chrome.storage.local.get(PAGE_CONFIRM);
-  if (held[page]) return held[page];
+  // 090 FR-505: kept under the posting when the address names one.
+  const kept = confirmedJob(held, tab.url);
+  if (kept) return kept;
   const { [confirmTabKey(tab.id)]: visit } = await chrome.storage.session.get(confirmTabKey(tab.id)).catch(() => ({}));
   return visit?.page === page ? visit.jobId : undefined;
 }
@@ -1869,10 +1872,13 @@ async function confirmPageJob(tab, jobId) {
   const page = pageOf(tab.url);
   const pid = pageId(tab.url);
   const { [PAGE_CONFIRM]: held = {}, je_not_this: notThis = {} } = await chrome.storage.local.get([PAGE_CONFIRM, "je_not_this"]);
-  const { [page]: _old, ...rest } = held;
+  // 090 FR-505: under the posting (confirmKeys), so a step whose query
+  // changes still knows it; every older key for this page goes.
+  const keys = confirmKeys(tab.url);
+  const rest = Object.fromEntries(Object.entries(held).filter(([k]) => !keys.includes(k)));
   const kept = Object.entries(rest).slice(-(CONFIRM_KEEP - 1));
   const lasting = jobId && answerLasts(tab.url);
-  const next = { ...Object.fromEntries(kept), ...(lasting ? { [page]: jobId } : {}) };
+  const next = { ...Object.fromEntries(kept), ...(lasting ? { [keys[0]]: jobId } : {}) };
   const unhidden = jobId && notThis[pid] ? { ...notThis, [pid]: notThis[pid].filter((x) => x !== jobId) } : notThis;
   await chrome.storage.local.set({ [PAGE_CONFIRM]: next, je_not_this: unhidden });
   if (jobId && !lasting) await chrome.storage.session.set({ [confirmTabKey(tab.id)]: { page, jobId } });
@@ -1885,15 +1891,15 @@ async function confirmPageJob(tab, jobId) {
  * page goes from the account too. False when the app couldn't be reached.
  */
 async function forgetPageJob(tab, jobId) {
-  const page = pageOf(tab.url);
+  const keys = confirmKeys(tab.url);
   const { [PAGE_CONFIRM]: held = {} } = await chrome.storage.local.get(PAGE_CONFIRM);
-  if (held[page] === jobId) {
-    const { [page]: _gone, ...rest } = held;
+  if (keys.some((k) => held[k] === jobId)) {
+    const rest = Object.fromEntries(Object.entries(held).filter(([k, v]) => !(keys.includes(k) && v === jobId)));
     await chrome.storage.local.set({ [PAGE_CONFIRM]: rest });
   }
   const { [confirmTabKey(tab.id)]: visit } = await chrome.storage.session.get(confirmTabKey(tab.id)).catch(() => ({}));
   if (visit?.jobId === jobId) await chrome.storage.session.remove(confirmTabKey(tab.id));
-  learnedHere.delete(page);
+  learnedHere.delete(pageOf(tab.url));
   const job = await savedJobById(jobId);
   const hereKey = postingKey(tab.url)?.key;
   if (!job?.company_url || !(samePosting(job.company_url, tab.url) || (!!hereKey && postingKey(job.company_url)?.key === hereKey))) return true;
@@ -1965,6 +1971,26 @@ const tabJobs = createTabJobs({
 // the work_experience switch is on: one tap in the panel, per application.
 const workChoice = createWorkChoice({ fetchCopy: () => autofill.refresh() });
 
+// The job Use AI, Write a draft and the résumé help write for (090 FR-208):
+// the last fill's (kept in the session: a worker restart keeps it), the
+// page's own, or the user's pick for this page. Never a suggestion.
+const aiJob = createAiJob({
+  session: {
+    get: (k) => chrome.storage.session.get(k),
+    set: (o) => chrome.storage.session.set(o),
+    remove: (k) => chrome.storage.session.remove(k),
+  },
+  linked: (tab) => linkedJob(tab),
+  confirmed: async (tab) => (await workChoice.held(tab).catch(() => null))?.jobId || (await confirmedFor(tab).catch(() => undefined)) || null,
+});
+
+/** The job a panel's AI press on this tab writes for, or null (the panel asks). */
+async function aiJobFor(tabId) {
+  if (typeof tabId !== "number") return null;
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  return aiJob.jobFor(tab || { id: tabId });
+}
+
 /** The saved job this page is tied to (085 C): the page's own, else the one an Apply press suggests here. */
 async function workTie(tab, own) {
   if (own) return own.id;
@@ -1995,8 +2021,14 @@ async function workChoiceMessage(msg) {
   const tieId = await workTie(tab, own);
   if (msg.type === "confirmWorkChoice") {
     const jobId = typeof msg.jobId === "string" ? msg.jobId : null;
-    // With no tie, the job picked must be one of the user's saved jobs.
-    const ok = (tieId || !jobId || !!(await savedJobById(jobId))) && (await workChoice.confirm(tab, tieId, jobId));
+    // A tie only an Apply press suggested gives way to the user's own pick
+    // (090 FR-504); a page that IS a job takes that job or the usual résumé.
+    const suggested = !!tieId && !own;
+    // The job picked must be one of the user's saved jobs.
+    const mine = !jobId || jobId === tieId || !!(await savedJobById(jobId));
+    const ok = mine && (await workChoice.confirm(tab, tieId, jobId, { suggested }));
+    // Use AI and the drafts write for it from now on (090 FR-208).
+    if (ok && jobId) await aiJob.remember(tab.id, { saved_job_id: jobId, job_confidence: "asked" });
     changed(tab.id);
     return { ok, on: true };
   }
@@ -2286,6 +2318,7 @@ try {
     workChoice.closed(tabId).catch(() => {});
     // Its fill records are done: sent as they last were (spec 060).
     fillJobs.delete(tabId);
+    aiJob.forget(tabId).catch(() => {});
     fillRecords.tabDone(tabId).catch(() => {});
     clearFillSession(tabId);
     presence.clear(tabId);
@@ -3283,6 +3316,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const reply = (out) => sendResponse({ ...out, savedJobId: linked?.id || null });
         // Which saved job this fill is for, for its fill record (spec 060).
         if (tab?.id != null) fillJobs.set(tab.id, linked?.id ? { saved_job_id: linked.id, job_confidence: own ? "linked" : "asked" } : null);
+        // Kept for the session too (090 FR-208): Use AI after a worker restart still knows it.
+        if (tab?.id != null && linked?.id) aiJob.remember(tab.id, { saved_job_id: linked.id, job_confidence: own ? "linked" : "asked" }).catch(() => {});
         const coverLetterId = runLetter !== undefined ? runLetter : linked?.cover_letter_id || null;
         // The company this application is for (spec 034, "have you worked
         // here before?"): the saved job linked to the page; else the page
@@ -3759,6 +3794,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           return;
         }
         await confirmPageJob(tab, typeof msg.jobId === "string" ? msg.jobId : null);
+        // "It's this one": Use AI writes for it from now on (090 FR-208).
+        if (typeof msg.jobId === "string") await aiJob.remember(tab.id, { saved_job_id: msg.jobId, job_confidence: "asked" });
         // The job's application, remembered on the job (a page naming its
         // posting, of a job saved from a board): known at once next time,
         // and the app's Apply opens it.
@@ -4282,7 +4319,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // Only the panel asks (a user's press); the job is the one this tab's
         // fill was for (never the panel's guess).
         const fromPanel = String(sender.url || "").startsWith(chrome.runtime.getURL(""));
-        const job = fromPanel && msg.tabId != null ? fillJobs.get(msg.tabId) : null;
+        const job = fromPanel ? await aiJobFor(msg.tabId) : null;
         if (!fromPanel) sendResponse({ ok: false, error: "unknown message" });
         else if (msg.type === "essayDraft") sendResponse({ ok: true, ...(await essayDraft.draft(job, { question: msg.question, max: msg.max, resume_id: msg.resume_id, resume_tapped: msg.resume_tapped === true, again: msg.again === true })) });
         else sendResponse(await essayDraft.used(job, { question: msg.question, text: msg.text, edited: msg.edited === true }));
@@ -4290,7 +4327,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // Only the panel asks (a user's press); the job is the one this tab's
         // fill was for (never the panel's guess). Nothing is filled from here.
         const fromPanel = String(sender.url || "").startsWith(chrome.runtime.getURL(""));
-        const job = fromPanel && msg.tabId != null ? fillJobs.get(msg.tabId) : null;
+        const job = fromPanel ? await aiJobFor(msg.tabId) : null;
         const pick = msg.resume_id ? { resume_id: msg.resume_id, resume_tapped: msg.resume_tapped === true } : {};
         if (!fromPanel) sendResponse({ ok: false, error: "unknown message" });
         else if (msg.type === "aiAnswer") sendResponse({ ok: true, ...(await aiAnswer.answer(job, { question: msg.question, options: msg.options, max: msg.max, ...pick, again: msg.again === true })) });
