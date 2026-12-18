@@ -860,6 +860,12 @@ async def settled_field(
         check_column(f.id, stored)
     except BadValue:
         return None
+    # 087 PR 3: a box that asks something else than the field ("hourly
+    # rate", "most recent employer") never becomes that field's answer.
+    from app.profile import carry_guard
+
+    if carry_guard.check(f.id, text, kind=kind, options=options or (), value=stored):
+        return None
     # Only a field with nothing kept yet, or one already saying the same: a
     # different value would replace the user's own without the "Update your
     # profile?" tap (D49), and a forgotten one stays forgotten. ("City of the
