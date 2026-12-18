@@ -395,7 +395,11 @@ export function otherPhoneBoxes(fields, { home = false } = {}) {
   if (phones.length < 2) return new Set();
   const isMobile = (f) => /\b(mobile|cell(ular)?)\b/i.test(ownWords(f));
   const isHome = (f) => /\bhome\b/i.test(ownWords(f)) && !isMobile(f);
+  // A home-only box never gets a mobile number (087 PR 3b, carryVeto.js): for
+  // a phone that isn't a home one, any other box is the main one first.
+  const homeOnly = (f) => isHome(f) && !/\bor\b|\//i.test(ownWords(f));
   const rank = (f) => [
+    !home && homeOnly(f) ? 1 : 0,
     /\b(primary|main|preferred)\b/i.test(ownWords(f)) ? 0 : 1,
     f.hints?.required ? 0 : 1,
     home ? (isHome(f) ? 0 : isMobile(f) ? 2 : 1) : isHome(f) ? 1 : 0,

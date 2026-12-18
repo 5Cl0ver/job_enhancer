@@ -270,11 +270,25 @@ describe("the phone goes into the main phone box only", () => {
   });
 
   it("one phone box on the page, whatever it's called: filled as before", async () => {
-    for (const label of ["Home Phone", "Cell Phone", "Phone"]) {
+    for (const label of ["Cell Phone", "Phone"]) {
       const doc = FORM(`<label for="p1">${label}</label><input id="p1" type="tel">`);
       await session(doc).fillKnown(copy());
       expect(doc.getElementById("p1").value, label).toBe("503-555-0188");
     }
+  });
+
+  // Changed in 087 PR 3b (written reason): a lone "Home Phone" box used to get
+  // the main (mobile) number. The 087 Path L eval counts that as a wrong fill
+  // (a home line is not the mobile), so it is now a one-tap card with the
+  // number, and still filled when the profile says the phone is a home one.
+  it("a lone Home Phone box: a card with the number, filled for a home phone", async () => {
+    const doc = FORM(`<label for="p1">Home Phone</label><input id="p1" type="tel">`);
+    const s = session(doc);
+    await s.fillKnown(copy());
+    expect(doc.getElementById("p1").value).toBe("");
+    const home = FORM(`<label for="p1">Home Phone</label><input id="p1" type="tel">`);
+    await session(home).fillKnown({ ...copy(), values: profileValues({ ...PROFILE, phone_type: "home" }, EMAIL) });
+    expect(home.getElementById("p1").value).toBe("503-555-0188");
   });
 });
 
@@ -421,10 +435,16 @@ describe("review: the email's and the phone's main box, whatever its help text s
     await home(a);
     expect(a.getElementById("hp").value).toBe("503-555-0188");
     expect(a.getElementById("mp").value).toBe("");
-    const b = FORM(`<label for="mp">Mobile Phone</label><input id="mp" type="tel"><label for="hp">Home Phone *</label><input id="hp" type="tel" required>`);
+    const b = FORM(`<label for="mp">Mobile Phone</label><input id="mp" type="tel"><label for="hp">Home Phone</label><input id="hp" type="tel"><label for="wp">Phone *</label><input id="wp" type="tel" required>`);
     await session(b).fillKnown(copy());
-    expect(b.getElementById("hp").value).toBe("503-555-0188");
+    expect(b.getElementById("wp").value).toBe("503-555-0188");
     expect(b.getElementById("mp").value).toBe("");
+    // Changed in 087 PR 3b (written reason): a required Home box no longer
+    // takes a mobile number over the Mobile box; the mobile box is the main one.
+    const c = FORM(`<label for="mp">Mobile Phone</label><input id="mp" type="tel"><label for="hp">Home Phone *</label><input id="hp" type="tel" required>`);
+    await session(c).fillKnown(copy());
+    expect(c.getElementById("mp").value).toBe("503-555-0188");
+    expect(c.getElementById("hp").value).toBe("");
   });
 });
 

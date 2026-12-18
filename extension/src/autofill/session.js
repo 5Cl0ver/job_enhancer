@@ -21,6 +21,7 @@ import { voteFor } from "./votes.js";
 import { collectFields, fieldId, hasFormHere, isSignupPage, looksLikeApplication, passwordShown } from "./scan.js";
 import { readTypedDate, workdayDateOf, workdayFormDates } from "./sections/workday.js";
 import { degreePick } from "./classify/degree.js";
+import { learnVeto, oneLevelYesNo } from "./classify/carryVeto.js";
 import { COMPANY_KEYS, COMPUTED_KEYS, FORMAT_KEYS, IDENTITY, IDENTITY_KEYS, isCoverLetterText, isCoverLetterUpload, isResumeUpload, isSharedUpload, ownSensitiveKind, phoneInExtension, resolve, sensitivePick, uploadKind } from "./resolve.js";
 import { stepName } from "./applyPage.js";
 import { readReview, reviewChecks } from "./review.js";
@@ -2745,6 +2746,8 @@ export function createSession(deps) {
       let flip = false;
       if (key === "no_sponsorship_needed") [key, flip] = ["requires_sponsorship", true];
       if (!LEARNABLE_PROFILE.has(key) || secretField(field)) continue;
+      // A box whose words say it isn't the plain fact (a home line, links to apps, 087 PR 3b).
+      if (learnVeto(field, key, known)) continue;
       if (skip?.(field.el)) continue;
       if (sections.has(field.id)) continue; // a past job's, a school's or a reference's — not the user's
       // Two fields asking the same (yours and a company's, a shipping address)
@@ -3114,7 +3117,9 @@ export function createSession(deps) {
       if (weakQuestion(field) || (!essay && isJunk(answer))) continue;
       // A question of a known kind: kept under its meaning, every site.
       const company = isCompanySpecific(field.question);
-      const qkind = essay || company ? "" : questionKind(field.question, field.kind);
+      const kindOf = essay || company ? "" : questionKind(field.question, field.kind);
+      // A yes/no about one level is never the standing highest level (087 PR 3b).
+      const qkind = kindOf === "education_level" && oneLevelYesNo(field) ? "" : kindOf;
       // Else by what it means (spec 057 J3): "lifting 50 lbs" is kept as the
       // one question every site's "lift 50 pounds" is.
       const meaning = essay || company || qkind ? null : meaningKeyFor(field.question, field.kind);
