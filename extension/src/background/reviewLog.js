@@ -108,6 +108,8 @@ export function logBox(raw, frame) {
   if (typeof raw.profile_key === "string" && PROFILE_KEY.test(raw.profile_key)) out.profile_key = raw.profile_key;
   out.fp = fingerprint(question, raw.kind);
   if (filled) out.source = str(filled, 40);
+  // 090 FR-605: why a box is to check.
+  if (!sure && typeof raw.check_note === "string" && raw.check_note) out.why = str(raw.check_note, 160);
   return out;
 }
 

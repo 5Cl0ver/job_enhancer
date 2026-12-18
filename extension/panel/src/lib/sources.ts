@@ -142,6 +142,8 @@ export interface ReviewBox {
   fp?: string;
   /** The fill entry's source (profile, learned, pair, …). */
   source?: string;
+  /** 090 FR-605: why it's to check ("The page changed it to …"). */
+  why?: string;
 }
 export interface ReviewPage {
   id?: string;

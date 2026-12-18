@@ -201,7 +201,11 @@ function Row({ row, tabId, onSeen }: { row: ReviewRow; tabId: number; onSeen: (p
         <span className={cn("rounded-full px-2 py-0.5 text-[11px]", TONE[chipTone(row.origin, row.sure)])} data-testid="review-chip">
           {row.chip}
         </span>
-        {!row.sure && kind !== "left_for_you" && <span className="text-[11px] text-needs">Not sure</span>}
+        {!row.sure && kind !== "left_for_you" && (
+          <span className="text-[11px] text-needs" data-testid="review-check">
+            {row.why ? `Check: ${row.why}` : "Check"}
+          </span>
+        )}
       </div>
       {link && (
         <span className="text-muted-foreground" data-testid="review-same-link">
