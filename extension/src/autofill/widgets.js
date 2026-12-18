@@ -1940,7 +1940,11 @@ export function visibleOptions(field, before = null) {
   // A list drawn inside a shadow root (spec 060 D) may move its pane into
   // another component while open: its options are then wherever on the page
   // options show that didn't before, inside shadow roots too.
-  if (!out.length && !owned && isListTrigger(field.el)) {
+  // 090 FR-507: a type-ahead box inside a shadow root (SmartRecruiters'
+  // City) whose suggestions show in a sibling component: the same page-wide
+  // look, only options that weren't there before typing.
+  const inShadow = (field.el.getRootNode?.() || field.el.ownerDocument) !== field.el.ownerDocument;
+  if (!out.length && !owned && (isListTrigger(field.el) || inShadow)) {
     for (const o of allElements(field.el.ownerDocument)) if (o.matches(OPTION)) take(o, false);
   }
   return out;
