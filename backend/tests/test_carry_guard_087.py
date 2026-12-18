@@ -295,3 +295,93 @@ async def test_an_answer_typed_in_an_hourly_box_is_not_kept_as_your_salary(
         db_session, on.id, "Desired salary", kind="text", options=None, value="90000"
     )
     assert key == "pay.expected"
+
+
+# ── review gaps: wordings the matcher names a field for, that ask else ──
+YEAR = {"amount": 90000, "currency": "USD", "period": "year"}
+GAPS = [
+    # pay by the hour, written short or in a note
+    ("pay.expected", "Expected pay per hr", "text", (), YEAR, "pay_period"),
+    ("pay.expected", "Expected compensation (hr)", "text", (), YEAR, "pay_period"),
+    ("pay.expected", "Desired compensation (USD/h)", "text", (), YEAR, "pay_period"),
+    ("pay.expected", "Pay expectations p/h", "text", (), YEAR, "pay_period"),
+    (
+        "pay.expected",
+        "Expected salary. Note: enter your hourly rate",
+        "text",
+        (),
+        YEAR,
+        "pay_period",
+    ),
+    # what you earned is not what you want, and a past job's is not now
+    ("pay.expected", "Salary at your most recent job", "text", (), YEAR, "pay_earned"),
+    (
+        "pay.current",
+        "What was your previous salary?",
+        "text",
+        (),
+        YEAR,
+        "current_not_recent",
+    ),
+    ("pay.current", "Last salary", "text", (), YEAR, "current_not_recent"),
+    # someone else's details are not yours
+    ("links.linkedin", "Reference 1 LinkedIn URL", "text", (), "x", "someone_else"),
+    ("links.linkedin", "Manager LinkedIn", "text", (), "x", "someone_else"),
+    # a detail of the company is not its name
+    (
+        "exp.current_company",
+        "Current employer phone",
+        "text",
+        (),
+        "x",
+        "current_detail",
+    ),
+    ("exp.current_company", "Current company email", "text", (), "x", "current_detail"),
+    (
+        "exp.current_company",
+        "Current company location",
+        "text",
+        (),
+        "x",
+        "current_detail",
+    ),
+    # the job's place is not where you live
+    (
+        "address.city",
+        "City of the office you're applying to",
+        "text",
+        (),
+        "x",
+        "job_place",
+    ),
+    ("address.city", "Which city is this job in?", "text", (), "x", "job_place"),
+    ("address.city", "Preferred work location (city)", "text", (), "x", "job_place"),
+    ("address.state", "Job location state", "text", (), "x", "job_place"),
+]
+
+
+@pytest.mark.parametrize(("field", "text", "kind", "opts", "value", "family"), GAPS)
+def test_review_gaps_are_stopped(field, text, kind, opts, value, family):
+    assert _named({"text": text, "kind": kind, "options": opts})[0] == field
+    assert (
+        carry_guard.check(field, text, kind=kind, options=opts, value=value) == family
+    )
+
+
+@pytest.mark.parametrize(
+    ("field", "text"),
+    [
+        ("pay.expected", "Expected salary"),
+        ("pay.current", "Current salary"),
+        ("links.linkedin", "LinkedIn profile URL"),
+        ("exp.current_company", "Current company"),
+        ("exp.current_title", "Current title"),
+        ("address.city", "City"),
+        ("address.state", "State"),
+        ("contact.phone", "Mobile phone"),
+    ],
+)
+def test_review_plain_wordings_still_pass(field, text):
+    v = YEAR if field.startswith("pay.") else "x"
+    assert _named({"text": text, "kind": "text"})[0] == field
+    assert carry_guard.check(field, text, kind="text", value=v) is None

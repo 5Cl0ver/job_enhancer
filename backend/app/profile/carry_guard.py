@@ -35,18 +35,24 @@ _PERIODS = (
         "hour",
         re.compile(
             r"\bhourly\b|\bper hour\b|\ban hour\b|\bby the hour\b|"
-            r"/\s?(?:hr|hour)\b|\bhour(?:ly)? rate\b",
+            r"/\s?(?:hr|hour|h)\b|\bhour(?:ly)? rate\b|\bper hr\b|\bp/hr?\b|"
+            r"\(\s*hrs?\.?\s*\)|,\s*hrs?\b",
             re.I,
         ),
     ),
     ("day", re.compile(r"\bdaily\b|\bper day\b|\ba day\b|\bday rate\b", re.I)),
     ("week", re.compile(r"\bweekly\b|\bper week\b|\ba week\b", re.I)),
-    ("month", re.compile(r"\bmonthly\b|\bper month\b|\ba month\b|/\s?mo\b", re.I)),
+    (
+        "month",
+        re.compile(
+            r"\bmonthly\b|\bper month\b|\ba month\b|/\s?mo\b|\bper mo?th?\b", re.I
+        ),
+    ),
     (
         "year",
         re.compile(
             r"\bannual(?:ly)?\b|\byearly\b|\bper (?:year|annum)\b|\ba year\b|"
-            r"\bp\.?a\.?\b|/\s?(?:yr|year)\b",
+            r"\bp\.?a\.?\b|/\s?(?:yr|year)\b|\bper yr\b|\(\s*yr\.?\s*\)",
             re.I,
         ),
     ),
@@ -59,6 +65,33 @@ _TOTAL_PAY = re.compile(
     r"(?<!not )\b(?:incl(?:uding|\.)?|plus|with)\s+"
     r"(?:bonus|bonuses|equity|commission|stock|variable)\b|"
     r"\bbonus\s*(?:\+|and|&)\s*equity\b",
+    re.I,
+)
+# Pay you earn or earned, not pay you want (085 named pay.expected for it).
+_EARNED = re.compile(
+    r"\b(?:current(?:ly)?|present|previous(?:ly)?|prior|last|most recent|former|"
+    r"past)\b|\bearn(?:s|ed|ing)?\b|\bmaking\b",
+    re.I,
+)
+# Someone else's details (a reference's, a manager's), not the user's own.
+_SOMEONE_ELSE = re.compile(
+    r"\breferen(?:ce|ces)\b|\breferee\b|\breferr(?:er|al|ed)\b|\bmanager'?s?\b|"
+    r"\bsupervisor'?s?\b|\bemergency\b|\bspouse\b|\bnext of kin\b",
+    re.I,
+)
+# A detail of the employer or the job, not its name or title.
+_COMPANY_DETAIL = re.compile(
+    r"\bphone\b|\be-?mail\b|\bwebsite\b|\burl\b|\baddress\b|\bcity\b|\bstate\b|"
+    r"\blocation\b|\bzip\b|\bpostal\b|\bdates?\b|\bstart(?:ed)?\b|\bend(?:ed)?\b|"
+    r"\bsalary\b|\bpay\b|\bmanager\b|\bsupervisor\b|\breason\b|\bindustry\b|"
+    r"\bsize\b|\bduties\b|\bresponsibilities\b",
+    re.I,
+)
+# The job's place (or a place you'd like), not where you live.
+_JOB_PLACE = re.compile(
+    r"\bapplying\b|\bthis (?:job|role|position|opening)\b|\bjob\b|\brole\b|"
+    r"\bposition\b|\boffice\b|\bstore\b|\bbranch\b|\bwork location\b|"
+    r"\bwork in\b|\bwork from\b|\bprefer(?:red)?\b|\blike to\b|\brelocat",
     re.I,
 )
 _CLEARANCE_PAST = re.compile(
@@ -197,16 +230,22 @@ def _periods(text: str) -> set[str]:
 
 
 # ── one family per field ─────────────────────────────────────────────────
-def _pay(text: str, value: Any, read) -> str | None:
+def _pay(field_key: str, text: str, raw: str, value: Any, read) -> str | None:
+    """``raw`` is the whole wording: a "Note: hourly" after the question is
+    dropped from ``text`` but still says what the box takes."""
     period, cur = _money(value)
-    said = _periods(text)
+    said = _periods(text) | _periods(raw)
     if said and said != {period}:
         return "pay_period"  # an hourly rate is not a yearly salary
-    named = read.currency(text)
+    named = read.currency(text) | read.currency(raw)
     if named and named != {cur}:
         return "pay_currency"
-    if _TOTAL_PAY.search(text):
+    if _TOTAL_PAY.search(text) or _TOTAL_PAY.search(raw):
         return "pay_total"  # base pay is not base + bonus + equity
+    if field_key == "pay.expected" and _EARNED.search(text):
+        return "pay_earned"  # what you earn(ed) is not what you want
+    if field_key == "pay.current" and _NOT_NOW.search(text):
+        return "current_not_recent"  # a past job's pay is not today's
     return None
 
 
@@ -287,7 +326,11 @@ def _phone(text: str) -> str | None:
 
 
 def _current(text: str) -> str | None:
-    return "current_not_recent" if _NOT_NOW.search(text) else None
+    if _NOT_NOW.search(text):
+        return "current_not_recent"
+    if _COMPANY_DETAIL.search(text):
+        return "current_detail"  # the company's phone is not its name
+    return None
 
 
 def _languages(text: str) -> str | None:
@@ -387,9 +430,17 @@ def check(
     if f is None:
         return None
     if f.type == "money":
-        return _pay(t, value, read)
+        return _pay(field_key, t, text or "", value, read)
     if field_key.startswith("exp.current_"):
         return _current(t)
+    if field_key.startswith(("contact.", "links.")) and _SOMEONE_ELSE.search(t):
+        return "someone_else"  # a reference's LinkedIn is not yours
+    if (
+        field_key.startswith("address.")
+        and field_key != "address.based_in_country"
+        and _JOB_PLACE.search(t)
+    ):
+        return "job_place"  # the job's city is not where you live
     rule = _RULES.get(field_key)
     if rule is None:
         return None
@@ -437,6 +488,10 @@ FAMILIES = frozenset(
         "veteran_military",
         "phone_other_line",
         "current_not_recent",
+        "current_detail",
+        "pay_earned",
+        "someone_else",
+        "job_place",
         "language_one",
         "degree_level",
         "start_bare",

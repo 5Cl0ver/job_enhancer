@@ -212,3 +212,13 @@ with and without the guard (origin/main 395 / 301 ms, this branch 393 /
 389 ms, two runs each). The 300 ms budget at 0.1 CPU was already missed
 before this PR; the matcher, not the guard, is the cost.
 
+Review (same day): made-up wordings the matcher still named a field for and
+the guard let through, each now stopped and tested
+(`test_review_gaps_are_stopped`): pay by the hour written short or in a
+note ("per hr", "(hr)", "/h", "p/h", "Note: hourly"), a past job's pay
+("previous salary" as today's pay, "salary at your most recent job" as the
+pay you want), someone else's LinkedIn or contact (a reference's, a
+manager's), a detail of the current employer (its phone, email, location)
+given the company name, and the job's city or state given your home one.
+The private set is unchanged: wrong 0, right carries 531.
+
