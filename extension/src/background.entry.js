@@ -799,7 +799,8 @@ const answerQueue = createAnswerQueue({
   // only into its empty fields; a different value waits for its own tap.
   saveProfile: (fields) => adoptProfile(fields),
   // The career profile's saves (084): a field's answer, a wording's link, new questions.
-  profileSaves: createProfileSaves({ api: cfg.API_BASE, token: () => getValidToken(), fetch: (url, opts) => wakeFetch(url, opts) }),
+  // A saved answer lifts answer once's "no past questions" pause (090 FR-106).
+  profileSaves: createProfileSaves({ api: cfg.API_BASE, token: () => getValidToken(), fetch: (url, opts) => wakeFetch(url, opts), onSaved: () => answerOnce.forget() }),
 });
 
 /** The tab the panel's "Add" was pressed for (074 C): where "Update your profile?" shows. */
@@ -1165,7 +1166,17 @@ async function tabSite(tabId) {
 // What the page read back and the review's taps (087 PR 4): kept in session
 // storage until the app took them, so an orphaned content script loses
 // nothing it handed over; flushed now (a restarted worker) and on each push.
-const learnQueue = createLearnQueue({ storage: chrome.storage.session, post: (path, body) => postApp(path, body).catch(() => null) });
+const learnQueue = createLearnQueue({
+  storage: chrome.storage.session,
+  // A learned answer lifts answer once's "no past questions" pause (090 FR-106).
+  post: (path, body) =>
+    postApp(path, body)
+      .then((r) => {
+        if (r) answerOnce.forget();
+        return r;
+      })
+      .catch(() => null),
+});
 learnQueue.flush().catch(() => {});
 chrome.storage.onChanged.addListener((changes, area) => {
   // Signed out, or another account: nothing asked before is kept, nor what the AI saw.
@@ -2450,6 +2461,8 @@ async function saveCustomAnswers(answers, { owner } = {}) {
   if (failed.length) return { error: "Couldn't save answers", failed: failed.map((a) => a.question_key), ...(refused.length ? { refused: refusedKeys } : {}), ...(failed.length < answers.length ? { partly: true } : {}) };
   // Every answer refused: said as an error, never queued to be refused again.
   if (refused.length && refused.length === answers.length) return { error: "The app didn't take this answer", failed: [], refused: refusedKeys };
+  // Answer once asks again next time (090 FR-106: no 5-minute "no past" pause).
+  answerOnce.forget();
   return { saved: kept_now, ...(refused.length ? { refused: refusedKeys } : {}) };
 }
 

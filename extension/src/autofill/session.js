@@ -1567,6 +1567,8 @@ export function createSession(deps) {
       }
       // An old remembered answer the profile overrode: offered to forget (0.55.1).
       if (res.ok && d.stale && filled.has(field.id)) filled.get(field.id).entry.stale = d.stale;
+      // "Your answer on <site>" (090 FR-101): where the matcher's answer was given.
+      if (res.ok && d.origin && filled.has(field.id)) filled.get(field.id).entry.origin = d.origin;
       // An answer that may not fit this job (the profile's usual "How did you
       // hear", a company's family, spec 057): filled, and "check this" with why.
       if (res.ok && d.check && filled.has(field.id)) Object.assign(filled.get(field.id).entry, { unsure: true, check_note: d.check });

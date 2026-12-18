@@ -1748,6 +1748,8 @@ function Learned() {
   const [busy, setBusy] = React.useState(false);
   const [note, setNote] = React.useState("");
   if (!tab.id || (!profileKeys.length && !careerKeys.length && !note)) return null;
+  // Only first answers (nothing in the profile yet, 090 FR-108): "Save for next time?".
+  const firstOnly = !profileKeys.length && careerKeys.length > 0 && careerKeys.every((k) => career[k].first);
   const rows = [
     ...profileKeys.map((k) => ({ id: k, label: PROFILE_LABELS[k] || k, value: profile[k], asked: "" })),
     // The page's own question under the field's name (085-E round 3): "Security clearance" alone hid an "eligible to obtain" Yes.
@@ -1767,8 +1769,8 @@ function Learned() {
       {note && <Alert tone="success">{note}</Alert>}
       {rows.length > 0 && (
         <Card className="flex flex-col gap-2.5">
-          <SectionTitle className="text-sm">Update your profile?</SectionTitle>
-          <Muted>You typed these; your profile doesn't have them yet (or has them differently).</Muted>
+          <SectionTitle className="text-sm">{firstOnly ? "Save for next time?" : "Update your profile?"}</SectionTitle>
+          <Muted>{firstOnly ? "Saved, it fills by itself on every site. AI never sees it." : "You typed these; your profile doesn't have them yet (or has them differently)."}</Muted>
           <ul className="flex flex-col gap-1.5">
             {rows.map((row) => (
               <li key={row.id}>
@@ -1788,7 +1790,7 @@ function Learned() {
           </ul>
           <div className="flex gap-2">
             <Button onClick={saveProfile} busy={busy} className="flex-1">
-              Save to my profile
+              {firstOnly ? "Save for next time" : "Save to my profile"}
             </Button>
             <Button variant="ghost" onClick={() => send({ type: "dismissPending", tabId: tab.id, kind: "profile" })}>
               Not now
