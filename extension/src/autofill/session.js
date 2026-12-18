@@ -2162,17 +2162,21 @@ export function createSession(deps) {
     };
     const rows = [];
     const open = [];
+    // Never a personal, legal, health, pay or secret box, not even as context (FR-17).
+    const sensitive = (f) => {
+      const q = String(f.question || "");
+      return secretField(f) || fieldGuard(f) || ownQuestionKey(f) || LEGAL_KEYS.has(profileKeyFor(f)) || isMoneyBox(f) || PRIVATE.test(q) || LEGAL_QUESTION.test(q) || isLegalQuestion(q, f.kind) || isHealthQuestion(q);
+    };
     for (const f of leftovers || []) {
       if (filled.has(f.id) || hasValue(f) || !onPage(f) || userEdited(f.el) || onceTaken.has(f.id) || busy?.has(String(f.id))) continue;
-      const q = String(f.question || "");
-      if (secretField(f) || fieldGuard(f) || ownQuestionKey(f) || LEGAL_KEYS.has(profileKeyFor(f)) || isMoneyBox(f) || PRIVATE.test(q) || LEGAL_QUESTION.test(q) || isLegalQuestion(q, f.kind) || isHealthQuestion(q)) continue;
+      if (sensitive(f)) continue;
       open.push(f);
     }
     if (!open.length) return { asked: 0, filled: 0, carded: 0 };
     // The page in order: the boxes the rules filled as context (what they read), then the open ones.
     for (const x of filled.values()) {
       if (rows.length >= 30) break;
-      if (x.field?.el?.isConnected && !secretField(x.field)) rows.push({ field: x.field, known: profileKeyFor(x.field) || "read", own: ownOf(x.field) });
+      if (x.field?.el?.isConnected && !sensitive(x.field)) rows.push({ field: x.field, known: profileKeyFor(x.field) || "read", own: ownOf(x.field) });
       try {
         const v = readField(x.field);
         if (typeof v === "string" && v.trim().length >= 3) deny.push(v.trim());

@@ -316,12 +316,13 @@ async def test_ai_map_is_a_card_never_a_fill(client, boost, model):
     )
     got = by_box(body)
     assert body["on"] is True and body["ai"] == "used"
+    # The visa box is never sent (FR-17, review of #270): nothing offered.
     assert {k: v["decision"] for k, v in got.items()} == {
         "f1": "card",
         "f2": "card",
         "f3": "card",
-        "f4": "blocked",
     }
+    assert "visa" not in model.calls[0]["messages"][1]["content"]
     assert got["f1"]["key"] == "first_name" and got["f1"]["source"] == "ai_map"
     assert all(v["decision"] != "fill" for v in got.values())
     assert len(model.calls) == 1
@@ -722,3 +723,67 @@ async def test_boxes_the_rules_read_are_context_never_remapped(client, boost, mo
 def test_user_rows_go_with_the_account():
     fk = next(iter(FillMap.__table__.c.user_id.foreign_keys))
     assert fk.ondelete == "CASCADE" and fk.column.table.name == "users"
+
+
+# ── review of #270: blockers ──────────────────────────────────────────────
+async def test_sensitive_boxes_never_reach_the_model_not_even_as_context(
+    client, boost, model
+):
+    # FR-17: no sensitive box ever goes to the AI. A self-ID box the rules
+    # already filled would otherwise ride along as context (read_as).
+    model.think = by_label
+    await post(
+        client,
+        page(
+            box(
+                "f1",
+                "What is your gender?",
+                "select",
+                opts=["Male", "Female"],
+                known="gender",
+            ),
+            box(
+                "f2",
+                "Are you authorized to work in the US?",
+                "radio",
+                opts=["Yes", "No"],
+            ),
+            box("f3", "Town"),
+        ),
+    )
+    assert model.calls, "the open box should still be asked"
+    sent = model.calls[0]["messages"][1]["content"].lower()
+    for word in ("gender", "authorized", "female"):
+        assert word not in sent
+
+
+async def test_unlabeled_boxes_never_share_a_recipe(client, boost, model):
+    # A box with no question text (only a name attribute) must not replay a
+    # confirmed map onto every other unlabeled box of the same kind.
+    model.think = lambda b: None
+    first = box("f1", "", attr={"name": "fname"})
+    assert (
+        await post(
+            client,
+            {"system": "generic", "host": HOST, "box": first, "key": "first_name"},
+            "/confirm",
+        )
+    )["ok"]
+    body = await post(client, page(box("f9", "", attr={"name": "phone_number"})))
+    assert by_box(body).get("f9", {}).get("decision") != "fill"
+
+
+async def test_two_boxes_alike_on_one_page_are_never_filled(client, boost, model):
+    # Two boxes with the same fingerprint on one page (an "Email" under each
+    # of two references): a confirmed map can't tell them apart: cards only.
+    model.think = lambda b: None
+    one = box("f1", "Email", q=[{"from": "section", "t": "References"}])
+    assert (
+        await post(
+            client,
+            {"system": "generic", "host": HOST, "box": one, "key": "email"},
+            "/confirm",
+        )
+    )["ok"]
+    body = await post(client, page(one, {**one, "id": "f2"}))
+    assert all(b["decision"] != "fill" for b in body["boxes"])

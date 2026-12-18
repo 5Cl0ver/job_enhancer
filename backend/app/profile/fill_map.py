@@ -294,16 +294,28 @@ def options_signature(opts: Sequence[str]) -> str:
 
 
 def fingerprint(box: ms.Box) -> str:
-    """Kind + label + choices signature + neighbour hint (the section)."""
-    raw = "|".join(
-        [
-            box.kind,
-            _norm(box.label())[:120],
-            options_signature(box.opts),
-            _norm(box.section())[:60],
-        ]
-    )
+    """Kind + label + choices signature + neighbour hint (the section). A
+    box with no question text adds its stable attributes: without them every
+    unlabeled box of a kind would share one recipe (review of #270)."""
+    parts = [
+        box.kind,
+        _norm(box.label())[:120],
+        options_signature(box.opts),
+        _norm(box.section())[:60],
+    ]
+    if not box.label():
+        parts.append(json.dumps(sorted(box.attr.items())))
+    raw = "|".join(parts)
     return hashlib.sha256(raw.encode()).hexdigest()[:32]
+
+
+def is_private(box: ms.Box) -> bool:
+    """A box whose words (or the key the rules read) are pay, work rights,
+    checks, age, self-ID or health: never sent to the AI, not even as
+    context (FR-17)."""
+    words = " ".join(c["t"] for c in box.q) + " " + " ".join(box.opts)
+    known = box.known.replace("_", " ")
+    return guard.sensitive(words) or guard.sensitive(known) or box.known in NEVER_KEYS
 
 
 _SYSTEM_ID = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
@@ -482,6 +494,9 @@ async def run(
     page = ms.sanitize(boxes, deny)
     scope = scope_of(system, host)
     fps = {b.id: fingerprint(b) for b in page}
+    # Two boxes alike on one page (an "Email" under each reference): a recipe
+    # can't tell them apart, so neither is filled from one (cards at most).
+    twins = {fp for fp in fps.values() if list(fps.values()).count(fp) > 1}
     mine, shared = await _rows(db, user.id, scope, list(fps.values()))
     out: list[dict] = []
     ask: list[ms.Box] = []
@@ -500,7 +515,8 @@ async def run(
                     out.append(_row_out(b, key, row.widget, "yours", "blocked"))
                 continue
             if row.confirmed:
-                decision = "fill" if key in FILL_KEYS else "card"
+                sure = key in FILL_KEYS and fps[b.id] not in twins and b.label()
+                decision = "fill" if sure else "card"
                 out.append(_row_out(b, key, row.widget, "yours", decision))
                 row.expires_at = now + timedelta(days=KEEP_DAYS)
             elif on:
@@ -512,11 +528,13 @@ async def run(
         if pick is not None:
             key, how = check(b, pick.key)
             if how == "card":
-                decision = "fill" if pick.promoted and key in FILL_KEYS else "card"
+                sure = key in FILL_KEYS and fps[b.id] not in twins and b.label()
+                decision = "fill" if pick.promoted and sure else "card"
                 source = "promoted" if pick.promoted else "shared"
                 out.append(_row_out(b, key, pick.widget, source, decision))
             continue
-        ask.append(b)
+        if not is_private(b):
+            ask.append(b)
     status = "off"
     if on and ai and ask and ai_boost.is_on(user):
         mapped, status = await _ask(user, page, ask)
@@ -553,7 +571,8 @@ async def _ask(user, page: Sequence[ms.Box], ask: Sequence[ms.Box]) -> tuple[dic
     from app.services import ai_boost
 
     wanted = {b.id for b in ask}
-    todo = list(page)[: PER_CALL * MAX_CALLS]
+    # A sensitive box never goes, not even as context (FR-17).
+    todo = [b for b in page if not is_private(b)][: PER_CALL * MAX_CALLS]
     groups = [todo[i : i + PER_CALL] for i in range(0, len(todo), PER_CALL)]
     groups = [g for g in groups if any(b.id in wanted for b in g)]
     if not groups:
