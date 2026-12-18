@@ -847,18 +847,21 @@ def _rules(page: _Page, why_off: str | None, now: datetime | None) -> dict[str, 
 
 async def _results(db, user, page: _Page, picked: dict[str, tuple], out: Outcome):
     """The values, read locally only for what is shown, then each box's row."""
-    needed = {s.past.field_key for d, _, s, _src in picked.values() if d != "none"}
-    values = {}
-    for key in needed:
-        got = await read.own_values(
+    needed = sorted(
+        {s.past.field_key for d, _, s, _src in picked.values() if d != "none"}
+    )
+    # One read for the page (SC-6): never the whole profile again per card.
+    values = (
+        await read.own_values(
             db,
             user.id,
-            [key],
+            needed,
             company_key=page.company_key,
             saved_job_id=page.owned_job,
         )
-        if key in got:
-            values[key] = got[key]
+        if needed
+        else {}
+    )
     for b in page.boxes:
         if b.id in page.early:
             out.boxes.append(page.early[b.id])
