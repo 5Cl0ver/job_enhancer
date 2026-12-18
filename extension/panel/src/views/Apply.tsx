@@ -93,6 +93,59 @@ export const WHY: Record<string, string> = {
   unknown_widget: "Job Catcher can't work this kind of box yet: fill it on the page",
 };
 
+const cutWords = (s: string, n = 28) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/** What a "Use '<value>'" press says (090 FR-302, FR-604). */
+export const SAVED_SAYS = {
+  done: "In.",
+  failed: (v: string) => `This box didn't take '${cutWords(v)}'. Pick it on the page.`,
+};
+
+/**
+ * "Use '<value>'" (090 FR-301/302): the saved answer, fitted to the box's
+ * choices by the page, with what happened said: busy, "In.", or the
+ * failure line with Show me in its place.
+ */
+export function UseSaved({ need }: { need: FillNeed }) {
+  const { tab } = usePanel();
+  const [state, setState] = React.useState<"idle" | "busy" | "done" | "failed">("idle");
+  const value = need.saved || "";
+  if (!value || tab.id == null) return null;
+  const show = () => void send({ type: "fillAction", tabId: tab.id, frameId: need.frameId, action: "show", id: need.id });
+  if (state === "done") {
+    return (
+      <span className="self-center text-xs text-done" data-testid="saved-in">
+        {SAVED_SAYS.done}
+      </span>
+    );
+  }
+  if (state === "failed") {
+    return (
+      <span className="flex items-center gap-1.5" data-testid="saved-failed">
+        <span className="text-xs text-destructive">{SAVED_SAYS.failed(value)}</span>
+        <Button variant="outline" size="sm" onClick={show}>
+          Show me
+        </Button>
+      </span>
+    );
+  }
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      busy={state === "busy"}
+      data-testid="saved-use"
+      onClick={async () => {
+        setState("busy");
+        const r = (await send({ type: "fillAction", tabId: tab.id, frameId: need.frameId, action: "useText", id: need.id, value })) as { ok?: boolean } | null;
+        setState(r?.ok ? "done" : "failed");
+      }}
+    >
+      Use '{cutWords(value)}'
+    </Button>
+  );
+}
+
 /** "Which is this?" (084): the last choice, which leaves the box for the user's own answer. */
 export const SOMETHING_ELSE = "Something else";
 /** What "Something else" says: the box is the user's, and what they type there is learned as a new question. */
@@ -1616,11 +1669,7 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter, onFill }: { 
         <Button variant="ghost" size="icon-sm" aria-label={`Show ${need.label} on the page`} title="Show on the page" onClick={() => act(need.frameId, "show", need.id)}>
           <LocateFixed />
         </Button>
-        {need.saved && (
-          <Button variant="outline" size="sm" onClick={() => act(need.frameId, "useText", need.id, need.saved)}>
-            Use saved answer
-          </Button>
-        )}
+        {need.saved && <UseSaved need={need} />}
         {canAnswer && !tap && (
           <Button variant="outline" size="sm" onClick={() => setEditing((v) => !v)}>
             Answer

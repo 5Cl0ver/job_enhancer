@@ -6,6 +6,7 @@ import { answerKey, isCompanySpecific, isPlaceBound, isPlaceholderOption, normal
 import { keptOptions, noMatchNote, readsAsKind } from "./classify/optionMatch.js";
 import { LEGAL_KEYS, LEGAL_QUESTION, PRIVATE, addressParts, fieldGuard, isPhoneExtension, otherPhoneBoxes, profileKeyFor } from "./classify/profileKeys.js";
 import { withKeptLocations } from "./classify/jobPlaces.js";
+import { savedValueFor } from "./savedFit.js";
 import { secretField } from "./classify/secrets.js";
 import { PACKET_MAX, aiAskable, askRow, realOptions } from "./classify/aiPacket.js";
 import { combine } from "./classify/combine.js";
@@ -2760,7 +2761,12 @@ export function createSession(deps) {
     // The user's own pick: never an earlier fill's chooser (089: a kept
     // "Yes" chooser put Yes back after the user chose No).
     delete field.pick;
-    const res = await fillOne(field, [value], "learned");
+    // 090 FR-301: the saved words fitted to this box ("4 days" → the "4"
+    // choice, or the number alone); none of its choices says it: said, never
+    // a near one written.
+    const fitted = savedValueFor(field, value);
+    if (fitted == null) return { ok: false, reason: "no_fit", say: "None of its choices says it: pick one on the page.", choices: optionLabels(field) };
+    const res = await fillOne(field, [fitted], "learned");
     if (res.ok) viaPanel(field.id, "left_no_answer", "answered_in_panel");
     const x = res.ok && AI_ORIGINS.has(origin) ? filled.get(field.id) : null;
     if (x) x.entry.origin = { kind: origin };
