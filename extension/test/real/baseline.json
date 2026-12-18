@@ -127,7 +127,7 @@
     }
   },
   "jazzhr-a-1": {
-    "press": "filled 10, left 11",
+    "press": "filled 10, left 12",
     "boxes": [
       "First Name | text | filled (profile)",
       "Last Name | text | filled (profile)",
@@ -142,9 +142,7 @@
       "Desired salary | text | left for you (pay_range)",
       "Please provide your city and state of residence | text | filled (profile)",
       "Do you have professional, internship or project experience building software in… | select (3) | left for you (unknown)",
-      "0-2 years | checkbox (1) | would leave: unknown",
-      "2-5 years | checkbox (1) | would leave: unknown",
-      "5+ years | checkbox (1) | would leave: unknown",
+      "How many years of professional software engineering experience do you have? | checkbox_list (3) | left for you (unknown)",
       "Have you built web applications with React and TypeScript, or a similar fronten… | select (3) | left for you (unknown)",
       "Have you deployed or run applications using Docker and Kubernetes? | select (3) | left for you (unknown)",
       "Have you built or maintained CI/CD pipelines (e.g. GitHub Actions, Jenkins)? | select (3) | left for you (unknown)",
@@ -156,7 +154,7 @@
       "What is your current U.S. work authorization status? | select (8) | left for you (unknown)"
     ],
     "matcher_on": {
-      "press": "filled 10, left 11",
+      "press": "filled 10, left 12",
       "filled": 10
     }
   },

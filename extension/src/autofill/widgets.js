@@ -6,6 +6,7 @@
 // read(field), snapshot(field), restore(field, snap) (for Undo).
 // DOM only; happy-dom covers the simple kinds (test/fill-engine.spec.js), the
 // browser lab covers the rest (e2e/autofill-*.spec.js).
+import { placeLevel, shownChoice, fitChoice, twinChoices } from "./fitChoice.js";
 import { isPlaceholderOption, matchOption } from "./classify/answers.js";
 import { countryForms, stateForms, untouchableChoice } from "./classify/profileKeys.js";
 import { PROMPT_BOX, allElements, comboBox, isListTrigger, textOf } from "./scan.js";
@@ -2102,6 +2103,15 @@ async function writeComboNow(field, candidates, { wait = 2500, io = SCRIPT_IO } 
   const el = field.el;
   const doc = el.ownerDocument;
   const typed = el.tagName === "INPUT";
+  // A Country / State list that keeps its choices in a <select> beside it
+  // (Pinpoint, BambooHR, 087 T501): the one choice there that says the
+  // answer ("OR" → "Oregon") is searched for first, in the list's own words.
+  const level = placeLevel(field);
+  if (level && !field.pick) {
+    const twin = twinChoices(el);
+    const j = fitChoice(candidates, twin, { level });
+    if (j >= 0) candidates = [twin[j], ...candidates.filter((c) => c !== twin[j])];
+  }
   // Where the user lives (053): only a choice that IS their place, its state
   // too — never "Harborview, Maryland" for Harborview, OR (Greenhouse's
   // "Location (City)" offered just that one).
@@ -2766,7 +2776,10 @@ export function readField(field) {
       // all that apply", 053): each choice is a chip of its own.
       const many = !chosen && box !== el ? [...box.querySelectorAll(reactSelect.many)].map(textOf).filter(Boolean) : [];
       const shown = chosen ? textOf(chosen) : many.join(", ");
-      return (shown && !isPlaceholderOption(shown) ? shown : "") || el.value || "";
+      // A Country / State list that shows its choice in a part of its own
+      // beside an empty search box (Paylocity, 087 T501): that choice.
+      const drawn = !shown && !el.value && placeLevel(field) ? shownChoice(el, field.question) : "";
+      return (shown && !isPlaceholderOption(shown) ? shown : "") || el.value || drawn || "";
     }
     default:
       return "";

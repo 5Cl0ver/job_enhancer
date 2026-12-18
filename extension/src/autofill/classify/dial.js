@@ -91,3 +91,76 @@ export function ownDial(el) {
   const m = /^\+\s?(\d{1,4})(?=$|[\s.()-])/.exec(String(el?.value ?? "").trim());
   return m ? m[1] : null;
 }
+
+// ---- The profile's own calling code (087 PR 5, T502) -----------------------
+// A phone picker gets the profile's code, not only a US one: from the
+// profile's phone country ("GB", "United Kingdom", "+44"), else the "+44" its
+// number starts with, else its home country. A code that can't be told is
+// none (the picker stays the user's: "Pick your phone's country code first").
+
+/** ISO code → [calling code, the country's usual name]. */
+const CALLING_CODES = {
+  US: ["1", "United States"], CA: ["1", "Canada"], PR: ["1", "Puerto Rico"], GB: ["44", "United Kingdom"], IE: ["353", "Ireland"],
+  DE: ["49", "Germany"], FR: ["33", "France"], ES: ["34", "Spain"], IT: ["39", "Italy"], NL: ["31", "Netherlands"],
+  BE: ["32", "Belgium"], CH: ["41", "Switzerland"], AT: ["43", "Austria"], SE: ["46", "Sweden"], NO: ["47", "Norway"],
+  DK: ["45", "Denmark"], FI: ["358", "Finland"], PL: ["48", "Poland"], PT: ["351", "Portugal"], CZ: ["420", "Czech Republic"],
+  RO: ["40", "Romania"], GR: ["30", "Greece"], UA: ["380", "Ukraine"], TR: ["90", "Turkey"], IL: ["972", "Israel"],
+  AE: ["971", "United Arab Emirates"], SA: ["966", "Saudi Arabia"], EG: ["20", "Egypt"], ZA: ["27", "South Africa"], NG: ["234", "Nigeria"],
+  KE: ["254", "Kenya"], IN: ["91", "India"], PK: ["92", "Pakistan"], CN: ["86", "China"], HK: ["852", "Hong Kong"],
+  TW: ["886", "Taiwan"], JP: ["81", "Japan"], KR: ["82", "South Korea"], SG: ["65", "Singapore"], MY: ["60", "Malaysia"],
+  ID: ["62", "Indonesia"], PH: ["63", "Philippines"], TH: ["66", "Thailand"], VN: ["84", "Vietnam"], AU: ["61", "Australia"],
+  NZ: ["64", "New Zealand"], MX: ["52", "Mexico"], BR: ["55", "Brazil"], AR: ["54", "Argentina"], CO: ["57", "Colombia"],
+  CL: ["56", "Chile"], PE: ["51", "Peru"],
+};
+const NAMES = new Map(Object.entries(CALLING_CODES).map(([iso, [, name]]) => [name.toLowerCase(), iso]));
+for (const [alias, iso] of [["usa", "US"], ["united states of america", "US"], ["u.s.", "US"], ["u.s.a.", "US"], ["uk", "GB"], ["great britain", "GB"], ["england", "GB"], ["the netherlands", "NL"], ["holland", "NL"], ["korea", "KR"], ["republic of korea", "KR"], ["czechia", "CZ"], ["uae", "AE"], ["deutschland", "DE"]]) NAMES.set(alias, iso);
+const CODES = new Set(Object.values(CALLING_CODES).map(([code]) => code));
+
+/** A country (ISO code, name, "+44", "44") → its ISO code, or "". */
+export function countryIso(v) {
+  const s = String(v ?? "").trim();
+  if (!s) return "";
+  if (/^[a-z]{2}$/i.test(s) && CALLING_CODES[s.toUpperCase()]) return s.toUpperCase();
+  return NAMES.get(s.toLowerCase().replace(/\s*\(.*?\)\s*/g, "").trim()) || "";
+}
+
+/** The calling code ("44") a value names: "+44", "44", "GB", "United Kingdom (+44)"; "" when none. */
+export function dialOf(v) {
+  const s = String(v ?? "").trim();
+  const plus = /\+\s?(\d{1,4})\b/.exec(s);
+  if (plus) return plus[1];
+  if (/^\d{1,4}$/.test(s) && CODES.has(s)) return s;
+  const iso = countryIso(s);
+  return iso ? CALLING_CODES[iso][0] : "";
+}
+
+/** The code a number written with "+" starts with ("+44 20 …" → "44"), only a known one; "" otherwise. */
+export function numberDial(phone) {
+  const s = String(phone ?? "").trim();
+  if (!s.startsWith("+")) return "";
+  const digits = s.replace(/\D/g, "");
+  for (const n of [1, 2, 3]) if (CODES.has(digits.slice(0, n))) return digits.slice(0, n);
+  return "";
+}
+
+/**
+ * The profile's own calling code: its phone country, else the code its
+ * number starts with, else its home country's. "" when none can be told.
+ * @param {{phone_country?: string, phone?: string, country?: string}} p
+ */
+export function profileDial(p) {
+  return dialOf(p?.phone_country) || numberDial(p?.phone) || dialOf(p?.country) || "";
+}
+
+/**
+ * The ways a code picker words the profile's code, most exact first
+ * ("United Kingdom (+44)", "United Kingdom", "+44 United Kingdom", "+44").
+ * The bare "+44" counts only where one choice alone has it (matchOption).
+ * @param {string} code digits
+ * @param {string} [iso] the country, when known (two countries share "+1")
+ */
+export function dialForms(code, iso = "") {
+  if (!code) return [];
+  const name = (iso && CALLING_CODES[iso]?.[0] === code ? CALLING_CODES[iso][1] : "") || (Object.values(CALLING_CODES).filter(([c]) => c === code).length === 1 ? Object.values(CALLING_CODES).find(([c]) => c === code)[1] : "");
+  return name ? [`${name} (+${code})`, name, `${name} +${code}`, `+${code} ${name}`, `+${code}`] : [`+${code}`];
+}

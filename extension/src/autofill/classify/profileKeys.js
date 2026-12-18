@@ -9,6 +9,7 @@ import { HEARD_ABOUT, questionKind } from "./kinds.js";
 import { secretField } from "./secrets.js";
 import { readMeaning } from "./meaningLibrary.js";
 import { cleanQuestion } from "./question.js";
+import { countryIso, dialForms, dialOf, numberDial, profileDial } from "./dial.js";
 
 export { HEARD_ABOUT };
 
@@ -721,6 +722,30 @@ function basedIn(p) {
   return String(p.country || "").trim() ? true : null;
 }
 
+/**
+ * How a code picker words the profile's phone country (087 T502): a US
+ * profile as before (US_DIAL); any other the profile's own code, from its
+ * phone country, its number's "+44", else its home country ("Pick your
+ * phone's country code first" only when none can be told).
+ */
+function phoneCountry(p) {
+  if (p.phone_country) {
+    if (/^us$/i.test(p.phone_country)) return US_DIAL;
+    const code = dialOf(p.phone_country);
+    return code && code !== "1" ? [...dialForms(code, countryIso(p.phone_country)), String(p.phone_country)] : [p.phone_country];
+  }
+  // A number written with another country's "+code" says its own country,
+  // whatever the home country: its code when known, else none (never the US one).
+  const phone = String(p.phone || "").trim();
+  if (phone.startsWith("+") && !phone.replace(/\D/g, "").startsWith("1")) {
+    const own = numberDial(phone);
+    return own ? dialForms(own, countryIso(p.country)) : [];
+  }
+  if (usPhone(p)) return US_DIAL;
+  const code = phone ? profileDial(p) : "";
+  return code ? dialForms(code, countryIso(p.country)) : [];
+}
+
 /** A US phone: the profile's country is the United States, or none is set
  * and the number doesn't start with another country's code ("+44 …"). */
 function usPhone(p) {
@@ -893,7 +918,7 @@ export function profileValues(profile, email, today = new Date(), history = null
     other_email: [],
     // The profile's phone type (spec 056): mobile unless it says home or work.
     phone_type: p.phone ? PHONE_TYPE_WORDS[String(p.phone_type || "").toLowerCase()] || PHONE_TYPE_WORDS.mobile : [],
-    phone_country: list(...(p.phone_country ? (/^us$/i.test(p.phone_country) ? US_DIAL : [p.phone_country]) : usPhone(p) ? US_DIAL : [])),
+    phone_country: list(...phoneCountry(p)),
     how_heard: list(p.how_heard),
     over_18: list(yn(p.over_18)),
     start_date: list(...start.text, ...(start.text.length ? [] : [p.notice_period])),

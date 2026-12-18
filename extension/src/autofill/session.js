@@ -26,6 +26,7 @@ import { stepName } from "./applyPage.js";
 import { readReview, reviewChecks } from "./review.js";
 import { gate, isMoneyBox } from "./classify/precedence.js";
 import { isJunk, meaningOf, questionKind } from "./classify/kinds.js";
+import { weakLabel } from "./classify/weakLabel.js";
 
 // A question the profile answers that is also kept by meaning (spec 044): how heard.
 const KIND_PROFILE = new Set(["how_heard"]);
@@ -161,6 +162,7 @@ function profileSays(field, key, copy) {
 import { TYPED_KINDS, trustedKind, asWriter, writtenValue, resetTrusted, trustedReach, trustedStopped, writeTrusted, canRestore, emptyLocked, fileListed, listedFileSizes, sameFileSize, fire, hasValue, holdsText, isOn, peekOptions, readField, restore, same, sameChoice, siteInvalid, snapshot, typeLikePerson, writeField } from "./widgets.js";
 import { leftOutcome, meaningId, panelSource, sourceOf, systemOf, widgetOf } from "./fillRecord.js";
 import { driverFor } from "./drivers/index.js";
+import { childReady, parentFirst, placeLevel } from "./fitChoice.js";
 import { firstRung, hintsForFill } from "./knowHow.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -446,6 +448,8 @@ const QUIET_NO_DATA = new Set(["middle_name", "name_prefix", "name_suffix", "add
 const NEVER_LISTED = new Set(["work_phone", "other_phone", "other_email"]);
 // How long the page gets to show or empty boxes after a fill (spec 041).
 const PASS_MS = 350;
+// A State list opened right after its Country was chosen that showed nothing: another try this much later (087 T501).
+const CHILD_RETRY_MS = 800;
 // A choice just made may show its follow-up question a little later than
 // that (Workday asks its server first, 053: "Identify your current status"
 // after the relocation answer): looked for a while longer, at most this long.
@@ -475,6 +479,9 @@ const exactKey = (s) => String(s ?? "").trim().replace(/\s+/g, " ").toLowerCase(
 const AI_KINDS = new Set(["text", "select", "radio", "buttons", "combobox", "checkbox_list", "date"]);
 // A box the answer matcher (084) is still asking the server about: the fill comes back for it.
 const LATER = Symbol("later");
+// A box whose question is too weak to learn by (087 T503): a section title,
+// a bare choice, a prompt, or its own choices run together. Never learned.
+const weakQuestion = (field) => weakLabel(field?.question, field?.kind === "checkbox" ? [] : (field?.options || []).map((o) => o?.label));
 
 // A lone yes/no checkbox is answered Yes (ticked) or No (left unticked).
 const optionLabels = (f) => (f.kind === "checkbox" ? ["Yes", "No"] : (f.options || []).map((o) => o.label).filter(Boolean).slice(0, 60));
@@ -535,7 +542,7 @@ export function keptAnswers(field, actual, site) {
   if (secretField(field)) return []; // a code, a password…: never kept (spec 055)
   if (!field.key || field.kind === "file" || (PRIVATE.test(field.question) && !kind)) return [];
   if (pointRefusal(field) && !STANDING_CHOICE.has(kind)) return [];
-  if (isJunk(field.question) || isJunk(actual)) return [];
+  if (weakQuestion(field) || isJunk(actual)) return [];
   // Authorization, sponsorship, citizenship, age…: the profile's, never a loose answer (spec 057 J3).
   if (LEGAL_QUESTION.test(field.question) || isLegalQuestion(field.question, field.kind)) return [];
   // Health, a disability, an accommodation, a limit: the user's each time (spec 057 J3 review).
@@ -615,6 +622,9 @@ export function createSession(deps) {
   let runId = ""; // the Apply with Claude run this tab is filling, if any
   /** Which fill made a record (spec 041): a box saved off the page counts only while its fill's step is still there. */
   let fillNo = 0;
+  // The fill in which a Country list was last chosen (087 T501): its State /
+  // County lists wait for their choices before they're worked.
+  let parentFill = -1;
   // Boxes a shared rule matched where Job Catcher's own reading named another answer (072 D1): counted, never filled.
   const ruleConflicts = new Set();
   // A profile fact the user typed into a box Job Catcher couldn't read (072 D4): id → {field, meaning}.
@@ -956,8 +966,18 @@ export function createSession(deps) {
     if (secretField(field)) return { ok: false, reason: "secret" };
     const snap = snapshot(field);
     const before = readField(field);
+    // A State / County list right after its Country was chosen (087 T501):
+    // its choices first (a page fills it only once the country is set).
+    const level = placeLevel(field);
+    if (level === "child" && parentFill === fillNo) await childReady(field);
     const first = await typedFirst(field, values, snap, before);
     let res = first?.ok ? first : await writeField(field, values);
+    // Opened and still empty: the page is still bringing its choices — once more, a little later.
+    if (!res.ok && level === "child" && parentFill === fillNo && res.reason === "no_option" && res.none) {
+      await sleep(CHILD_RETRY_MS);
+      if (await childReady(field)) res = await writeField(field, values);
+    }
+    if (res.ok && !res.already && level === "parent") parentFill = fillNo;
     if (!first?.ok && res.ok && !(await stuck(field, res))) res = { ok: false, reason: "rejected", actual: readField(field) };
     let method = first?.ok ? "typed" : "set";
     // The write ladder (071 A, widgets.js): written but not kept, it's tried
@@ -1570,7 +1590,8 @@ export function createSession(deps) {
     const seen = new Set();
     const later = [];
     let i = 0;
-    for (const field of list) {
+    // A Country list before the State list its form draws above it (087 T501).
+    for (const field of parentFirst(list)) {
       onProgress?.(++i, list.length);
       seen.add(field.id);
       if ((await fillBox(field)) === LATER) later.push(field);
@@ -1602,7 +1623,7 @@ export function createSession(deps) {
       place(all);
       matcherStart(fresh);
       const waiting = [];
-      for (const field of fresh) {
+      for (const field of parentFirst(fresh)) {
         seen.add(field.id);
         if ((await fillBox(field)) === LATER) waiting.push(field);
       }
@@ -2878,7 +2899,7 @@ export function createSession(deps) {
    */
   function ownFixAnswers(field, key, actual) {
     const answer = String(actual || "").trim();
-    if (!answer || answer.length > 300 || isPlaceholderOption(answer) || isJunk(answer) || isJunk(field.question)) return [];
+    if (!answer || answer.length > 300 || isPlaceholderOption(answer) || isJunk(answer) || weakQuestion(field)) return [];
     const status = /^@sensitive_(\w+)$/.exec(key)?.[1];
     if (status && !readsAsKind(status, answer, field.question)) return [];
     const one = { question_text: field.question.slice(0, 500), answer, ...listOf(field) };
@@ -3069,7 +3090,7 @@ export function createSession(deps) {
       // How heard: kept by meaning, like any question of a kind (spec 044).
       if (KIND_PROFILE.has(profileKey)) {
         const answer = readField(field).trim();
-        if (!answer || answer.length > 300 || isJunk(answer) || isJunk(field.question)) continue;
+        if (!answer || answer.length > 300 || isJunk(answer) || weakQuestion(field)) continue;
         push(field, { question_key: `@${profileKey}`, question_text: field.question.slice(0, 500), answer: meaningOf(profileKey, answer) });
         continue;
       }
@@ -3090,7 +3111,7 @@ export function createSession(deps) {
       const answer = readField(field).trim();
       if (!answer || answer.length > (essay ? 4000 : 500)) continue;
       // Page junk ("No location found… Loading", "(continued)") is never kept (spec 044).
-      if (isJunk(field.question) || (!essay && isJunk(answer))) continue;
+      if (weakQuestion(field) || (!essay && isJunk(answer))) continue;
       // A question of a known kind: kept under its meaning, every site.
       const company = isCompanySpecific(field.question);
       const qkind = essay || company ? "" : questionKind(field.question, field.kind);
@@ -3147,7 +3168,7 @@ export function createSession(deps) {
     const kind = sections.get(field.id);
     if (kind === "job" || kind === "reference") return null;
     const answer = readField(field).trim();
-    if (!answer || answer.length > 300 || isPlaceholderOption(answer) || isJunk(answer) || isJunk(field.question)) return null;
+    if (!answer || answer.length > 300 || isPlaceholderOption(answer) || isJunk(answer) || weakQuestion(field)) return null;
     // A status answer only: "Army" (a branch of service) is no veteran status.
     const status = /^@sensitive_(\w+)$/.exec(key)?.[1];
     if (status && !readsAsKind(status, answer, field.question)) return null;
@@ -3233,6 +3254,8 @@ export function createSession(deps) {
     for (const [id, m] of matched) {
       const field = m.field;
       if (!field?.el?.isConnected || secretField(field) || skip?.(field.el)) continue;
+      // A question too weak to learn by (087 T503): never a new question or a field's wording.
+      if (weakQuestion(field)) continue;
       const q = String(field.question || "");
       const guard = fieldGuard(field);
       if (PRIVATE.test(q) || guard === "secret") continue;
@@ -3360,6 +3383,10 @@ export function createSession(deps) {
     useProfile,
     /** What Job Catcher put in a box, if it filled it: {source, value}. */
     filledEntry: (id) => filled.get(id)?.entry || null,
+    // Every box filled here, for the review (087 T506): a box the page drew anew is still listed.
+    filledAll: () => [...filled.entries()].map(([id, x]) => ({ id, field: x.field, entry: x.entry })),
+    // Where the answer came from for a box Job Catcher had one for that is empty now: the page didn't keep it, or it was emptied after (087 T506).
+    triedSource: (id) => triedWith.get(id) || needYou.get(id)?.src || emptiedByUser.get(id)?.source || null,
     usedAnswers,
     uploadResume,
     seedTried,
