@@ -261,6 +261,55 @@ async def test_phase_one_is_fast_with_a_slow_ai_and_phase_two_brings_cards(
     assert len(brain.calls) == 1
 
 
+async def test_phase_one_reads_the_values_once_for_50_boxes_and_300_past(
+    on, db_session, engine
+):
+    """SC-6 / FR-18 (review of #265): 50 boxes × 300 past answers, every box
+    a card. The values were read one field at a time (two queries and the
+    whole profile loaded again per card: 103 queries, ~0.6 s on in-memory
+    SQLite, far over 1 s on the 0.1-CPU server); now one read for the page."""
+    from sqlalchemy import event
+
+    topics = [f"Have you used the tool zq{n}x in your projects?" for n in range(300)]
+    for i in range(0, 300, 50):
+        res = await write.save_form_answers(
+            db_session,
+            on.id,
+            [
+                write.FormAnswer(
+                    wording=w, kind="radio", value="Yes", options=["Yes", "No"]
+                )
+                for w in topics[i : i + 50]
+            ],
+            site=SITE_A,
+        )
+        assert all(r.error is None for r in res)
+        await db_session.commit()
+    boxes = [
+        svc.Box(
+            f"b{n}",
+            f"Have you used the tool zq{n}x in projects?",
+            "radio",
+            ("Yes", "No"),
+        )
+        for n in range(50)
+    ]
+    await svc.run_rules(db_session, on, boxes)  # the past questions, cached
+    queries = []
+    listen = lambda *a, **k: queries.append(1)  # noqa: E731
+    event.listen(engine.sync_engine, "before_cursor_execute", listen)
+    try:
+        t0 = time.monotonic()
+        out = await svc.run_rules(db_session, on, boxes)
+        took = time.monotonic() - t0
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", listen)
+    assert out.past == 300
+    assert sum(r.decision == "card" for r in out.boxes) == 50
+    assert len(queries) <= 10, len(queries)
+    assert took < 1.0, took  # FR-18; the query count is the exact proof
+
+
 async def test_phase_one_says_off_without_smart_boost(client, on, db_session, brain):
     on.smart_boost = False
     await db_session.commit()
