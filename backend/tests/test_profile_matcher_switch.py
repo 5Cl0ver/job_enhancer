@@ -30,15 +30,19 @@ async def _moved(db, user):
 
 
 # ── the module ────────────────────────────────────────────────────────────
-async def test_missing_row_means_off(db_session, test_user, key):
+async def test_missing_row_means_on_with_ai_off(db_session, test_user, key):
+    # Spec 088: no row is on for everyone (it was off); the AI part stays off
+    # until admin turns it on, and admin can still turn the matcher off.
     await _moved(db_session, test_user)
     assert await matcher_switch.setting(db_session) == {
-        "mode": "off",
+        "mode": "on",
         "pilot_users": [],
         "ai": "off",
     }
-    assert await matcher_switch.mode_for(db_session, test_user) == "off"
+    assert await matcher_switch.mode_for(db_session, test_user) == "on"
     assert await matcher_switch.ai_for(db_session) == "off"
+    await matcher_switch.set_setting(db_session, mode="off")
+    assert await matcher_switch.mode_for(db_session, test_user) == "off"
 
 
 async def test_a_broken_row_reads_as_off(db_session):
@@ -151,7 +155,8 @@ async def test_admin_get_with_nothing_yet(admin_client):
     r = await admin_client.get("/v1/admin/profile-matcher")
     assert r.status_code == 200
     assert r.json() == {
-        "setting": {"mode": "off", "pilot_users": [], "ai": "off"},
+        # Spec 088: no row is on for everyone, AI still off.
+        "setting": {"mode": "on", "pilot_users": [], "ai": "off"},
         "breaker": None,
         "ai_today": {"calls": 0},
         "data_version": matcher.data().version,

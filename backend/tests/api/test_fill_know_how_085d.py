@@ -94,12 +94,18 @@ async def _on(admin_client: AsyncClient, blocked: list[str] | None = None):
 
 
 @pytest.mark.asyncio
-async def test_off_by_default_serves_nothing_even_with_enough_people(
+async def test_on_by_default_and_off_serves_nothing_even_with_enough_people(
     admin_client: AsyncClient, db_session: AsyncSession
 ):
+    # Spec 088: on with no row (it was off); admin turning it off still
+    # serves nothing.
     await _typed_by(db_session, 4)
     r = await admin_client.get(URL)
     assert r.status_code == 200
+    assert r.json()["enabled"] is True and r.json()["hints"]
+    r = await admin_client.put(ADMIN, json={"enabled": False})
+    assert r.status_code == 200, r.text
+    r = await admin_client.get(URL)
     assert r.json() == {"enabled": False, "hints": []}
     # The Admin view says it would serve it, and that the switch is off.
     view = (await admin_client.get(ADMIN)).json()

@@ -220,11 +220,12 @@ PLAIN = [
 async def test_a_plain_wording_with_a_negation_word_is_linked_as_083_links_it(
     db_session, test_user, text, key
 ):
-    """Switch off (the default): the link is made by every 083 writer, and
-    083's exact matcher fills from it."""
+    """Switch off: the link is made by every 083 writer, and 083's exact
+    matcher fills from it. (Spec 088: on by default now; admin turned it off.)"""
     from app.profile import matcher_switch
     from app.profile.interfaces import ExactMatcher, Question
 
+    await matcher_switch.set_setting(db_session, mode="off")
     assert (await matcher_switch.setting(db_session))["mode"] == "off"
     w = await write.link_wording(
         db_session, test_user.id, text, key, from_form=True, linked_by="form"

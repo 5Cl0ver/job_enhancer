@@ -159,8 +159,14 @@ def _rows(rows) -> set:
 @pytest.fixture
 async def moved(owner, db_session, engine, monkeypatch):
     """Today's answers, then the owner moved into the store."""
+    from app.profile import matcher_switch
+
     maker = async_sessionmaker(bind=engine, expire_on_commit=False, autoflush=False)
     monkeypatch.setattr(migrate, "sessions", lambda: maker)
+    # These goldens start from the matcher off (spec 088 made no row "on");
+    # the matcher tests below turn it on themselves.
+    await matcher_switch.set_setting(db_session, mode="off")
+    await db_session.commit()
     return owner
 
 

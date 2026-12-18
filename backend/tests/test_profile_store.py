@@ -216,8 +216,13 @@ async def test_wording_relink_moves_it(db_session, test_user):
 
 
 async def test_uses_store_needs_switch_on_and_user_moved(db_session, test_user):
-    assert await switch.mode(db_session) == "off"
+    # Spec 088: no row is on; a user not moved yet is still not served.
+    assert await switch.mode(db_session) == "on"
     assert not await switch.uses_store(db_session, test_user)
+    await switch.set_mode(db_session, "off")
+    test_user.profile_store_since = datetime.now(UTC)
+    assert not await switch.uses_store(db_session, test_user)
+    test_user.profile_store_since = None
     await switch.set_mode(db_session, "on")
     assert not await switch.uses_store(db_session, test_user)
     test_user.profile_store_since = datetime.now(UTC)

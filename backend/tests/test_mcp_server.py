@@ -120,10 +120,16 @@ async def test_save_job_tool_end_to_end(engine, monkeypatch):
 
 async def _connected_user(engine, monkeypatch, email="claude@test.dev"):
     """Wire the tools to the test DB and to a token claiming `email`, the way a
-    real connector call arrives. Returns the session factory."""
+    real connector call arrives. Returns the session factory.
+
+    An account from before spec 088 (not moved to the profile store), as
+    ``tests/conftest.py``'s ``test_user`` is: these tests check the legacy
+    rows (ProfileFact, CustomAnswer, ApplicationProfile). The store's side of
+    the same flows is ``tests/test_profile_adapters.py`` (W7-W9)."""
     maker = async_sessionmaker(bind=engine, expire_on_commit=False, autoflush=False)
     async with maker() as s:
-        await create_user(s, email=email, name="Claude User")
+        user = await create_user(s, email=email, name="Claude User")
+        user.profile_store_since = None
         await s.commit()
     monkeypatch.setattr(mcp_mod, "AsyncSessionLocal", maker)
     monkeypatch.setattr(

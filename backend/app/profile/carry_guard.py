@@ -79,6 +79,25 @@ _SOMEONE_ELSE = re.compile(
     r"\bsupervisor'?s?\b|\bemergency\b|\bspouse\b|\bnext of kin\b",
     re.I,
 )
+# The name of something else (a security question's pet, school, street;
+# a company's or a mother's maiden name), not the person's own name.
+_NOT_YOUR_NAME = re.compile(
+    r"\bpets?\b|\bmaiden\b|\bmascot\b|\bstreet\b|\bschool\b|\bteacher\b|"
+    r"\bfriend\b|\bhospital\b|\bchildhood\b|\bmother'?s?\b|\bfather'?s?\b|"
+    r"\bsibling'?s?\b|\bbrother'?s?\b|\bsister'?s?\b|\bcar\b|\bbook\b|"
+    r"\bmovie\b|\bsong\b|\bcompany\b|\bemployer\b|\bsecurity question\b",
+    re.I,
+)
+_NAME_FIELDS = frozenset(
+    {
+        "contact.first_name",
+        "contact.last_name",
+        "contact.full_name",
+        "contact.middle_name",
+        "contact.preferred_name",
+        "contact.preferred_last_name",
+    }
+)
 # A detail of the employer or the job, not its name or title.
 _COMPANY_DETAIL = re.compile(
     r"\bphone\b|\be-?mail\b|\bwebsite\b|\burl\b|\baddress\b|\bcity\b|\bstate\b|"
@@ -435,6 +454,8 @@ def check(
         return _current(t)
     if field_key.startswith(("contact.", "links.")) and _SOMEONE_ELSE.search(t):
         return "someone_else"  # a reference's LinkedIn is not yours
+    if field_key in _NAME_FIELDS and _NOT_YOUR_NAME.search(t):
+        return "not_your_name"  # your first pet's name is not your first name
     if (
         field_key.startswith("address.")
         and field_key != "address.based_in_country"
@@ -491,6 +512,7 @@ FAMILIES = frozenset(
         "current_detail",
         "pay_earned",
         "someone_else",
+        "not_your_name",
         "job_place",
         "language_one",
         "degree_level",

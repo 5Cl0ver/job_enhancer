@@ -1,4 +1,5 @@
-"""The work-experience switch (spec 085 part C): off by default, a pilot
+"""The work-experience switch (spec 085 part C): on by default since spec
+088 (it was off), admin can turn it off, a pilot
 for listed users only, and the bundle's ``work`` part on every reply."""
 
 import pytest
@@ -11,9 +12,10 @@ from app.services.users import create_user
 pytestmark = pytest.mark.asyncio
 
 
-async def test_missing_row_means_off(db_session, test_user):
-    assert await work_switch.setting(db_session) == {"mode": "off", "pilot_users": []}
-    assert await work_switch.mode_for(db_session, test_user) == "off"
+async def test_missing_row_means_on(db_session, test_user):
+    # Spec 088: no row is on for everyone (it was off).
+    assert await work_switch.setting(db_session) == {"mode": "on", "pilot_users": []}
+    assert await work_switch.mode_for(db_session, test_user) == "on"
 
 
 async def test_a_broken_row_reads_as_off(db_session, test_user):
@@ -46,6 +48,9 @@ async def test_mode_for(db_session, test_user, mode, in_pilot, expect):
 async def test_bundle_says_off_and_carries_no_answers(
     client: AsyncClient, db_session, test_user
 ):
+    # Admin turned it off (spec 088: no row is on).
+    await work_switch.set_setting(db_session, mode="off")
+    await db_session.commit()
     await client.put(
         "/v1/autofill/work-follow-ups",
         json={
@@ -100,7 +105,7 @@ async def test_admin_reads_and_changes_the_switch(
     admin_client: AsyncClient, db_session
 ):
     got = (await admin_client.get("/v1/admin/work-experience")).json()
-    assert got == {"setting": {"mode": "off", "pilot_users": []}}
+    assert got == {"setting": {"mode": "on", "pilot_users": []}}  # spec 088
     user = await create_user(db_session, email="p@test.dev", name="P")
     put = await admin_client.put(
         "/v1/admin/work-experience",
