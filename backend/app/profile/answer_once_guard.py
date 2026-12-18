@@ -6,9 +6,10 @@ Pure: no database, no I/O. Every check reads the question's own words.
 - ``sensitive``: pay, work rights, checks and records, age and birth,
   self-ID and health. A hit on either side keeps a pair out of answer once
   entirely (the catalog and today's rules handle those, with their taps).
-- ``job_relative``: a question about this company, this job or how the user
-  heard of it ("Have you worked here before?"). Such a past answer is only
-  ever offered for the same company or job.
+- ``job_relative``: a question about this company or this job ("Have you
+  worked here before?", "Why us?", "Who referred you?"). Such a past answer
+  is only ever offered for the same company or job. How the user heard of a
+  job and their office days are not (090 FR-102).
 - ``negated``: a wording with a negation word ("unwilling", "not").
 - ``subject``: who is asked about when it isn't the user (spouse, a
   relative, a friend).
@@ -61,10 +62,16 @@ def sensitive(text: str | None) -> bool:
 
 
 # ── job-relative (R4) ─────────────────────────────────────────────────────
+# 090 FR-102: "our office", "how did you hear about this role", a referral
+# source and in-office days are the user's own answers on every job; "why
+# this company", "who referred you" and "worked here before" stay tied.
 _HERE = re.compile(
-    r"\bhere\b|\bour\b|\bthis (?:company|role|position|job|team|office|location|"
-    r"opportunity|organi[sz]ation|employer|posting|vacancy)\b|"
-    r"\brefer(?:red|ral|rer)?\b|how did you (?:hear|find|learn)|hear about",
+    r"\bhere\b|\bthis (?:company|role|position|job|team|opportunity|"
+    r"organi[sz]ation|employer|posting|vacancy)\b|"
+    r"\bour (?:company|organi[sz]ation|firm|team|mission|values?|culture|"
+    r"products?|services?|clients?|customers?|business|brand|platform|vision|"
+    r"people|employees?|staff|work)\b|"
+    r"\brefer(?:red|rer|ring)?\b|\bemployee referral\b",
     re.I,
 )
 # "us" as the company ("applied to us", "worked with us"), never "Tell us
@@ -72,13 +79,44 @@ _HERE = re.compile(
 _US = re.compile(
     r"\b(?:with|for|to|join(?:ed)?|at|by|contact(?:ed)?|from)\s+us\b(?!\.)", re.I
 )
+# How the user heard of the job: a referral source the user answers the same
+# everywhere (taught "Company website" once), unless it asks who.
+_HOW_HEARD = re.compile(
+    r"\bhow did you (?:hear|find|learn|come across)\b|\bhear(?:d)? (?:about|of)\b|"
+    r"\bwhere did you (?:hear|find|see|learn)\b|\breferral source\b|"
+    r"\b(?:source|how) of (?:your )?(?:application|referral)\b",
+    re.I,
+)
+_ASKS_WHO = re.compile(r"\bwho\b|\bname\b|\bemail\b", re.I)
+# Days in the office, on site or hybrid: the user's own (a card at most, 090
+# FR-104), never tied to the job that first asked.
+_OFFICE_DAYS = re.compile(
+    r"\b(?:days?|times?)\b[^?]{0,40}\b(?:office|on[- ]?site|in[- ]person|hybrid)\b|"
+    r"\b(?:office|on[- ]?site|in[- ]person|hybrid)\b[^?]{0,40}\bdays?\b",
+    re.I,
+)
 _PLACEHOLDER = "<company>"
 
 
+def how_heard(text: str | None) -> bool:
+    """A "how did you hear about us?" question (not "who referred you")."""
+    t = str(text or "")
+    return bool(_HOW_HEARD.search(t)) and not _ASKS_WHO.search(t)
+
+
+def office_days(text: str | None) -> bool:
+    """How many days in the office / on site (090 FR-104)."""
+    return bool(_OFFICE_DAYS.search(str(text or "")))
+
+
 def job_relative(text: str | None, company_names: Iterable[str] = ()) -> bool:
-    """Is the question about this company, this job, or how the user heard?"""
+    """Is the question about this company or this job ("why us", "who
+    referred you", "have you worked here before")? How the user heard of a
+    job and their office days are their own answers (090 FR-102)."""
     t = str(text or "")
     if not t:
+        return False
+    if how_heard(t) or office_days(t):
         return False
     if _HERE.search(t) or _US.search(t) or _PLACEHOLDER in t.lower():
         return True

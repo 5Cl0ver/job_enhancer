@@ -778,6 +778,8 @@ class FormAnswer:
     options: list[str] | None = None
     field_key: str | None = None
     widget: str | None = None
+    # 090 FR-108: the user's "Save for next time?" tap on a work-rights answer.
+    confirmed: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -787,6 +789,8 @@ class FormAnswerResult:
     created: bool = False
     changed: bool = False
     error: str | None = None
+    # 090 FR-108: a sensitive field kept waiting for the user's tap.
+    confirm: bool = False
 
 
 async def _own_field(db, user_id: uuid.UUID, cleaned: str) -> str | None:
@@ -816,6 +820,13 @@ async def _own_field(db, user_id: uuid.UUID, cleaned: str) -> str | None:
     return None
 
 
+# 090 FR-108: the work-rights fields a typed answer may settle on (the user's
+# own answer, waiting for their tap). Never pay, age, self-ID or health.
+SETTLE_SENSITIVE = frozenset(
+    {"auth.authorized", "auth.sponsorship", "auth.citizen", "auth.citizenship_country"}
+)
+
+
 async def settled_field(
     db,
     user_id: uuid.UUID,
@@ -825,6 +836,7 @@ async def settled_field(
     options: list[str] | None,
     value: Any,
     site: str | None = None,
+    sensitive_ok: bool = False,
 ) -> str | None:
     """The catalog field the rules matcher settles on for a question, when
     an answer typed under it can be kept as that field's (085-E: an answer
@@ -832,7 +844,8 @@ async def settled_field(
     the same question). Only a plain fill or check (no ``negate``, no AI),
     of a non-sensitive catalog field kept for everywhere, that takes the
     value; anything else is None and the question keeps a field of its own.
-    A sensitive field never: it waits for the user's tap."""
+    A sensitive field only with ``sensitive_ok`` (090 FR-108: the user's own
+    typed work-rights answer, kept waiting for their tap, never for the AI)."""
     from app.profile.interfaces import Question
     from app.profile.matcher import RulesMatcher
 
@@ -853,7 +866,9 @@ async def settled_field(
     if m.decision not in {"fill", "check"} or m.transform or not m.field_key:
         return None
     f = catalog.field(m.field_key)
-    if f is None or f.sensitive or not f.store or f.reuse != "everywhere":
+    if f is None or not f.store or f.reuse != "everywhere":
+        return None
+    if f.sensitive and not (sensitive_ok and f.id in SETTLE_SENSITIVE):
         return None
     try:
         stored, _ = coerce(f.id, f.type, value)
@@ -918,6 +933,7 @@ async def save_form_answers(
     for n, item in enumerate(items):
         key = item.field_key
         created = False
+        confirm_tap: bool | None = None
         try:
             if item.kind == "file":
                 out.append(FormAnswerResult(n, None, error="FILE"))
@@ -943,7 +959,12 @@ async def save_form_answers(
                         options=item.options,
                         value=item.value,
                         site=site,
+                        sensitive_ok=True,
                     )
+                    if key is not None and key in SETTLE_SENSITIVE:
+                        # 090 FR-108: kept as the user's own work-rights
+                        # answer; confirmed only by their tap.
+                        confirm_tap = bool(item.confirmed)
                 if key is None:
                     # A company's own question is kept for that job when
                     # there is one, else only offered, never filled (083
@@ -979,6 +1000,7 @@ async def save_form_answers(
                 site=site,
                 options=item.options,
                 widget=item.widget,
+                confirmed=confirm_tap,
             )
         except ProfileError as exc:
             code = next(
@@ -991,7 +1013,13 @@ async def save_form_answers(
             )
             continue
         out.append(
-            FormAnswerResult(n, change.answer.field_key, created, change.changed)
+            FormAnswerResult(
+                n,
+                change.answer.field_key,
+                created,
+                change.changed,
+                confirm=confirm_tap is False,
+            )
         )
         # Keys only, never a value (083 FR-007).
         await interfaces.emit(

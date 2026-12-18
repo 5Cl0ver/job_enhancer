@@ -219,6 +219,9 @@ class MatchOut(BaseModel):
     transform: str | None = None
     runner_up: str | None = None
     ai: str | None = None
+    # 090 FR-101: the sites the user answered this field's wordings on,
+    # newest first, so the fill can say "Your answer on <site>".
+    sites_seen: list[str] = []
 
 
 class ResolveOut(BaseModel):
@@ -262,6 +265,9 @@ class FormAnswerIn(BaseModel):
     value: Any = None
     field_key: str | None = Field(default=None, max_length=80)
     widget: str | None = Field(default=None, max_length=20)
+    # 090 FR-108: the user tapped "Save for next time?" on a work-rights
+    # answer they typed: kept confirmed. Otherwise such an answer waits.
+    confirmed: bool | None = None
 
 
 class FormAnswersIn(BaseModel):
@@ -277,6 +283,9 @@ class FormAnswerResultOut(BaseModel):
     created: bool | None = None
     changed: bool | None = None
     error: str | None = None
+    # 090 FR-108: kept as a sensitive profile field waiting for the user's
+    # "Save for next time?" tap.
+    confirm: bool | None = None
 
 
 class FormAnswersOut(BaseModel):

@@ -226,6 +226,8 @@ def decide(
         blocks.append("stale")
     if a.heard or b.heard:
         blocks.append("how_heard")  # FR-13: the job's own source, else a card
+    if a.office or b.office:
+        blocks.append("office")  # 090 FR-104: office days are only offered
     if same_form:
         blocks.append("same_form")  # two equal labels on one form never merge
     if (

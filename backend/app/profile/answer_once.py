@@ -322,18 +322,27 @@ def score(a: str, b: str) -> float:
 
 # ── detectors over a wording (R1, R14) ────────────────────────────────────
 def private_wording(text: str | None, choices: Sequence[str] = ()) -> bool:
-    """Any detector calls this question private."""
-    from app.services.answer_suggest import never_sent
+    """Any detector calls this question private. The question's own words
+    decide (090 FR-105: a "Social media" choice made "How did you hear?"
+    private); the choices only by their shape (genders, pay bands) or a
+    sensitive word of their own."""
+    from app.services.answer_suggest import (
+        never_sent,
+        personal_choices,
+        private_choices,
+    )
     from app.services.secret_answers import is_secret_question
 
     t = str(text or "")
+    cs = [str(c) for c in choices]
     return (
         not t.strip()
         or guard.sensitive(t)
         or read.private_question(t)
         or is_secret_question(t)
-        or never_sent(t, list(choices))
-        or any(guard.sensitive(c) for c in choices)
+        or never_sent(t)
+        or (bool(cs) and (private_choices(cs) or personal_choices(cs)))
+        or any(guard.sensitive(c) for c in cs)
     )
 
 
@@ -913,6 +922,9 @@ class _Page:
     # 087 PR 2: the rules engine's decision per box (its switch on), with the
     # past question it picked.
     engine: dict[str, tuple[Any, Past]] | None = None
+    # 090 FR-106: every own past question that may be offered here (sensitive
+    # ones too, card or profile only), not just the AI-safe ``rows``.
+    wide: list[Past] | None = None
 
 
 async def _page(
@@ -965,6 +977,7 @@ async def _page(
             continue
         shorts[b.id] = s
     page = _Page(boxes, rows, pairs, shorts, early, companies, company_key, owned_job)
+    page.wide = wide
     if engine:
         links = await _engine_links(db, user.id, pairs)
         page.engine = _engine(entry, wide, boxes, page, company, now, links)
@@ -1237,7 +1250,7 @@ async def run_rules(
         now=now,
     )
     possible = _ai_possible(user, ai_on)
-    out = Outcome(on=True, ai="none", past=len(page.rows))
+    out = Outcome(on=True, ai="none", past=len(page.wide or page.rows))
     if page.shorts:
         out.ai = "later" if possible else "off"
     picked = _rules(page, None if possible else "ai_off", now)
@@ -1286,7 +1299,7 @@ async def run(
         now=now,
     )
     use_ai = _ai_possible(user, ai_on)
-    out = Outcome(on=True, ai="none", past=len(page.rows))
+    out = Outcome(on=True, ai="none", past=len(page.wide or page.rows))
     picked = _rules(page, None if use_ai else "ai_off", now)
     # Never sent: a box with any private candidate (T103) is left to the
     # rules, and its card goes (a private past answer is never offered).

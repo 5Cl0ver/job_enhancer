@@ -172,6 +172,7 @@ async def test_a_sure_answer_is_only_ask(client, ai_on, fake, db_session):
         "transform": None,
         "runner_up": None,
         "ai": "used",
+        "sites_seen": [],
     }
     assert m["answer"] is None  # an offer carries no value (087)
     assert body["ai"] == "used"

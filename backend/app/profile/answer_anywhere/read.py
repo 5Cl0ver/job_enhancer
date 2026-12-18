@@ -230,10 +230,11 @@ _SCOPE = re.compile(
     r"\b(?:us|<co>|company|role|position|this|there|working|joining)\b|"
     r"\bexcit|\bwhat (?:do you know|attracts|draws)\b|\bcover letter\b|"
     r"\bappl(?:y|ying|ied) (?:for|to)\b|\boffice location\b|"
-    r"\bwhich (?:office|location)\b|"
-    r"\bdays? (?:a|per) week\b[^?.]{0,30}\boffice\b|\boffice\b[^?.]{0,30}\bdays?\b",
+    r"\bwhich (?:office|location)\b",
     re.I,
 )
+# 090 FR-104: days in the office are the user's own answer on any job, but
+# only ever offered (a card, ``decide``'s "office" block), never filled.
 _HEAR = re.compile(
     r"\bhow did you (?:hear|find|learn)|\bhear(?:d)? about\b|\bsource\b", re.I
 )
@@ -395,6 +396,7 @@ class Reading:
     sensitive: bool = False
     scoped: bool = False
     heard: bool = False
+    office: bool = False
     neg: bool = False
     flip: frozenset[str] = frozenset()
     future: bool = False
@@ -498,6 +500,7 @@ def reading(
             (_SCOPE.search(q) and not _HEAR.search(q)) or reuse in ("job", "never")
         ),
         heard=how_heard(q),
+        office=guard.office_days(raw),
         neg=guard.negated(raw),
         flip=frozenset(wset & lx.flip),
         future=bool(_FUTURE.search(raw)),

@@ -67,7 +67,8 @@ _NEVER = re.compile(
     r"\bbase\b|\bpackage\b|total comp|\bote\b|"
     r"\bequity\b|\$|"
     # Secrets, IDs, signatures, agreements.
-    r"\bsocial\b|\bssn\b|passport|licen[cs]e (?:number|no)|\bnumber\b|"
+    r"\bsocial security\b|\bsocial insurance\b|\bssn\b|"
+    r"passport|licen[cs]e (?:number|no)|\bnumber\b|"
     r"\b(?:id|identification)\b|\baccount\b|\bbank\b|routing|\btax\b|\bcard\b|"
     r"password|passcode|\bpin\b|\bcode\b|\botp\b|signature|\bsign(?:ed|ing)?\b|"
     r"\binitials?\b|today'?s date|current date|date (?:signed|of sign)|"
@@ -93,6 +94,13 @@ _PERSONAL_CHOICES = re.compile(
 
 def _clean(text: Any, limit: int) -> str:
     return " ".join(str(text or "").split())[:limit]
+
+
+def personal_choices(options: Sequence[str]) -> bool:
+    """Choices that read as self-identification (genders, "prefer not to
+    say") whatever the label (090: answer once reads choices only so)."""
+    listed = " / ".join(_clean(o, OPTION_CHARS) for o in options)
+    return bool(listed) and bool(_PERSONAL_CHOICES.search(listed))
 
 
 # The SHAPE of a list of choices, whatever its words (071 C review): money or
