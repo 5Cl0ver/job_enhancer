@@ -45,3 +45,7 @@ HTTP request
 | `scripts/` | Dev utilities (e.g. `seed_dev.py` loads sample jobs) |
 | `pyproject.toml` | Dependencies + tooling (ruff, pytest) |
 | `Dockerfile` | Container image for the Render deploy |
+
+## Feature switches (spec 088)
+
+Every Job Catcher feature is on for every account by default. Admin can turn each one off on the Admin page.
