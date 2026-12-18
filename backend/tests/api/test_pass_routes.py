@@ -97,6 +97,9 @@ PASS_ROUTES = {
     ("POST", "/v1/answers/essay-draft"),
     ("POST", "/v1/answers/essay-used"),
     ("GET", "/v1/answers/essay/switch"),
+    # "Use AI" on any question and the résumé help (spec 087 US8/US9).
+    ("POST", "/v1/answers/ai-answer"),
+    ("POST", "/v1/answers/history-help"),
     # Whether "Review this application" is on for this user (086 C): read only.
     ("GET", "/v1/review/switch"),
     # Answer once (spec 086 A): a page's open boxes, and what a pair means.

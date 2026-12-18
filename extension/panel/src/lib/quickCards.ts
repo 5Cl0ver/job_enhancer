@@ -8,6 +8,7 @@
 import { tapChoices } from "./choices";
 import type { CardAi, FillNeed } from "./store";
 import { refusedQuestion } from "../../../src/background/essayDraft.js";
+import { refusedForAi } from "../../../src/background/aiAnswer.js";
 
 export type { CardAi };
 
@@ -118,6 +119,42 @@ const NO_CARD = new Set(["secret", "consent", "essay", "check_entry", "add_entri
  */
 export function draftAction(need: FillNeed): boolean {
   return need.reason === "essay" && need.kind !== "file" && !refusedQuestion(need.label);
+}
+
+// Never "Use AI" (087 US8): a code, a self-ID, a legal or personal box, an
+// agreement, the site's own reading, rows to add, files.
+const NO_AI = new Set(["secret", "sensitive", "consent", "essay", "check_entry", "add_entries", "choose_files", "not_added", "never_fill", "confirm_sensitive", "other_person"]);
+const NO_AI_KINDS = new Set(["file", "password", "unknown", "unknown_choice", "section"]);
+
+/**
+ * "Use AI" (087 US8): any question row but an essay's (that one has "Write a
+ * draft"), a personal one (`personal` must be said false: an older page
+ * reader that doesn't say is never asked about), a self-ID one, and one whose
+ * words or choices are refused (pay, work rights, checks, age, self-ID,
+ * health, secrets, contact details, signatures). The app refuses them too.
+ */
+export function aiAction(need: FillNeed): boolean {
+  if (draftAction(need) || NO_AI.has(need.reason) || NO_AI_KINDS.has(need.kind)) return false;
+  if (need.personal !== false || need.only_you || need.own_ok) return false;
+  return !refusedForAi(need.label, CHOICE_KINDS.has(need.kind) ? need.options || [] : []);
+}
+
+// A box asking for a part of a past job or a school, when the page's
+// sections weren't told apart (087 US9).
+const HISTORY_WORDS = /\b(employer|company|job title|position|school|university|college|degree|major|field of study|responsibilit\w*|duties|accomplishment\w*|start date|end date|dates? (?:worked|attended|employed|of employment))\b/i;
+const NO_HISTORY = new Set(["secret", "sensitive", "consent", "check_entry", "add_entries", "choose_files", "not_added", "never_fill", "confirm_sensitive", "other_person"]);
+
+/**
+ * The résumé help (087 US9): the left boxes of an "enter your résumé" page.
+ * Shown when one sits in a job or school block (the fill said so), or two or
+ * more read as one ("Employer", "Degree"…).
+ */
+export function historyNeeds(needs: readonly FillNeed[]): FillNeed[] {
+  const ok = needs.filter((n) => !NO_HISTORY.has(n.reason) && !NO_AI_KINDS.has(n.kind) && n.kind !== "checkbox" && !n.only_you);
+  const placed = ok.filter((n) => n.section === "job" || n.section === "education");
+  const worded = ok.filter((n) => !n.section && HISTORY_WORDS.test(n.label));
+  if (!placed.length && worded.length < 2) return [];
+  return [...placed, ...worded];
 }
 
 /** How this question is answered from a card, or null: no card (it's answered on the page). */

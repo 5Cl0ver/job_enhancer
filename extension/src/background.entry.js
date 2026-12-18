@@ -26,6 +26,7 @@ import { QUEUE_KEY as FILL_RECORDS_KEY, createFillRecords } from "./background/f
 import { createSuggester } from "./background/suggest.js";
 import { SEEN_PREFIX, createFillAssist, seenKey } from "./background/fillAssist.js";
 import { createEssayDraft } from "./background/essayDraft.js";
+import { createAiAnswer } from "./background/aiAnswer.js";
 import { createReviewLog } from "./background/reviewLog.js";
 import { createAnswerOnce } from "./background/answerOnce.js";
 import { hintsFor } from "./autofill/classify/suggestHint.js";
@@ -1078,6 +1079,9 @@ const fillAssist = createFillAssist({
   },
 });
 chrome.tabs.onRemoved.addListener((tabId) => fillAssist.forget(tabId));
+// "Use AI" on any question and the résumé help (spec 087 US8/US9,
+// background/aiAnswer.js): suggestions only, put in by the user's tap.
+const aiAnswer = createAiAnswer({ post: (path, body, signal) => postApp(path, body, signal) });
 // "Write it for me" (spec 086 B, background/essayDraft.js): an essay box's
 // draft from the job this tab's fill was for; never put in a box by itself.
 const essayDraft = createEssayDraft({
@@ -4176,6 +4180,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (!fromPanel) sendResponse({ ok: false, error: "unknown message" });
         else if (msg.type === "essayDraft") sendResponse({ ok: true, ...(await essayDraft.draft(job, { question: msg.question, max: msg.max, resume_id: msg.resume_id, resume_tapped: msg.resume_tapped === true, again: msg.again === true })) });
         else sendResponse(await essayDraft.used(job, { question: msg.question, text: msg.text, edited: msg.edited === true }));
+      } else if (msg.type === "aiAnswer" || msg.type === "historyHelp") {
+        // Only the panel asks (a user's press); the job is the one this tab's
+        // fill was for (never the panel's guess). Nothing is filled from here.
+        const fromPanel = String(sender.url || "").startsWith(chrome.runtime.getURL(""));
+        const job = fromPanel && msg.tabId != null ? fillJobs.get(msg.tabId) : null;
+        const pick = msg.resume_id ? { resume_id: msg.resume_id, resume_tapped: msg.resume_tapped === true } : {};
+        if (!fromPanel) sendResponse({ ok: false, error: "unknown message" });
+        else if (msg.type === "aiAnswer") sendResponse({ ok: true, ...(await aiAnswer.answer(job, { question: msg.question, options: msg.options, max: msg.max, ...pick, again: msg.again === true })) });
+        else sendResponse({ ok: true, ...(await aiAnswer.placeHistory(job, { needs: Array.isArray(msg.needs) ? msg.needs : [], ...pick })) });
       } else if (msg.type === "answerOnce") {
         // Answer once (086 A): the job this fill was for, never a guess.
         const tabId = sender.tab?.id;

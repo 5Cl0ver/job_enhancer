@@ -559,6 +559,9 @@ export function keptAnswers(field, actual, site) {
  *   scope: when it returns an element (an open pop-up), only fields inside it count.
  *   onFileTried: a file box tried (spec 037), kept by the background for the tab.
  */
+// What the user's tap put in from an AI help (086 B drafts, 087 US8 / US9): kept on the fill's record.
+export const AI_ORIGINS = new Set(["ai_draft", "ai_draft_edited", "ai_answer", "ai_answer_edited", "ai_history"]);
+
 export function createSession(deps) {
   const doc = deps.doc || document;
   const send = deps.send;
@@ -574,6 +577,9 @@ export function createSession(deps) {
   const firstSeen = new Map();
   /** id → {field, item} for what's left for the user */
   const needYou = new Map();
+  // Which past job or school block each box of the last fill sat in (087 US9):
+  // said on a left box's row, so the panel can offer the résumé help.
+  let lastPlaces = new Map();
   /** id → field from the latest scan */
   let fields = new Map();
   /** How past-job and school blocks are found (085 E): by their container's name too, with the work_experience switch on. */
@@ -1079,6 +1085,12 @@ export function createSession(deps) {
    * `note`: why it's left, in a few words ("This job pays $28–$38 an hour…", spec 052).
    * `hint`: the user's own earlier answer the quick card shows ({how: "kept" | "near", answer, question}, spec 060 B).
    * `earlier`: an earlier answer only said beside it, never offered to use (080 B3: another job's "How did you hear"). */
+  /** `{section, block}` of a box in a job or school block of the last fill, else {}. */
+  function placeOf(id) {
+    const p = lastPlaces.get(id);
+    return p && (p.section === "job" || p.section === "education") ? { section: p.section, block: p.block || 0 } : {};
+  }
+
   function leave(field, reason, saved, key, note, hint, earlier) {
     // A reason this list doesn't know is still listed (spec 060): the panel
     // says "left for you" in plain words, never nothing. Only what is left
@@ -1103,8 +1115,10 @@ export function createSession(deps) {
         // Required ones are listed first in the panel (spec 044).
         ...(field.hints?.required ? { required: true } : {}),
         ...(saved ? { saved } : {}),
-        // An essay box's own limit, for "Write it for me" (086 B).
-        ...(reason === "essay" && field.hints?.maxLength > 0 ? { max: field.hints.maxLength } : {}),
+        // A box's own limit, for "Write it for me" (086 B) and "Use AI" (087 US8).
+        ...(field.hints?.maxLength > 0 ? { max: field.hints.maxLength } : {}),
+        // In a past job's or a school's block (087 US9): which one, for the résumé help.
+        ...placeOf(field.id),
         ...(key && reason === "no_data" ? { key } : {}),
         ...(note ? { note: String(note).slice(0, 200) } : {}),
         // A self-identification box (spec 060): answered on the page, never from the panel's list.
@@ -1256,6 +1270,7 @@ export function createSession(deps) {
         }),
       );
       follow = copy.work?.mode === "on" ? followUpPlaces(all, places) : null;
+      lastPlaces = places;
     };
     // "Confirm email" says what the page's own Email box holds (spec 041).
     const confirmCopy = (field) => {
@@ -2572,7 +2587,7 @@ export function createSession(deps) {
     if (workdayDateOf(field.el)) return writeDateParts(field, value, "learned");
     const res = await fillOne(field, [value], "learned");
     if (res.ok) viaPanel(field.id, "left_no_answer", "answered_in_panel");
-    const x = res.ok && (origin === "ai_draft" || origin === "ai_draft_edited") ? filled.get(field.id) : null;
+    const x = res.ok && AI_ORIGINS.has(origin) ? filled.get(field.id) : null;
     if (x) x.entry.origin = { kind: origin };
     return res;
   }

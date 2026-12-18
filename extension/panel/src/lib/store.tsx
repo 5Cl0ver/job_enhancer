@@ -80,8 +80,11 @@ export interface FillNeed {
   value?: string;
   /** What the card's typing box starts with (074 A2: a date with only the résumé's year, "MM/2023"). */
   prefill?: string;
-  /** An essay box's own character limit (086 B, "Write it for me"). */
+  /** A box's own character limit (086 B "Write it for me", 087 "Use AI"). */
   max?: number;
+  /** In a past job's or a school's block of the page (087 US9, the résumé help), and which one. */
+  section?: "job" | "education";
+  block?: number;
 }
 /**
  * The AI's reading of a box (071 C): `pick` is one of the page's own

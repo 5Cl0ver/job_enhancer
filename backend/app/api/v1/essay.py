@@ -9,6 +9,16 @@ résumé (404).
 POST /v1/answers/essay-used: the text the user put in the box, kept for
 that job only.
 
+POST /v1/answers/ai-answer (spec 087 US8): "Use AI" on any question row, a
+short answer or one of the box's choices (``services/ai_answer``).
+
+POST /v1/answers/history-help (spec 087 US9): which part of the confirmed
+résumé goes in each box of an "enter your résumé" page; the values are built
+from the résumé's reading, never by the AI (``services/history_help``).
+
+Both are behind the same switch as the essay drafts and fill nothing: the
+user taps each suggestion in Job Catcher.
+
 GET /v1/answers/essay/switch: whether this person has it (and, for the
 admin, the whole setting). PUT: the admin changes it.
 """
@@ -25,8 +35,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.middleware.auth import get_user_or_pass, require_admin
 from app.models.user import User
+from app.services import ai_answer, essay_switch, history_help
 from app.services import essay_draft as svc
-from app.services import essay_switch
 from app.utils.rate_limit import rate_limit_key
 
 router = APIRouter()
@@ -113,6 +123,120 @@ async def essay_used(
     except svc.NotYours as exc:
         raise HTTPException(status_code=404, detail=f"{exc} not found") from None
     return {"status": out.status, "field_key": out.field_key}
+
+
+class AiAnswerIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    saved_job_id: uuid.UUID | None = None
+    question: str = Field(min_length=1, max_length=ai_answer.QUESTION_CHARS)
+    options: list[str] = Field(default_factory=list, max_length=200)
+    box_limit_chars: int | None = Field(default=None, ge=1, le=100_000)
+    resume_id: uuid.UUID | None = None
+    resume_tapped: bool = False
+    again: bool = False
+
+
+class AiAnswerOut(BaseModel):
+    status: Literal["ok", "no_job", "needs_tap", "refused", "off", "ai_failed", "limit"]
+    pick: str | None = None
+    text: str = ""
+    flags: list[str] = Field(default_factory=list)
+    used: dict | None = None
+    offer: dict | None = None
+    cached: bool = False
+
+
+@router.post("/ai-answer", response_model=AiAnswerOut)
+@_limiter.limit("30/minute")
+async def ai_answer_route(
+    request: Request,
+    data: AiAnswerIn,
+    user: User = Depends(get_user_or_pass),
+    db: AsyncSession = Depends(get_db),
+) -> AiAnswerOut:
+    try:
+        out = await ai_answer.suggest(
+            db,
+            user,
+            saved_job_id=data.saved_job_id,
+            question=data.question,
+            options=[str(o)[:500] for o in data.options],
+            box_limit_chars=data.box_limit_chars,
+            resume_id=data.resume_id,
+            resume_tapped=data.resume_tapped,
+            again=data.again,
+        )
+    except ai_answer.NotYours as exc:
+        raise HTTPException(status_code=404, detail=f"{exc} not found") from None
+    return AiAnswerOut(
+        status=out.status,
+        pick=out.pick,
+        text=out.text,
+        flags=out.flags,
+        used=out.used,
+        offer=out.offer,
+        cached=out.cached,
+    )
+
+
+class HistoryHelpIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    saved_job_id: uuid.UUID | None = None
+    boxes: list[history_help.Box] = Field(default_factory=list, max_length=200)
+    resume_id: uuid.UUID | None = None
+    resume_tapped: bool = False
+
+
+class ProposalOut(BaseModel):
+    handle: str
+    value: str
+    entry: str
+    parts: list[str]
+
+
+class HistoryHelpOut(BaseModel):
+    status: Literal[
+        "ok",
+        "no_job",
+        "needs_tap",
+        "refused",
+        "off",
+        "ai_failed",
+        "limit",
+        "no_history",
+    ]
+    proposals: list[ProposalOut] = Field(default_factory=list)
+    used: dict | None = None
+    offer: dict | None = None
+
+
+@router.post("/history-help", response_model=HistoryHelpOut)
+@_limiter.limit("10/minute")
+async def history_help_route(
+    request: Request,
+    data: HistoryHelpIn,
+    user: User = Depends(get_user_or_pass),
+    db: AsyncSession = Depends(get_db),
+) -> HistoryHelpOut:
+    try:
+        out = await history_help.place(
+            db,
+            user,
+            saved_job_id=data.saved_job_id,
+            boxes=data.boxes,
+            resume_id=data.resume_id,
+            resume_tapped=data.resume_tapped,
+        )
+    except ai_answer.NotYours as exc:
+        raise HTTPException(status_code=404, detail=f"{exc} not found") from None
+    return HistoryHelpOut(
+        status=out.status,
+        proposals=[ProposalOut(**p.__dict__) for p in out.proposals],
+        used=out.used,
+        offer=out.offer,
+    )
 
 
 class SwitchIn(BaseModel):

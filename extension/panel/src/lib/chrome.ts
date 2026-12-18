@@ -58,6 +58,9 @@ export const WAIT_MS: Record<string, number> = {
   nextPage: 30_000,
   // "Write it for me" (086 B): the background gives the app 30 s.
   essayDraft: 40_000,
+  // "Use AI" and the résumé help (087 US8/US9): the background gives the app 30 s.
+  aiAnswer: 40_000,
+  historyHelp: 40_000,
 };
 
 /** The browser tests (an app on this computer) may shorten the waits; users' copies never do. */
