@@ -702,7 +702,8 @@ async def test_use_it_links_exactly_and_a_passive_keep_does_not(
             "site": SITE_B,
         },
     )
-    assert r.json() == {"ok": True, "verdict": "same", "by": "you"}
+    # 087 PR 4: the reply also says whether the wording is linked now.
+    assert r.json() == {"ok": True, "verdict": "same", "by": "you", "linked": True}
     m = await _resolve(client, "Can you work from home?")
     assert m["decision"] == "fill" and m["score"] == 1.0 and m["field_key"] == key
 

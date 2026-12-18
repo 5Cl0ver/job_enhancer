@@ -134,6 +134,14 @@ export interface ReviewBox {
   empty: boolean;
   ai_seen_ref?: number;
   verdict?: "right" | "not_same";
+  /** 087 PR 4: the pair a reused answer came from (never its value). */
+  pair?: { field_key: string; wording?: string };
+  /** The profile key a profile fill took ("phone"). */
+  profile_key?: string;
+  /** The box's fingerprint (question + kind, hashed). */
+  fp?: string;
+  /** The fill entry's source (profile, learned, pair, …). */
+  source?: string;
 }
 export interface ReviewPage {
   id?: string;
@@ -183,4 +191,59 @@ export function reviewRows(rec: ReviewRecord | null | undefined): ReviewRow[] {
 export function reviewCounts(rec: ReviewRecord | null | undefined): { boxes: number; guesses: number; pages: number; partly: boolean } {
   const rows = reviewRows(rec);
   return { boxes: rows.length, guesses: rows.filter((r) => r.guess).length, pages: rec?.pages?.length || 0, partly: !!rec?.pages?.some((p) => p.partly_seen) };
+}
+
+// ── 087 PR 4: what the review list can teach ─────────────────────────────
+
+/** A pair of the user's (GET /v1/answers/answer-once/pairs). Never a value. */
+export interface OncePair {
+  id: string;
+  question: string;
+  field_key: string;
+  verdict: "same" | "different";
+  by: "ai" | "you";
+  updated_at: string | null;
+}
+
+const MASKS = new Set(["••••", "(your saved answer)"]);
+const plain = (s: unknown) =>
+  String(s ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase()
+    .slice(0, 200);
+
+/**
+ * The user's own "same" link that filled this row, or null: a row Job
+ * Catcher filled (not typed, not empty) whose question is the wording the
+ * user said "Use it" for. Its chip says "Filled because you said same on
+ * <date>", with Undo.
+ */
+export function sameLinkFor(row: Pick<ReviewBox, "question" | "origin" | "empty">, pairs: OncePair[] | null | undefined): OncePair | null {
+  if (!row || row.empty || !row.origin || row.origin.kind === "you_typed" || row.origin.kind === "left_for_you") return null;
+  const q = plain(row.question);
+  if (!q) return null;
+  return (pairs || []).find((p) => p.verdict === "same" && p.by === "you" && plain(p.question) === q) || null;
+}
+
+export type AnswerOffer =
+  | { kind: "everywhere"; label: string; field_key: string }
+  | { kind: "profile_field"; label: string; field_key: string }
+  | { kind: "profile"; label: string; key: string };
+
+/**
+ * A row the user changed after Job Catcher filled it: what to offer, only
+ * ever on the user's tap (FR-20: read-back never overwrites a profile
+ * value). A custom answer → "Use this new answer everywhere?"; a profile
+ * field → "Update your profile?". Nothing for an empty or masked row.
+ */
+export function answerOffer(row: Pick<ReviewBox, "origin" | "shown_value" | "empty" | "pair" | "profile_key">): AnswerOffer | null {
+  if (!row || row.empty || row.origin?.kind !== "you_typed") return null;
+  const v = String(row.shown_value || "").trim();
+  if (!v || MASKS.has(v)) return null;
+  const key = row.pair?.field_key || "";
+  if (key.startsWith("custom.")) return { kind: "everywhere", label: "Use this new answer everywhere?", field_key: key };
+  if (key) return { kind: "profile_field", label: "Update your profile?", field_key: key };
+  if (row.profile_key) return { kind: "profile", label: "Update your profile?", key: row.profile_key };
+  return null;
 }

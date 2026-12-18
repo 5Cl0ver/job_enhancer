@@ -10,6 +10,7 @@ import { secretField } from "./classify/secrets.js";
 import { PACKET_MAX, aiAskable, askRow, realOptions } from "./classify/aiPacket.js";
 import { combine } from "./classify/combine.js";
 import { LAYER as ONCE_LAYER, cardOf, decideBox, onceVerdicts, originOf, rowFor as onceRow } from "./answerOnce.js";
+import { readBack } from "./readBack.js";
 import { fingerprintOf, matchTaught } from "./fingerprint.js";
 import { factFor, isHealthQuestion, isLegalQuestion, meaningAnswer, meaningKeyFor } from "./classify/learnMeaning.js";
 import { PERSONAL, classifySections, createJobBlocks, eduPart, eduValues, jobPart, jobValues } from "./classify/jobHistory.js";
@@ -2024,10 +2025,15 @@ export function createSession(deps) {
   const onceFilled = new Map();
   /** Verdicts already sent for this page (question + field). */
   const onceSaid = new Set();
+  /** id → {field, row}: the open boxes the last press asked about (087 PR 4 read-back). */
+  const onceAsked = new Map();
+  /** Learnings already handed over for this page. */
+  const readSaid = new Set();
 
   async function answerOnce(leftovers, about = {}, { busy = null } = {}) {
     onceTaken.clear();
     onceFilled.clear();
+    onceAsked.clear();
     const run = ++onceRun;
     const rows = [];
     const list = leftovers || [];
@@ -2044,6 +2050,8 @@ export function createSession(deps) {
       const row = onceRow(f, realOptions(f), near);
       if (row) rows.push({ f, row });
     }
+    // Empty when asked: what the user types here later is theirs (087 PR 4).
+    for (const { f, row } of rows) onceAsked.set(f.id, { field: f, row });
     if (!rows.length) return { asked: 0, filled: 0, carded: 0 };
     const res = await send({ type: "answerOnce", rows: rows.map((x) => x.row), saved_job_id: about.saved_job_id || null, company: about.company || null }).catch(() => null);
     if (!res?.ok || !res.on) return { asked: rows.length, filled: 0, carded: 0, reason: res?.reason || "unavailable" };
@@ -2121,6 +2129,42 @@ export function createSession(deps) {
       const id = `${v.question}${v.field_key}${v.verdict}`;
       if (onceSaid.has(id)) return false;
       onceSaid.add(id);
+      return true;
+    });
+  }
+
+  /**
+   * Read-back (087 PR 4, autofill/readBack.js): what the user typed into a
+   * box answer-once was asked about and left open (a soft link, never a
+   * fill), and each box a "same" link filled that the user changed
+   * (card-only). Untouched, hidden and secret boxes, site defaults and Job
+   * Catcher's own fills say nothing. Once a page.
+   */
+  function readBackNow() {
+    const boxes = [];
+    const read = (f) => {
+      try {
+        return String(readField(f) ?? "").trim();
+      } catch {
+        return "";
+      }
+    };
+    for (const { field: f, row } of onceAsked.values()) {
+      if (!f?.el?.isConnected || onceFilled.has(f.id)) continue;
+      const ours = filled.get(f.id)?.entry;
+      // Filled after it was asked (the card's "Use it"): a change the user
+      // makes is an edit of that link, so the pair goes card-only (US3).
+      boxes.push({ id: String(f.id), question: row.question, kind: row.kind, options: row.options, now: read(f), atLoad: "", filled: ours ? String(ours.value ?? "") : null, touched: userEdited(f.el), hidden: !onPage(f), secret: !!secretField(f), link: !!ours });
+    }
+    for (const x of filled.values()) {
+      const f = x.field;
+      if (!f?.el?.isConnected || f.matchLayer !== "user_wording" || onceAsked.has(f.id)) continue;
+      boxes.push({ id: String(f.id), question: f.question, kind: f.kind, now: read(f), filled: String(x.entry?.value ?? ""), touched: userEdited(f.el), hidden: !onPage(f), secret: !!secretField(f), link: true });
+    }
+    return readBack(boxes).filter((l) => {
+      const id = JSON.stringify(l);
+      if (readSaid.has(id)) return false;
+      readSaid.add(id);
       return true;
     });
   }
@@ -3323,6 +3367,7 @@ export function createSession(deps) {
     sameConfirmEmail,
     answerOnce,
     onceNotice,
+    readBackNow,
     assist,
     verifySettled,
     allowTrusted,

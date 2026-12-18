@@ -12,7 +12,16 @@ the new question and the user's past QUESTION wordings only, never a value,
 and never fills (``app.profile.answer_once``). The switch is read again.
 
 POST /v1/answers/answer-once/verdict — what the user (``you``: "Use it",
-"Not the same question") or a kept fill (``ai``) says a pair means.
+"Not the same question") or a kept fill (``ai``) says a pair means. 087 PR 4
+(``app.profile.learning``): ``from_ai`` / ``score`` mark a weak link (it
+links only after a second "Use it" on another site), ``past_wording`` makes
+the user's word a vote for a shared link.
+
+POST …/answer-once/edited — the user changed a value a "same" link filled:
+card-only from now on. POST …/answer-once/typed — the user typed a past
+answer into a box nothing filled: a soft link (a card, never a fill). POST
+…/answer-once/update-answer — the user's own tap on "Use this new answer
+everywhere?" / "Update your profile?": the only way learning changes a value.
 
 GET  /v1/answers/answer-once/pairs, DELETE …/pairs/{id} — the profile
 page's list, and undo.
@@ -41,6 +50,7 @@ from app.models.user import User
 from app.profile import answer_anywhere as aa
 from app.profile import answer_once as svc
 from app.profile import answer_once_switch as sw
+from app.profile import learning
 from app.profile import switch as store_switch
 from app.utils.rate_limit import rate_limit_key
 
@@ -162,6 +172,11 @@ class VerdictIn(BaseModel):
     verdict: Literal["same", "different"]
     by: Literal["ai", "you"]
     site: str | None = Field(default=None, max_length=255)
+    # 087 PR 4: a card the AI raised, and the card's likeness (FR-8).
+    from_ai: bool = False
+    score: float | None = Field(default=None, ge=0.0, le=1.0)
+    # The past question's wording the card showed (a shared-link vote).
+    past_wording: str | None = Field(default=None, max_length=500)
 
 
 @router.post("/answer-once/verdict")
@@ -172,7 +187,7 @@ async def answer_once_verdict(
     user: User = Depends(get_user_or_pass),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    row = await svc.remember(
+    row, linked = await learning.verdict(
         db,
         user.id,
         question=body.question,
@@ -180,11 +195,98 @@ async def answer_once_verdict(
         verdict=body.verdict,
         by=body.by,
         site=(body.site or "").split("/")[0] or None,
+        from_ai=body.from_ai,
+        score=body.score,
+        past_wording=body.past_wording,
     )
     await db.commit()
     if row is None:
         return {"ok": False}
-    return {"ok": True, "verdict": row.verdict, "by": row.by}
+    return {"ok": True, "verdict": row.verdict, "by": row.by, "linked": linked}
+
+
+class EditedIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question: str = Field(min_length=1, max_length=500)
+
+
+@router.post("/answer-once/edited")
+@_limiter.limit("120/minute")
+async def answer_once_edited(
+    request: Request,
+    body: EditedIn,
+    user: User = Depends(get_user_or_pass),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    n = await learning.edited(db, user.id, question=body.question)
+    await db.commit()
+    return {"ok": True, "card_only": n}
+
+
+class TypedIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question: str = Field(min_length=1, max_length=svc.WORDING_CHARS)
+    kind: str = Field(default="text", max_length=20)
+    options: list[str] = Field(default_factory=list, max_length=40)
+    value: str = Field(min_length=1, max_length=2000)
+    saved_job_id: uuid.UUID | None = None
+    company: str | None = Field(default=None, max_length=255)
+
+
+@router.post("/answer-once/typed")
+@_limiter.limit("120/minute")
+async def answer_once_typed(
+    request: Request,
+    body: TypedIn,
+    user: User = Depends(get_user_or_pass),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    state = await sw.state_for(db, user)
+    if not state["on"] or not await store_switch.uses_store(db, user):
+        return {"soft": False}
+    soft = await learning.typed(
+        db,
+        user,
+        question=body.question,
+        kind=body.kind,
+        options=tuple(o[:120] for o in body.options if o and o.strip()),
+        value=body.value,
+        saved_job_id=body.saved_job_id,
+        company=body.company,
+    )
+    await db.commit()
+    return {"soft": soft}
+
+
+class UpdateAnswerIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    field_key: str = Field(min_length=1, max_length=80)
+    question: str = Field(min_length=1, max_length=500)
+    value: str = Field(min_length=1, max_length=2000)
+    site: str | None = Field(default=None, max_length=255)
+
+
+@router.post("/answer-once/update-answer")
+@_limiter.limit("60/minute")
+async def answer_once_update_answer(
+    request: Request,
+    body: UpdateAnswerIn,
+    user: User = Depends(get_user_or_pass),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    ok = await learning.update_answer(
+        db,
+        user.id,
+        field_key=body.field_key,
+        question=body.question,
+        value=body.value,
+        site=body.site,
+    )
+    await db.commit()
+    return {"ok": ok}
 
 
 @router.get("/answer-once/pairs")
