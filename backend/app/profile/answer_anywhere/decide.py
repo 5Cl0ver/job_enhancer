@@ -1,0 +1,249 @@
+"""Deciding one past question for one box (spec 087 FR-4 to FR-9).
+
+Order (plan "Decide, in order"):
+
+1. A **veto** (FR-5) drops the pair: nothing at all.
+2. A **block** (FR-6, FR-7) caps it at a card.
+3. A **fill route** (FR-4) with no veto and no block fills:
+   (a) the same cleaned wording; (b) the same 084 field, equal topics,
+   similarity ≥ 0.25; (c) the same canonical concept set; (d) the user's own
+   "same" link for this exact wording (FR-8: only at similarity ≥ 0.50
+   until 087 PR 4 records second confirmations).
+4. A sensitive pair fills only through (d) with the same wording and
+   choices, not stale (FR-9); it is flagged.
+5. Else similarity ≥ ``CARD`` (or a blocked route) is a card; else nothing.
+
+Scores only rank and open cards. Nothing here reads a value.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+from functools import lru_cache
+from typing import Literal
+
+from app.profile import answer_once_guard as guard
+from app.profile.answer_anywhere.read import Reading
+from app.profile.answer_anywhere.score import choice_overlap, similarity
+
+# A score-only card (no route): #264's own card floor. 0.50 (the prototype's)
+# gave 8.5-9.4% wrong cards on the held-out half and the CI pairs.
+CARD = 0.60
+CATALOG_FLOOR = 0.25
+LINK_FLOOR = 0.50  # FR-8 until PR 4 keeps confirmations
+OPTIONS_FLOOR = 0.34
+BARE_OPTIONS = 0.90
+
+Outcome = Literal["fill", "card", "none"]
+
+
+@dataclass(frozen=True)
+class Ctx:
+    """What the page says about a box beyond its words (T209,
+    ``extension/src/autofill/boxContext.js``)."""
+
+    section: str = ""
+    row: int | None = None
+    repeatable: bool = False
+    hidden: bool = False
+    autocomplete: str = ""
+    dial: bool = False
+    neighbours: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Verdict:
+    outcome: Outcome
+    why: str
+    score: float
+    route: str | None = None
+    sensitive: bool = False
+
+
+def vetoes(a: Reading, b: Reading, *, same_company: bool) -> list[str]:
+    """Differences that make two wordings two questions (FR-5)."""
+    why = []
+    if a.subject != b.subject:
+        why.append("subject")
+    if not same_company and (a.scoped or b.scoped):
+        why.append("company")
+    if a.nums != b.nums:
+        why.append("number")
+    why += [k for k in a.slots if a.slots[k] != b.slots.get(k)]
+    if a.names is not None and b.names is not None and a.names != b.names:
+        why.append("name")
+    if a.neg != b.neg or a.flip != b.flip:
+        why.append("polarity")
+    if a.quals != b.quals:
+        why.append("qualifier")
+    if a.timeq and b.timeq and a.timeq != b.timeq:
+        why.append("time")
+    if a.juris and b.juris and a.juris != b.juris:
+        why.append("jurisdiction")
+    if a.topics and b.topics and not (a.topics & b.topics):
+        why.append("topic")
+    if a.field_key and b.field_key and a.field_key != b.field_key:
+        why.append("field")
+    if (
+        (a.transform or None) != (b.transform or None)
+        and a.field_key == b.field_key
+        and a.field_key
+    ):
+        why.append("transform")
+    return why
+
+
+_COMPAT = {
+    "yesno": {"yesno", "pick", "tick", "text"},
+    "choice": {"choice", "pick", "text"},
+    "pick": {"yesno", "choice", "pick", "text", "tick"},
+    "tick": {"yesno", "pick", "tick"},
+    "text": {"text", "long", "pick", "choice", "yesno", "date"},
+    "long": {"long", "text"},
+    "date": {"date", "text"},
+    "multi": {"multi", "choice", "pick"},
+}
+
+
+def shape_ok(a: Reading, b: Reading) -> bool:
+    return b.shape in _COMPAT.get(a.shape, set())
+
+
+def options_ok(a: Reading, b: Reading) -> bool:
+    """Both lists known and not yes/no: the old answer must fit the new list."""
+    if a.shape == "yesno" and b.shape == "yesno":
+        return True
+    j = choice_overlap(a, b)
+    return j is None or j >= OPTIONS_FLOOR
+
+
+@lru_cache(maxsize=4096)
+def _ac_field(label: str, kind: str, autocomplete: str) -> str | None:
+    from app.profile import matcher as M
+    from app.profile.answer_anywhere.read import _rules
+    from app.profile.interfaces import Question
+
+    m = _rules()._one(
+        Question(
+            "x",
+            label,
+            (),
+            kind=kind if kind != "buttons" else "radio",
+            attrs={"autocomplete": autocomplete},
+        ),
+        M._Tables({}, {}, {}, {}, frozenset()),
+    )
+    return (
+        m.field_key
+        if m.layer == "attribute" or m.decision in ("fill", "check")
+        else None
+    )
+
+
+def context_agrees(b: Reading, ctx: Ctx, a: Reading, past_field: str | None) -> bool:
+    """The page says what the bare box is (FR-7): a phone dial code beside a
+    phone box or "+1" choices, or an autocomplete token that names the past
+    answer's field."""
+    dial = ctx.dial or "countrycode" in b.concepts
+    if dial:
+        return "countrycode" in a.concepts
+    if ctx.autocomplete and ctx.autocomplete not in ("on", "off"):
+        f = _ac_field(b.q, b.kind, ctx.autocomplete)
+        return bool(f) and f in {past_field, a.field_key}
+    return False
+
+
+def _bare_ok(a: Reading, b: Reading, ctx: Ctx, past_field: str | None) -> bool:
+    if a.shape != b.shape:
+        return False
+    j = choice_overlap(a, b)
+    if j is None and (a.opts or b.opts):
+        return False
+    if j is not None and j < BARE_OPTIONS:
+        return False
+    return context_agrees(b, ctx, a, past_field)
+
+
+def decide(
+    a: Reading,
+    b: Reading,
+    *,
+    ctx: Ctx = Ctx(),
+    same_company: bool = False,
+    past_field: str | None = None,
+    linked: bool = False,
+    blocked: bool = False,
+    answered_at: datetime | None = None,
+    now: datetime | None = None,
+    same_form: bool = False,
+    past_sensitive: bool = False,
+) -> Verdict:
+    """``a``: the past question, ``b``: the new box."""
+    if blocked:
+        return Verdict("none", "you_said_different", 0.0)
+    hv = vetoes(a, b, same_company=same_company)
+    if hv:
+        return Verdict("none", ",".join(hv), 0.0)  # no score needed: nothing
+    s = similarity(a, b)
+    route = None
+    if a.cleaned and a.cleaned == b.cleaned:
+        route = "exact"
+    elif (
+        a.field_key
+        and a.field_key == b.field_key
+        and a.field_dec == b.field_dec == "fill"
+        and a.topics == b.topics
+        and s >= CATALOG_FLOOR
+    ):
+        route = "catalog"
+    elif a.content and a.content == b.content:
+        route = "canonical"
+    if linked and s >= LINK_FLOOR:
+        route = "link"  # (d): the user's own "same" for this wording
+    sensitive = past_sensitive or a.sensitive or b.sensitive
+    blocks = []
+    if sensitive:
+        blocks.append("sensitive")
+    if not shape_ok(a, b):
+        blocks.append("shape")
+    if not options_ok(a, b):
+        blocks.append("options")
+    if a.shape == "long" or b.shape == "long":
+        blocks.append("essay")
+    lo, hi = sorted((len(a.content), len(b.content)))
+    if route == "catalog" and hi > 2 * lo + 2:
+        blocks.append("length")  # a long question the rules read by one word
+    if "past" in (a.timeq ^ b.timeq):  # "most recent employer" is not "current company"
+        blocks.append("time")
+    if a.future != b.future and ("sponsor" in a.concepts or "sponsor" in b.concepts):
+        blocks.append("tense")
+    if guard.stale((a.text, b.text), answered_at, now):
+        blocks.append("stale")
+    if a.heard or b.heard:
+        blocks.append("how_heard")  # FR-13: the job's own source, else a card
+    if same_form:
+        blocks.append("same_form")  # two equal labels on one form never merge
+    if (
+        route not in (None, "link")
+        and (a.bare or b.bare)
+        and not _bare_ok(a, b, ctx, past_field)
+    ):
+        blocks.append("bare")
+    if route and not blocks:
+        return Verdict("fill", route, s, route)
+    if route == "link" and blocks == ["sensitive"] and _strict_same(a, b):
+        return Verdict("fill", "link,sensitive", s, route, sensitive=True)  # FR-9
+    if linked and not route:
+        return Verdict("card", ",".join(["link_weak", *blocks]), s, None, sensitive)
+    if route or s >= CARD:
+        return Verdict(
+            "card", ",".join([route or "score", *blocks]), s, route, sensitive
+        )
+    return Verdict("none", "low", s)
+
+
+def _strict_same(a: Reading, b: Reading) -> bool:
+    """FR-9: the same wording AND the same choices (jurisdiction and tense
+    are vetoes and blocks already)."""
+    return bool(a.cleaned) and a.cleaned == b.cleaned and a.opts == b.opts

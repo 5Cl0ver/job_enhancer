@@ -4,7 +4,8 @@
 // The app says, for each open box, `fill`, `card` or `none` with the user's
 // own past answer and where and when it was given (`from`). Here:
 // - `rowFor(field)`: the box as it is sent (its words, kind and choices
-//   only; never a value).
+//   only; never a value), with what the page says about it (`ctx`, spec
+//   087 T209, boxContext.js) when it says anything.
 // - `fitValue(box, d)`: the value only when it fits the box CLOSED-WORLD
 //   (classify/optionMatch.js `mapKeptAnswer`: the same label, a decline, or
 //   a bare Yes / No; "Yes" never becomes "Yes, with sponsorship"). A group
@@ -21,6 +22,7 @@
 //   exact one); a changed one is `different` by `ai` (blocks the fill next
 //   time, never the card). Only the card's own buttons speak as `you`.
 import { mapKeptAnswer } from "./classify/optionMatch.js";
+import { boxContext } from "./boxContext.js";
 
 export const CHOICE_KINDS = new Set(["select", "combobox", "radio", "buttons"]);
 export const GROUP_KINDS = new Set(["checkbox_list", "chips"]);
@@ -33,20 +35,19 @@ export const LAYER = "meaning";
 
 const squash = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 
-/** The box as it is sent to the app: words, kind and choices only. */
-export function rowFor(field, options = []) {
+/** The box as it is sent to the app: words, kind, choices and the page's context only. */
+export function rowFor(field, options = [], neighbours = []) {
   const question = squash(field?.question);
   if (!question || question.length > QUESTION_MAX) return null;
-  return {
-    id: String(field.id),
-    question,
-    kind: String(field.kind || "text").slice(0, 20),
-    options: (options || [])
-      .map((o) => squash(typeof o === "string" ? o : o?.label))
-      .filter(Boolean)
-      .slice(0, 40)
-      .map((o) => o.slice(0, 120)),
-  };
+  const opts = (options || [])
+    .map((o) => squash(typeof o === "string" ? o : o?.label))
+    .filter(Boolean)
+    .slice(0, 40)
+    .map((o) => o.slice(0, 120));
+  const row = { id: String(field.id), question, kind: String(field.kind || "text").slice(0, 20), options: opts };
+  const ctx = boxContext({ hints: field.hints, options: opts }, { neighbours });
+  if (ctx.section || ctx.autocomplete || ctx.dial || ctx.repeatable || ctx.neighbours.length) row.ctx = ctx;
+  return row;
 }
 
 // "3-5", "3 to 5", "3–5 years" / "5+", "5 or more" / "less than 1", "under 2".

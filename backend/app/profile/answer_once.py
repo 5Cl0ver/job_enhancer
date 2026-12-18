@@ -43,7 +43,12 @@ rules, the user's taught boxes and the catalog left). For each box:
    skill, verb, level, name, a one-sided negation on a yes/no, types) — a
    local veto always wins. The card's ``why`` says what to look at
    (unsure, stale, essay, long, a change the user made after an earlier
-   meaning fill). The rules engine's fill routes are 087 PR 2's.
+   meaning fill).
+6. **Rules engine** (087 PR 2, ``app.profile.answer_anywhere``, its own
+   switch ``answer_anywhere``: the owner's pilot by default): it replaces
+   step 3 for the users it is on for, reads every own past answer (not only
+   #264's AI-safe list, ``ai_rows``) and may ``fill`` through its four
+   routes; anything unsure is a card. The AI never touches a filled box.
 
 The value is read only at the end, locally (``read.own_values``), for the
 boxes that get a fill or a card. Logs hold counts only.
@@ -57,6 +62,7 @@ import json
 import logging
 import re
 import uuid
+from collections import OrderedDict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -76,6 +82,7 @@ from app.profile.models import (
     ProfileMeaningPair,
     ProfileWording,
 )
+from app.services.secret_answers import is_secret_question
 
 logger = logging.getLogger(__name__)
 
@@ -119,6 +126,15 @@ _KIND_TYPE = {
     "checkbox": "yes_no",
 }
 _YES_NO = frozenset({"yes", "no", "true", "false", "y", "n"})
+# A field type -> the box kind it reads as, when the answer kept no widget.
+_TYPE_KIND = {
+    "long_text": "textarea",
+    "essay": "textarea",
+    "date": "date",
+    "choice": "select",
+    "multi_choice": "checkbox_list",
+    "yes_no": "radio",
+}
 
 
 # ── shapes ────────────────────────────────────────────────────────────────
@@ -130,6 +146,8 @@ class Box:
     question: str
     kind: str = "text"
     options: tuple[str, ...] = ()
+    # What the page says about the box (087 T209): section, row, hidden...
+    ctx: Any = None
 
 
 @dataclass(frozen=True)
@@ -156,6 +174,19 @@ class Past:
     # with the pick its only choice, or a type-ahead's matches for what was
     # typed): then only the wording goes to the AI (087 FR-17).
     choices_sendable: bool = True
+    # 087 PR 2 (T207): ``past`` holds every own answer. ``ai_ok`` marks
+    # #264's list (the only rows the AI path and its shortlist read);
+    # ``sensitive`` rows are a card at most (FR-6); ``kind`` is the box
+    # kind it was answered in.
+    kind: str = "text"
+    sensitive: bool = False
+    ai_ok: bool = True
+
+
+def ai_rows(rows: Sequence[Past]) -> list[Past]:
+    """#264's past list: what may go near the AI (never a sensitive, private
+    or contact row)."""
+    return [p for p in rows if p.ai_ok]
 
 
 @dataclass
@@ -346,8 +377,49 @@ def _aware(dt: datetime | None) -> datetime | None:
 
 
 # ── past questions (R5, R6, R14, R15) ─────────────────────────────────────
-_PAST_CACHE: dict[uuid.UUID, tuple[tuple, list[Past]]] = {}
-_PAST_CACHE_MAX = 200
+# Per user: [version, rows, engine part, bytes]. Capped by bytes (087
+# T208), the least recently read user out first. Never a value.
+_PAST_CACHE: OrderedDict[uuid.UUID, list] = OrderedDict()
+_PAST_BYTES = [0]
+PAST_CACHE_BYTES = 40 * 1024 * 1024
+_ROW_BYTES = 3_000  # a row, its reading's share and its index postings
+
+
+def _entry_bytes(rows: Sequence[Past]) -> int:
+    """A generous estimate of one user's cache entry."""
+    n = 1_000
+    for p in rows:
+        n += _ROW_BYTES + 2 * (
+            len(p.wording)
+            + len(p.cleaned)
+            + len(p.handle)
+            + len(p.field_key)
+            + sum(len(c) + 60 for c in p.choices)
+        )
+    return n
+
+
+def _cache_put(user_id: uuid.UUID, version: tuple, rows: list[Past]) -> list:
+    old = _PAST_CACHE.pop(user_id, None)
+    if old is not None:
+        _PAST_BYTES[0] -= old[3]
+    size = _entry_bytes(rows)
+    while _PAST_CACHE and _PAST_BYTES[0] + size > PAST_CACHE_BYTES:
+        _uid, gone = _PAST_CACHE.popitem(last=False)
+        _PAST_BYTES[0] -= gone[3]
+    entry = [version, rows, None, size]
+    if size <= PAST_CACHE_BYTES:
+        _PAST_CACHE[user_id] = entry
+        _PAST_BYTES[0] += size
+    return entry
+
+
+def _cache_get(user_id: uuid.UUID, version: tuple) -> list | None:
+    hit = _PAST_CACHE.get(user_id)
+    if hit is None or hit[0] != version:
+        return None
+    _PAST_CACHE.move_to_end(user_id)
+    return hit
 
 
 async def _version(db, user_id: uuid.UUID) -> tuple:
@@ -438,25 +510,28 @@ async def _load_past(db, user_id: uuid.UUID) -> list[Past]:
             continue
         f = catalog.field(key)
         ftype = _ftype(key, custom, a.widget)
-        if ftype in NEVER_TYPES or read.is_sensitive(key, custom):
+        if ftype == "file" or (f is None and cf is None):
             continue
+        # 087 T207: every own answer, marked. #264 dropped these; they stay
+        # out of the AI path (``ai_ok``) and are a card at most when
+        # sensitive (FR-6).
+        sensitive = ftype in NEVER_TYPES or read.is_sensitive(key, custom)
         # A catalog essay may still be offered as a card (R5); never one the
         # need-to-know rule names (why this company, who referred).
-        if (
+        not_for_ai = (
             f is not None
             and not need_to_know.may_go(key)
             and (ftype != "long_text" or key in need_to_know.NEVER_FIELDS)
-        ):
-            continue
-        if f is None and cf is None:
-            continue
+        )
+        # Contact details, the street, links: never for the AI, not sensitive.
+        plain_detail = not_for_ai and f is not None and not f.sensitive
         label = read.label_of(key, custom)
         text = str(a.value_text if a.value_text is not None else a.value)
         short = " ".join(text.split())
         if read.private_answer(short) or (
             len(short) <= read.SHORT_ANSWER and guard.sensitive(short)
         ):
-            continue
+            sensitive = True
         essay = ftype in _ESSAY_TYPES or key.startswith("essay")
         job_scoped = a.scope == "job" or a.saved_job_id is not None
         if essay and job_scoped:
@@ -468,8 +543,10 @@ async def _load_past(db, user_id: uuid.UUID) -> list[Past]:
             rows = [(cf.id, cf.label, tuple(cf.options or ()), None)]
         for row_id, wording, choices, w in rows:
             choices = choices or tuple(a.options or ())
-            if private_wording(wording, choices) or private_wording(label):
-                continue
+            if is_secret_question(wording) or is_secret_question(label):
+                continue  # a code, password, PIN, card or SSN: never reused
+            private = private_wording(wording, choices) or private_wording(label)
+            row_sensitive = sensitive or (private and not plain_detail)
             # R14: a lone tick box whose label states the answer.
             lone_tick = (a.widget == "checkbox" or ftype == "yes_no") and not choices
             if lone_tick and guard.statement(wording):
@@ -501,23 +578,27 @@ async def _load_past(db, user_id: uuid.UUID) -> list[Past]:
                     short_answer=short[:60].lower(),
                     answer_len=len(text),
                     choices_sendable=not choices_carry_value(choices, short),
+                    kind=a.widget or _TYPE_KIND.get(ftype, "text"),
+                    sensitive=row_sensitive,
+                    ai_ok=not (row_sensitive or private or not_for_ai),
                 )
             )
     return out
 
 
-async def past(db, user_id: uuid.UUID) -> list[Past]:
-    """The user's past questions, kept in memory per user until one of
-    their answers, wordings or custom fields changes."""
+async def _entry(db, user_id: uuid.UUID) -> list:
     version = await _version(db, user_id)
-    hit = _PAST_CACHE.get(user_id)
-    if hit is not None and hit[0] == version:
-        return hit[1]
-    rows = await _load_past(db, user_id)
-    if len(_PAST_CACHE) >= _PAST_CACHE_MAX:
-        _PAST_CACHE.pop(next(iter(_PAST_CACHE)))
-    _PAST_CACHE[user_id] = (version, rows)
-    return rows
+    hit = _cache_get(user_id, version)
+    if hit is not None:
+        return hit
+    return _cache_put(user_id, version, await _load_past(db, user_id))
+
+
+async def past(db, user_id: uuid.UUID) -> list[Past]:
+    """Every own past question, marked (``ai_ok``, ``sensitive``), kept in
+    memory per user until one of their answers, wordings or custom fields
+    changes. The AI path reads ``ai_rows`` of it only."""
+    return (await _entry(db, user_id))[1]
 
 
 def for_this_job(
@@ -784,6 +865,9 @@ class _Page:
     companies: list[str]
     company_key: str | None
     owned_job: uuid.UUID | None
+    # 087 PR 2: the rules engine's decision per box (its switch on), with the
+    # past question it picked.
+    engine: dict[str, tuple[Any, Past]] | None = None
 
 
 async def _page(
@@ -793,6 +877,8 @@ async def _page(
     *,
     saved_job_id: uuid.UUID | None,
     company: str | None,
+    engine: bool = False,
+    now: datetime | None = None,
 ) -> _Page:
     from app.profile.write import company_of
 
@@ -806,9 +892,13 @@ async def _page(
     saved, _titles = await saved_job_names(db, user.id)
     companies = [*saved, *([company] if company else [])]
     all_rows = await past(db, user.id)
-    rows = for_this_job(
+    entry = _PAST_CACHE.get(user.id)
+    if entry is None or entry[1] is not all_rows:
+        entry = [None, all_rows, None, 0]  # not the cached list: nothing kept
+    wide = for_this_job(
         all_rows, company_key=company_key, saved_job_id=owned_job, companies=companies
     )
+    rows = ai_rows(wide)  # #264's list: the AI path and its shortlist
     pairs = await _pairs(db, user.id)
     blocked = {k for k, v in pairs.items() if v == ("different", "you")}
     shorts: dict[str, list[Shortlisted]] = {}
@@ -829,12 +919,93 @@ async def _page(
             early[b.id] = BoxResult(b.id, "none", "no_past")
             continue
         shorts[b.id] = s
-    return _Page(boxes, rows, pairs, shorts, early, companies, company_key, owned_job)
+    page = _Page(boxes, rows, pairs, shorts, early, companies, company_key, owned_job)
+    if engine:
+        page.engine = _engine(entry, wide, boxes, page, company, now)
+        for b_id, (d, _p) in page.engine.items():
+            if (
+                d.outcome != "none"
+                and early.get(b_id, BoxResult(b_id, "none", "")).why == "no_past"
+            ):
+                early.pop(b_id)
+    return page
+
+
+def _engine(
+    entry: list,
+    wide: list[Past],
+    boxes: list[Box],
+    page: _Page,
+    company: str | None,
+    now: datetime | None,
+) -> dict[str, tuple[Any, Past]]:
+    """The rules engine (087 PR 2) over every own past question that may be
+    offered here; readings and the BM25 index kept with the user's cache
+    entry (keyed by the lexicon and IDF version and the rows)."""
+    from app.profile import answer_anywhere as aa
+
+    open_boxes = [
+        b
+        for b in boxes
+        if page.early.get(b.id, None) is None or page.early[b.id].why == "no_past"
+    ]
+    if not wide or not open_boxes:
+        return {}
+    key = (aa.version(), tuple(p.handle for p in wide))
+    cached = entry[2]
+    if cached is None or cached[0] != key:
+        known = [
+            aa.PastQ(
+                p.handle,
+                p.wording,
+                p.kind,
+                p.choices,
+                field_key=p.field_key,
+                company_key=p.company_key,
+                answered_at=p.answered_at,
+                sensitive=p.sensitive,
+            )
+            for p in wide
+        ]
+        readings = aa.read_past(known)
+        cached = (key, known, readings, aa.Index(readings))
+        entry[2] = cached
+    _key, known, readings, index = cached
+    new = [
+        aa.NewBox(b.id, b.question, b.kind, b.options, b.ctx or aa.Ctx())
+        for b in open_boxes
+    ]
+    out = aa.run_rules(
+        new,
+        known,
+        aa.Page(
+            company=company or "",
+            company_key=page.company_key,
+            links=page.pairs,
+            now=now,
+        ),
+        readings=readings,
+        index=index,
+    )
+    by_handle = {p.handle: p for p in wide}
+    return {d.box: (d, by_handle.get(d.handle)) for d in out}
 
 
 def _rules(page: _Page, why_off: str | None, now: datetime | None) -> dict[str, tuple]:
-    """Each shortlisted box's rules decision: (decision, why, shortlisted)."""
+    """Each shortlisted box's rules decision: (decision, why, shortlisted).
+    With the 087 engine on, its decision replaces #264's score card."""
     out: dict[str, tuple] = {}
+    if page.engine is not None:
+        for b in page.boxes:
+            d, p = page.engine.get(b.id, (None, None))
+            if d is None or p is None or d.outcome == "none":
+                s_list = page.shorts.get(b.id)
+                if s_list:
+                    out[b.id] = ("none", d.why if d else "rules", s_list[0], "rules")
+                continue
+            why = d.why + (",also:" + "|".join(d.also) if d.also else "")
+            out[b.id] = (d.outcome, why, Shortlisted(p, d.score), "rules")
+        return out
     for b in page.boxes:
         s_list = page.shorts.get(b.id)
         if not s_list:
@@ -845,10 +1016,46 @@ def _rules(page: _Page, why_off: str | None, now: datetime | None) -> dict[str, 
     return out
 
 
-async def _results(db, user, page: _Page, picked: dict[str, tuple], out: Outcome):
+def _also(why: str) -> list[str]:
+    return why.split(",also:", 1)[1].split("|") if ",also:" in why else []
+
+
+_ISO_DATE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})")
+
+
+def _check_fill(
+    b: Box, text: str, why: str, values: dict, now: datetime | None
+) -> tuple[str, str]:
+    """A fill's last checks, on the value (087 FR-6, T210): another past
+    answer that would fill with a different value, or a date already gone
+    in a date box, makes it a card."""
+    for key in _also(why):
+        other = values.get(key)
+        if (
+            other is not None
+            and _display(other)[0].strip().lower() != text.strip().lower()
+        ):
+            return "card", why.split(",also:")[0] + ",different_values"
+    if b.kind in ("date", "month"):
+        m = _ISO_DATE.match(text.strip())
+        today = (now or datetime.now(UTC)).date()
+        if m:
+            try:
+                when = datetime(int(m[1]), int(m[2]), int(m[3])).date()
+            except ValueError:
+                return "card", why + ",bad_date"
+            if when < today:
+                return "card", why + ",past_date"
+    return "fill", why
+
+
+async def _results(
+    db, user, page: _Page, picked: dict[str, tuple], out: Outcome, now=None
+):
     """The values, read locally only for what is shown, then each box's row."""
     needed = sorted(
         {s.past.field_key for d, _, s, _src in picked.values() if d != "none"}
+        | {k for d, w, _s, _src in picked.values() if d == "fill" for k in _also(w)}
     )
     # One read for the page (SC-6): never the whole profile again per card.
     values = (
@@ -877,10 +1084,15 @@ async def _results(db, user, page: _Page, picked: dict[str, tuple], out: Outcome
             )
             continue
         text, items = _display(a)
+        if d == "fill":
+            d, why = _check_fill(b, text, why, values, now)
+        why = re.sub(r",also:[^,]*", "", why)
         out.boxes.append(
             BoxResult(
                 b.id,
-                "card",  # never "fill" (087 PR 1): the rules' fill routes are PR 2's
+                # Only the 087 rules engine fills (its own switch, PR 2);
+                # #264's rules and the AI's pick are cards (PR 1).
+                "fill" if d == "fill" and src == "rules" else "card",
                 why,
                 field_key=p.field_key,
                 value=text,
@@ -923,18 +1135,28 @@ async def run_rules(
     company: str | None = None,
     ai_on: bool = True,
     now: datetime | None = None,
+    engine: bool = False,
 ) -> Outcome:
     """Phase 1 (spec 087 FR-18, ``POST /v1/answers/answer-once``): the
     rules only, no AI call, fast. ``ai`` says what the page may do next:
     ``later`` (phase 2, ``run``, may add AI cards), ``off`` (no AI for this
-    user) or ``none`` (no box has a past question to ask about)."""
-    page = await _page(db, user, boxes, saved_job_id=saved_job_id, company=company)
+    user) or ``none`` (no box has a past question to ask about). With
+    ``engine`` (087 PR 2's switch) the rules engine decides and may fill."""
+    page = await _page(
+        db,
+        user,
+        boxes,
+        saved_job_id=saved_job_id,
+        company=company,
+        engine=engine,
+        now=now,
+    )
     possible = _ai_possible(user, ai_on)
     out = Outcome(on=True, ai="none", past=len(page.rows))
     if page.shorts:
         out.ai = "later" if possible else "off"
     picked = _rules(page, None if possible else "ai_off", now)
-    await _results(db, user, page, picked, out)
+    await _results(db, user, page, picked, out, now)
     _log("rules", out, len(page.boxes))
     return out
 
@@ -952,6 +1174,7 @@ async def run(
     company: str | None = None,
     ai_on: bool = True,
     now: datetime | None = None,
+    engine: bool = False,
 ) -> Outcome:
     """Phase 2 (``POST /v1/answers/answer-once/ai``): the rules, then the
     AI's cards on top. The AI only raises a box to a card or picks a better
@@ -967,7 +1190,15 @@ async def run(
     calls (FR-19), all inside ``AI_DEADLINE_S``."""
     from app.services import ai_boost
 
-    page = await _page(db, user, boxes, saved_job_id=saved_job_id, company=company)
+    page = await _page(
+        db,
+        user,
+        boxes,
+        saved_job_id=saved_job_id,
+        company=company,
+        engine=engine,
+        now=now,
+    )
     use_ai = _ai_possible(user, ai_on)
     out = Outcome(on=True, ai="none", past=len(page.rows))
     picked = _rules(page, None if use_ai else "ai_off", now)
@@ -978,6 +1209,8 @@ async def run(
         s_list = page.shorts.get(b.id)
         if not s_list:
             continue
+        if picked.get(b.id, ("none",))[0] == "fill":
+            continue  # the rules engine filled it: the AI never touches it
         if any(private_wording(s.past.wording, s.past.choices) for s in s_list):
             picked[b.id] = ("none", "private_candidate", s_list[0], "rules")
             continue
@@ -1028,7 +1261,7 @@ async def run(
             # Vetoed: nothing, saying why (and a rules card on that very
             # past question goes too). A rules card on another one stays.
             picked[b.id] = ("none", why, hit, "ai")
-    await _results(db, user, page, picked, out)
+    await _results(db, user, page, picked, out, now)
     _log("ai", out, len(page.boxes))
     return out
 
