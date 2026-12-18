@@ -1450,6 +1450,34 @@
     "answer": null
    }
   },
+  "837a7d868f608a14c06472efb0c6f5be77bceeeb": {
+   "question": {
+    "text": "How many years of professional software engineering experience do you have?",
+    "kind": "checkbox_list",
+    "options": [
+     "0-2 years",
+     "2-5 years",
+     "5+ years"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "resumator-checkbox-3094610-1",
+     "id": "resumator-checkbox-3094610-1"
+    },
+    "system": "jazzhr"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
   "9395ebb0c583cff6f5fb9ee82099643e624dd664": {
    "question": {
     "text": "Have you built or maintained CI/CD pipelines (e.g. GitHub Actions, Jenkins)?",
