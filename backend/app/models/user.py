@@ -62,7 +62,8 @@ class User(Base):
     # 15 minutes by auth. The admin's "active" counts and user list read it.
     last_active_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Career profile (spec 083): when this user's answers moved into the one
-    # store. Set by the import's apply, cleared by its rollback. The store
+    # store. Set by the import's apply, cleared by its rollback, and set at
+    # sign-up for a new account (spec 088: nothing old to move). The store
     # serves them only while this is set AND the profile_store switch is on.
     profile_store_since: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True)

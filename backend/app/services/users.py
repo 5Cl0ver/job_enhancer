@@ -30,6 +30,9 @@ async def create_user(
     Seeds:
     - Default "Saved" collection
     - 8 default Kanban pipeline stages
+
+    A new account starts on the career profile store (spec 088): it has no
+    old profile rows to move, so the import has nothing to do for it.
     """
     role = "admin" if admin_email and email == admin_email else "user"
 
@@ -39,6 +42,7 @@ async def create_user(
         name=name,
         image=image,
         role=role,
+        profile_store_since=datetime.now(UTC),
     )
     db.add(user)
     await db.flush()  # get user.id without committing

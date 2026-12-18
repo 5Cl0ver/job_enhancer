@@ -728,6 +728,21 @@ async def run_all(
     return done
 
 
+async def apply_pending() -> list[uuid.UUID]:
+    """Spec 088: the store is on for everyone, so every account not yet on it
+    gets the import's ``apply`` once (old rows are only read, never changed).
+    Run at server start; an account already on the store is skipped."""
+    maker = sessions()
+    async with maker() as db:
+        q = select(User.id).where(
+            User.deleted_at.is_(None), User.profile_store_since.is_(None)
+        )
+        ids = list(await db.scalars(q))
+    if not ids or busy():
+        return []
+    return await run_all("apply", [(uid, uuid.uuid4()) for uid in ids])
+
+
 def busy() -> bool:
     """Is a run for everyone going in this server?"""
     return _RUNNING.locked()

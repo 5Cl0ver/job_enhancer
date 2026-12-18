@@ -404,8 +404,8 @@ def check(box: ms.Box, key: str, resume_boxes: int = 0) -> tuple[str, str]:
 
 # ── the switch ─────────────────────────────────────────────────────────────
 async def state_for(db, user) -> dict:
-    """``{"on", "ai"}``: the ``fill_map`` switch (pilot by default: the
-    owner only), read again at every call."""
+    """``{"on", "ai"}``: the ``fill_map`` switch (on by default since spec
+    088), read again at every call."""
     from app.profile import answer_once_switch as sw
 
     return await sw.state_for(db, user, key=SWITCH_KEY)

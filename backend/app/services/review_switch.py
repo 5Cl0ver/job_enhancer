@@ -4,10 +4,11 @@ The ``AppSetting`` row ``review_sources`` holds ``{"mode": "off" | "pilot" |
 "on", "pilot_users": [user ids], "ai": "on" | "off"}`` (the shape every 086
 switch shares; C sends nothing to an AI, so it ignores ``ai``).
 
-A missing row means ``pilot`` (with ``ai`` on): the owner, the user whose
-email is ``settings.admin_email`` (case and spaces ignored), gets it without
-flipping anything, and so do the listed pilot users; everyone else is off,
-never a shadow mode. A stored value that isn't one of the modes reads as off.
+A missing row means ``on`` (with ``ai`` on) for everyone (spec 088; it was
+``pilot``). ``pilot`` is on for the owner, the user whose email is
+``settings.admin_email`` (case and spaces ignored), and the listed pilot
+users; everyone else is off, never a shadow mode. A stored value that isn't
+one of the modes reads as off.
 """
 
 from typing import Literal
@@ -19,15 +20,15 @@ SETTING_KEY = "review_sources"
 MODES = ("off", "pilot", "on")
 AI_MODES = ("off", "on")
 MAX_PILOT_USERS = 50
-DEFAULT = {"mode": "pilot", "pilot_users": [], "ai": "on"}
+DEFAULT = {"mode": "on", "pilot_users": [], "ai": "on"}  # spec 088
 
 
 def _clean(value) -> dict:
-    """The stored value with defaults: no row is the owner's pilot; a
-    broken mode reads as off."""
+    """The stored value with defaults: no row is on for everyone (spec 088);
+    a broken mode reads as off."""
     if not isinstance(value, dict):
         return dict(DEFAULT, pilot_users=[])
-    mode = value.get("mode", "pilot")
+    mode = value.get("mode", DEFAULT["mode"])
     ai = value.get("ai", "on")
     pilot = value.get("pilot_users")
     if not isinstance(pilot, list):

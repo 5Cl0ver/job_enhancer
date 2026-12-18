@@ -2,8 +2,8 @@
 
 The ``AppSetting`` row ``essay_drafts`` holds ``{"mode": "off" | "pilot" |
 "on", "pilot_users": [user ids], "ai": "on" | "off"}``. A missing row (or a
-broken value) reads as mode ``pilot`` with ``ai`` on, so the owner has it
-from the first deploy and nobody else does.
+broken value) reads as mode ``on`` with ``ai`` on (spec 088: on for
+everyone; it was ``pilot``). Admin can still turn it off or back to a pilot.
 
 ``pilot`` is on for the owner (``settings.admin_email``, set, equal to the
 account's email once both are trimmed and lowercased) and for the user ids
@@ -22,12 +22,12 @@ SETTING_KEY = "essay_drafts"
 MODES = ("off", "pilot", "on")
 AI_MODES = ("off", "on")
 MAX_PILOT_USERS = 50
-DEFAULT = {"mode": "pilot", "pilot_users": [], "ai": "on"}
+DEFAULT = {"mode": "on", "pilot_users": [], "ai": "on"}  # spec 088
 
 
 def _clean(value) -> dict:
     """The stored value with defaults. No row (``None``) is the default:
-    pilot, AI on. A broken part reads as its default."""
+    on, AI on (spec 088). A broken part reads as its default."""
     if not isinstance(value, dict):
         return {**DEFAULT, "pilot_users": []}
     mode = value.get("mode")

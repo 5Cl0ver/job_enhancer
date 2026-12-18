@@ -68,8 +68,17 @@ async def db_session(engine):
 
 @pytest_asyncio.fixture
 async def test_user(db_session: AsyncSession) -> User:
-    """Regular user with default collection + 8 default stages seeded."""
-    return await create_user(db_session, email="user@test.dev", name="Test User")
+    """Regular user with default collection + 8 default stages seeded.
+
+    An account from before spec 088: not moved to the profile store
+    (``profile_store_since`` unset), so the many tests written for the legacy
+    path keep testing it. Since 088 a new account starts on the store; the
+    tests for that path set ``profile_store_since`` themselves (and
+    ``tests/test_on_for_everyone_088.py`` checks a new account)."""
+    user = await create_user(db_session, email="user@test.dev", name="Test User")
+    user.profile_store_since = None
+    await db_session.commit()
+    return user
 
 
 @pytest_asyncio.fixture
