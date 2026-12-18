@@ -588,6 +588,10 @@ export function createSession(deps) {
    * Job Catcher's own fill must never be taken for the user's answer. */
   const wroteByKey = new Map();
   const byKey = (field) => (field.key ? `${field.kind}|${field.key}` : "");
+  // Lists that took a wrong choice and wouldn't go back (090 FR-403): never
+  // written again on this page (a redraw, Keep filling) — only the user's own tap.
+  const wrongBlocked = new Set();
+  const blockKey = (field) => byKey(field) || `id|${field.id}`;
   /** What each list with choices held when first seen, and when: byKey → {value, at} (spec 060). */
   const firstSeen = new Map();
   /** id → {field, item} for what's left for the user */
@@ -967,10 +971,12 @@ export function createSession(deps) {
     return { tried: true };
   }
 
-  async function fillOne(field, values, source) {
+  async function fillOne(field, values, source, { user = false } = {}) {
     // The last look before anything is written (spec 055): a code the site
     // sent, a password, a PIN, a card or an SSN — never, from any path.
     if (secretField(field)) return { ok: false, reason: "secret" };
+    // A list that took a wrong choice here and wouldn't go back (090 FR-403).
+    if (!user && wrongBlocked.has(blockKey(field))) return { ok: false, reason: "not_restored" };
     const snap = snapshot(field);
     const before = readField(field);
     // Whose the box was when this write began: a box already the user's (a
@@ -1013,6 +1019,11 @@ export function createSession(deps) {
       triedWith.set(field.id, source);
       // A file the page may have taken (spec 037): never undone.
       if (res.reason === "unverified") return res;
+      // A wrong choice the list wouldn't give back (090 FR-403): blocked for this page, said plainly.
+      if (res.reason === "wrong_pick" && res.not_restored) {
+        wrongBlocked.add(blockKey(field));
+        return { ...res, ok: false, reason: "not_restored" };
+      }
       // Written but not taken (or half taken): put the field back, so nothing
       // is left changed without a record and an Undo. Never over what the
       // user put there meanwhile (089: their own pick and their typed
@@ -1212,7 +1223,8 @@ export function createSession(deps) {
     if (!x || !x.values.length || !onPage(x.field) || userEdited(x.field.el)) return { ok: false };
     // A place box that suggests as you type gets its suggestion picked (0.55.1).
     x.field.place = PLACE_KEYS.has(profileKeyFor(x.field));
-    const res = await fillOne(x.field, x.values, "profile");
+    // The user's own "Use mine": a list blocked after a wrong pick is theirs to try (090 FR-404).
+    const res = await fillOne(x.field, x.values, "profile", { user: true });
     if (res.ok) {
       filled.get(x.field.id).entry.corrected = true;
       differs.delete(id);
@@ -2774,7 +2786,7 @@ export function createSession(deps) {
     // a near one written.
     const fitted = savedValueFor(field, value);
     if (fitted == null) return { ok: false, reason: "no_fit", say: "None of its choices says it: pick one on the page.", choices: optionLabels(field) };
-    const res = await fillOne(field, [fitted], "learned");
+    const res = await fillOne(field, [fitted], "learned", { user: true });
     if (res.ok) viaPanel(field.id, "left_no_answer", "answered_in_panel");
     const x = res.ok && AI_ORIGINS.has(origin) ? filled.get(field.id) : null;
     if (x) x.entry.origin = { kind: origin };
