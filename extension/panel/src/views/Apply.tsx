@@ -26,8 +26,9 @@ import { pressSays } from "@/lib/press";
 import { filesLabel, type SavedJob } from "@/lib/context";
 import { useJobSuggestion } from "@/lib/suggestion";
 import { openShortcuts, useShortcut } from "@/lib/shortcut";
-import { BOOL_PROFILE, CHOICE_KINDS, PROFILE_LABELS, buildCards, draftAction } from "@/lib/quickCards";
+import { BOOL_PROFILE, CHOICE_KINDS, PROFILE_LABELS, aiAction, buildCards, draftAction } from "@/lib/quickCards";
 import { EssayDraft, useEssayOn } from "@/components/EssayDraft";
+import { HistoryHelp, UseAi } from "@/components/UseAi";
 import { QuickCards } from "@/views/QuickCards";
 import { WorkChoice, WorkChoiceLine, useWorkChoice } from "@/views/WorkChoice";
 import { Trouble } from "@/views/Trouble";
@@ -474,6 +475,7 @@ export function Apply({
 
           {needYou.length > 0 && (
             <Section title="Need you" count={needYou.length} dot="bg-needs" open={isOpen("need")} onToggle={() => toggle("need")}>
+              <HistoryHelp needs={needYou} tabId={tab.id ?? undefined} />
               {needsFirst(needYou).map((n) => (
                 <NeedRow key={`${n.frameId}:${n.id}`} need={n} letterJob={fillJob} again={again} onLetter={fillJob ? () => onWrite(fillJob.job_listing_id, true) : undefined} />
               ))}
@@ -1526,6 +1528,8 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
   // "Write it for me" (086 B): an essay box's AI draft, put in only by the user's "Use it".
   const essayOn = useEssayOn();
   const drafting = essayOn && draftAction(need) && tab.id != null;
+  // "Use AI" (087 US8): any other question row, put in only by the user's "Use it".
+  const asking = essayOn && !drafting && aiAction(need) && tab.id != null;
   const unsure = need.reason === "unsure_match" && !!need.choices?.length;
   // An answer given here is kept for next time unless switched off (spec 044).
   const [keep, setKeep] = React.useState(true);
@@ -1638,6 +1642,7 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
         </>
       )}
       {drafting && <EssayDraft need={need} tabId={tab.id!} />}
+      {asking && <UseAi need={need} tabId={tab.id!} />}
       {unsure && choosing && tab.id != null && <WhichIsThis need={need} tabId={tab.id} onDone={() => setChoosing(false)} />}
       <AnswerOnceCard need={need} tabId={tab.id} />
       {tap && <ChoicePicker options={choices} label={need.label} onPick={answer} />}

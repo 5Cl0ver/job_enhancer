@@ -78,6 +78,12 @@ HELPERS = {
     # the wordings only (never a value). Behind the person's Smart boost
     # (``ask``), counted as matching help.
     "answer_once": "boost_match",
+    # Use AI on any question (spec 087 US8): a short answer or one of the
+    # box's choices, counted as an answer draft.
+    "ai_answer": "boost_answer",
+    # Résumé entry help (spec 087 US9): which résumé part goes in which box
+    # of a page (never a value), counted as fill help.
+    "history_help": "boost_fill",
 }
 HEALTH_KEY = "ai_model_health"
 OK, EOL, FAILING = "ok", "eol", "failing"

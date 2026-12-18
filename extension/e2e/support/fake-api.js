@@ -152,6 +152,9 @@ export async function startFakeApi() {
     // "Write it for me" (086 B): whether the person has it, and the draft the fake writes.
     essayOn: false,
     essayDraft: { status: "ok", draft: "", flags: [], used: null },
+    // "Use AI" and the résumé help (087 US8/US9): behind the same switch.
+    aiAnswer: { status: "ok", pick: null, text: "", flags: [] },
+    historyHelp: { status: "ok", proposals: [] },
     // Answer once (086 A): question text -> {decision, why, field_key, value, from}; off when null.
     answerOnce: null,
     promoted: false, // one-site answers already made answers for every site (spec 020)
@@ -282,6 +285,8 @@ export async function startFakeApi() {
     "GET /v1/answers/essay/switch": () => ({ body: { on: state.essayOn, ai: "on" } }),
     "POST /v1/answers/essay-draft": () => ({ body: state.essayOn ? state.essayDraft : { status: "off", draft: "", flags: [] } }),
     "POST /v1/answers/essay-used": () => ({ body: { status: "saved", field_key: "custom.essay01" } }),
+    "POST /v1/answers/ai-answer": () => ({ body: state.essayOn ? state.aiAnswer : { status: "off" } }),
+    "POST /v1/answers/history-help": () => ({ body: state.essayOn ? state.historyHelp : { status: "off", proposals: [] } }),
     // Answer once (086 A, 087 two calls): the app's decision per box, by its
     // question. Phase 1 answers with the rules' rows (no `source: "ai"`) and
     // says `ai: "later"` when an AI row is waiting; phase 2 (`/ai`) answers
