@@ -199,8 +199,12 @@ def decide(
         route = "catalog"
     elif a.content and a.content == b.content:
         route = "canonical"
-    if linked and s >= LINK_FLOOR:
-        route = "link"  # (d): the user's own "same" for this wording
+    # (d): the user's own "same" for this wording. FR-8 until PR 4 records
+    # where a link came from: only a pair the rules card on their own (a
+    # route, or a score at the card floor). A link on anything weaker can
+    # only come from an AI-raised or weak card, and stays a card.
+    if linked and s >= LINK_FLOOR and (route is not None or s >= CARD):
+        route = "link"
     sensitive = past_sensitive or a.sensitive or b.sensitive
     blocks = []
     if sensitive:

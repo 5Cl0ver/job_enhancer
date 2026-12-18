@@ -246,3 +246,32 @@ def test_entry_bytes_is_not_an_underestimate():
     tracemalloc.stop()
     used = sum(s.size_diff for s in after.compare_to(before, "filename"))
     assert svc._entry_bytes(rows) >= used
+
+
+# ── review fixes (087 PR 2 review) ────────────────────────────────────────
+async def test_a_past_start_date_never_fills_a_text_box(client, on, db_session):
+    # A start date answered last month, in a plain text box: the wording is
+    # the same, the date is gone. A card, never a fill.
+    q = "When can you start?"
+    gone = (date.today() - timedelta(days=10)).isoformat()
+    await teach(db_session, on, q, gone, kind="text", options=())
+    (r,) = (await phase1(client, box("b1", q, kind="text", options=())))["boxes"]
+    assert r["decision"] != "fill", r
+
+
+@pytest.mark.parametrize("fmt", ["%m/%d/%Y", "%B %d, %Y", "%d %B %Y", "%b %d %Y"])
+async def test_a_past_date_in_any_format_never_fills(client, on, db_session, fmt):
+    q = "What is your earliest available start date?"
+    gone = (date.today() - timedelta(days=10)).strftime(fmt)
+    await teach(db_session, on, q, gone, kind="text", options=())
+    for kind in ("date", "text"):
+        (r,) = (await phase1(client, box("b1", q, kind=kind, options=())))["boxes"]
+        assert r["decision"] != "fill", (kind, r)
+
+
+async def test_a_past_graduation_date_may_still_fill_a_text_box(client, on, db_session):
+    # A date about the past is not stale: only time-bound wordings are checked.
+    q = "When did you graduate?"
+    await teach(db_session, on, q, "2019-05-15", kind="text", options=())
+    (r,) = (await phase1(client, box("b1", q, kind="text", options=())))["boxes"]
+    assert r["decision"] == "fill", r

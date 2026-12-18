@@ -1021,6 +1021,38 @@ def _also(why: str) -> list[str]:
 
 
 _ISO_DATE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})")
+_DATE_FORMATS = (
+    "%m/%d/%Y",
+    "%m-%d-%Y",
+    "%m/%d/%y",
+    "%B %d, %Y",
+    "%B %d %Y",
+    "%b %d, %Y",
+    "%b %d %Y",
+    "%d %B %Y",
+    "%d %b %Y",
+    "%B %Y",
+    "%b %Y",
+    "%m/%Y",
+)
+
+
+def _a_date(text: str):
+    """The date a value names (ISO or a common written form), else None;
+    ``False`` for an ISO date that does not exist."""
+    t = " ".join(text.replace(".", " ").split()).strip()
+    m = _ISO_DATE.match(t)
+    if m:
+        try:
+            return datetime(int(m[1]), int(m[2]), int(m[3])).date()
+        except ValueError:
+            return False
+    for fmt in _DATE_FORMATS:
+        try:
+            return datetime.strptime(t, fmt).date()
+        except ValueError:
+            continue
+    return None
 
 
 def _check_fill(
@@ -1036,16 +1068,15 @@ def _check_fill(
             and _display(other)[0].strip().lower() != text.strip().lower()
         ):
             return "card", why.split(",also:")[0] + ",different_values"
-    if b.kind in ("date", "month"):
-        m = _ISO_DATE.match(text.strip())
-        today = (now or datetime.now(UTC)).date()
-        if m:
-            try:
-                when = datetime(int(m[1]), int(m[2]), int(m[3])).date()
-            except ValueError:
-                return "card", why + ",bad_date"
-            if when < today:
-                return "card", why + ",past_date"
+    # A date box, or a time-bound wording ("When can you start?") in any box:
+    # a date already gone is stale (087 review: a text box filled a passed
+    # start date; "12/01/2025" slipped past an ISO-only check).
+    if b.kind in ("date", "month") or guard.stale_topic(b.question):
+        when = _a_date(text)
+        if when is False:
+            return "card", why + ",bad_date"
+        if when is not None and when < (now or datetime.now(UTC)).date():
+            return "card", why + ",past_date"
     return "fill", why
 
 

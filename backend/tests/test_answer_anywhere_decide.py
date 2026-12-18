@@ -65,7 +65,9 @@ def test_route_catalog_fills_across_wordings():
 
 
 def test_route_link_fills_on_user_same():
-    box = "Are you open to relocation abroad?"
+    # 087 review: was "relocation abroad" (0.597, under the card floor): a
+    # link the rules alone never card now waits for PR 4 (see below).
+    box = "Can you relocate if needed?"
     links = {(clean_question(box), "custom.a"): ("same", "you")}
     d = _one("Are you open to relocation?", box, links=links)
     assert d.outcome == "fill" and d.route == "link"
@@ -296,3 +298,14 @@ def test_scores_never_fill_alone():
         reading("Do you enjoy working outdoors in winter?", "radio", YN),
     )
     assert v.route is None and v.outcome != "fill"
+
+
+def test_link_on_a_pair_the_rules_never_card_waits_for_pr4():
+    # FR-8: a link the rules alone would not even card (similarity under the
+    # card floor, no route) can only have come from an AI-raised card or a
+    # weak one. Until 087 PR 4 records where a link came from and its second
+    # confirmation, such a link is a card, never a fill.
+    box = "Are you open to relocation abroad?"  # 0.597: no route, under CARD
+    links = {(clean_question(box), "custom.a"): ("same", "you")}
+    d = _one("Are you open to relocation?", box, links=links)
+    assert d.outcome == "card", d
