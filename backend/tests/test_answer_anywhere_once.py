@@ -92,9 +92,28 @@ async def test_engine_off_keeps_264s_cards(client, on, db_session):
     assert r["decision"] == "card"
 
 
-async def test_not_the_owner_keeps_264s_cards(client, on, db_session, monkeypatch):
+async def test_not_the_owner_gets_the_rules_fill_too(
+    client, on, db_session, monkeypatch
+):
+    # Spec 088: the engine is on for everyone by default (it was the owner's
+    # pilot), so someone else gets the same rules fill the owner gets.
     monkeypatch.setattr(settings, "admin_email", "someone-else@test.dev")
     await answer_once_switch.set_setting(db_session, mode="on")  # answer once itself on
+    await db_session.commit()
+    await teach(db_session, on, RELOCATE, "Yes")
+    (r,) = (await phase1(client, box("b1", RELOCATE)))["boxes"]
+    assert r["decision"] == "fill" and r["source"] == "rules" and r["value"] == "Yes"
+
+
+async def test_not_the_owner_keeps_264s_cards_under_a_pilot(
+    client, on, db_session, monkeypatch
+):
+    # Admin sets the engine back to a pilot: someone else keeps #264's cards.
+    monkeypatch.setattr(settings, "admin_email", "someone-else@test.dev")
+    await answer_once_switch.set_setting(db_session, mode="on")  # answer once itself on
+    await answer_once_switch.set_setting(
+        db_session, mode="pilot", key="answer_anywhere"
+    )
     await db_session.commit()
     await teach(db_session, on, RELOCATE, "Yes")
     (r,) = (await phase1(client, box("b1", RELOCATE)))["boxes"]
@@ -103,12 +122,13 @@ async def test_not_the_owner_keeps_264s_cards(client, on, db_session, monkeypatc
 
 async def test_switch_is_admin_only(client):
     assert (await client.put(SW, json={"mode": "on"})).status_code == 403
-    assert (await client.get(SW)).json() == {"on": True}  # the owner, pilot
+    assert (await client.get(SW)).json() == {"on": True}  # on for everyone (088)
 
 
-async def test_admin_sees_pilot_by_default_and_can_change_it(admin_client):
+async def test_admin_sees_on_by_default_and_can_change_it(admin_client):
+    # Spec 088: on for everyone by default (it was the owner's pilot).
     s = (await admin_client.get(SW)).json()
-    assert s["setting"] == {"mode": "pilot", "pilot_users": []}
+    assert s["setting"] == {"mode": "on", "pilot_users": []}
     r = await admin_client.put(SW, json={"mode": "off"})
     assert r.status_code == 200 and r.json()["setting"]["mode"] == "off"
 

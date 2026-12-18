@@ -337,6 +337,11 @@ async def test_a_taught_answer_goes_to_the_field_the_rules_settle_on(
 
 
 async def test_with_the_matcher_off_it_stays_as_it_was(client, db_session, on):
+    from app.profile import matcher_switch
+
+    # Admin turned it off (spec 088: no row is on for everyone).
+    await matcher_switch.set_setting(db_session, mode="off")
+    await db_session.commit()
     await client.put(
         "/v1/users/me/custom-answers",
         json={

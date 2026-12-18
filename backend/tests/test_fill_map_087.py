@@ -434,10 +434,15 @@ async def test_two_write_failures_turn_the_recipe_off(client, boost, model):
     assert model.calls == []
 
 
-async def test_switch_off_for_others_by_default(db_session, model, monkeypatch):
+async def test_a_pilot_set_by_admin_is_off_for_others(db_session, model, monkeypatch):
     from app.main import app as fastapi_app
+    from app.profile import answer_once_switch as sw
     from tests.conftest import _make_client
 
+    # Spec 088: no row is on for everyone; admin can still set a pilot (the
+    # owner only), and then someone else gets nothing and no AI call.
+    assert (await svc.state_for(db_session, None))["on"] is True
+    await sw.set_setting(db_session, mode="pilot", key=svc.SWITCH_KEY)
     other = await create_user(db_session, email="friend@test.dev", name="Friend")
     other.smart_boost = True
     await db_session.commit()

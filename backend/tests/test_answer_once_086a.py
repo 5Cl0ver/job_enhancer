@@ -854,13 +854,23 @@ async def test_the_switch_is_the_owners_by_default(client, on, db_session, brain
     }
 
 
-async def test_everyone_else_is_off_and_admin_can_change_it(
+async def test_everyone_else_is_on_and_admin_can_change_it(
     admin_client, admin_user, db_session
 ):
-    # The admin account here is not the owner's email: off by default.
+    # Spec 088: on for everyone by default (it was the owner's pilot); the
+    # admin account here is not the owner's email, so a pilot set by admin
+    # leaves it off until it is listed.
     await switch.set_mode(db_session, "on")
     admin_user.profile_store_since = datetime.now(UTC)
     await db_session.commit()
+    s = (await admin_client.get("/v1/answers/answer-once/switch")).json()
+    assert s["on"] is True
+    assert s["setting"] == {"mode": "on", "pilot_users": [], "ai": "on"}
+    r = await admin_client.put(
+        "/v1/answers/answer-once/switch", json={"mode": "pilot", "ai": "off"}
+    )
+    assert r.status_code == 200
+    assert r.json()["setting"] == {"mode": "pilot", "pilot_users": [], "ai": "off"}
     q = box("b1", "Can you work PST business hours?")
     assert (await ask(admin_client, q)) == {
         "on": False,
@@ -868,9 +878,6 @@ async def test_everyone_else_is_off_and_admin_can_change_it(
         "past": 0,
         "boxes": [],
     }
-    r = await admin_client.put("/v1/answers/answer-once/switch", json={"ai": "off"})
-    assert r.status_code == 200
-    assert r.json()["setting"] == {"mode": "pilot", "pilot_users": [], "ai": "off"}
     r = await admin_client.put(
         "/v1/answers/answer-once/switch",
         json={"pilot_users": [str(admin_user.id)], "ai": "on"},
@@ -883,8 +890,15 @@ async def test_everyone_else_is_off_and_admin_can_change_it(
 def test_no_owner_without_an_admin_email(monkeypatch, test_user):
     monkeypatch.setattr(settings, "admin_email", "")
     assert answer_once_switch.is_owner(test_user) is False
-    s = answer_once_switch.clean(None)
-    assert s == {"mode": "pilot", "pilot_users": [], "ai": "on"}
+    # Spec 088: no row is on for everyone; a pilot without an owner email
+    # still names no owner.
+    assert answer_once_switch.clean(None) == {
+        "mode": "on",
+        "pilot_users": [],
+        "ai": "on",
+    }
+    s = answer_once_switch.clean({"mode": "pilot"})
+    assert s["mode"] == "pilot"
     assert answer_once_switch.on_for(s, test_user) is False
 
 

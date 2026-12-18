@@ -357,6 +357,16 @@ GAPS = [
     ("address.city", "Which city is this job in?", "text", (), "x", "job_place"),
     ("address.city", "Preferred work location (city)", "text", (), "x", "job_place"),
     ("address.state", "Job location state", "text", (), "x", "job_place"),
+    # a security question's name is not yours (spec 088: with the matcher on
+    # for everyone, "Rex" became a first name and would fill "First name")
+    (
+        "contact.first_name",
+        "What's the name of your first pet?",
+        "text",
+        (),
+        "Rex",
+        "not_your_name",
+    ),
 ]
 
 
@@ -379,6 +389,11 @@ def test_review_gaps_are_stopped(field, text, kind, opts, value, family):
         ("address.city", "City"),
         ("address.state", "State"),
         ("contact.phone", "Mobile phone"),
+        ("contact.first_name", "First name"),
+        ("contact.first_name", "Legal first name"),
+        ("contact.last_name", "Last name"),
+        ("contact.full_name", "Full name"),
+        ("contact.preferred_name", "Preferred name"),
     ],
 )
 def test_review_plain_wordings_still_pass(field, text):

@@ -472,17 +472,21 @@ async def test_smart_boost_off_means_off(client, db_session, test_user, wire):
 # --------------------------------------------------------------------------- #
 # The switch
 # --------------------------------------------------------------------------- #
-async def test_switch_default_is_the_owner_only(
+async def test_switch_default_is_everyone_and_a_pilot_is_the_owner_only(
     client, db_session, on, wire, monkeypatch
 ):
-    # No row: pilot, AI on. The owner (case and spaces differ) has it.
+    # No row: on for everyone, AI on (spec 088; it was the owner's pilot).
     assert (await client.get(SWITCH)).json()["on"] is True
     _main, _mine, job, _ = await _setup(db_session, on)
     assert (
         await client.post(URL, json={"saved_job_id": str(job.id), "question": WHY})
     ).json()["status"] == "ok"
-    # Someone else: off, with no call.
+    # Someone else has it too while no row is kept.
     monkeypatch.setattr(settings, "admin_email", "owner@test.dev")
+    assert (await client.get(SWITCH)).json()["on"] is True
+    # Admin sets a pilot: someone else is off, with no call.
+    await essay_switch.set_setting(db_session, mode="pilot")
+    await db_session.commit()
     assert (await client.get(SWITCH)).json()["on"] is False
     res = await client.post(
         URL, json={"saved_job_id": str(job.id), "question": WHY, "again": True}
@@ -493,7 +497,11 @@ async def test_switch_default_is_the_owner_only(
 
 async def test_switch_unset_admin_email_is_nobody(db_session, test_user, monkeypatch):
     monkeypatch.setattr(settings, "admin_email", "")
-    assert essay_switch.on_for_setting(essay_switch._clean(None), test_user) is False
+    # Spec 088: no row is on for everyone; a pilot with no owner email is
+    # nobody.
+    assert essay_switch.on_for_setting(essay_switch._clean(None), test_user) is True
+    pilot = essay_switch._clean({"mode": "pilot"})
+    assert essay_switch.on_for_setting(pilot, test_user) is False
 
 
 async def test_switch_pilot_users_and_ai_off(client, db_session, on, wire, monkeypatch):
