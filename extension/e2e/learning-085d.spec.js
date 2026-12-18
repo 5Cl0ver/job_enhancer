@@ -149,7 +149,8 @@ test("a new question answered on one site fills by itself on another; a sensitiv
     .toContain("Nights");
   // The sensitive one waits in the panel; nothing about it went to the server.
   const panel = await panelFor(x);
-  await expect(panel.getByText("Update your profile?")).toBeVisible({ timeout: 10_000 });
+  // 090 FR-108: a first sensitive answer asks "Save for next time?".
+  await expect(panel.getByText("Save for next time?")).toBeVisible({ timeout: 10_000 });
   // Its row in that card: a tick box beside the answer.
   await expect(panel.locator("label").filter({ hasText: "I am not a protected veteran" }).locator("input[type=checkbox]")).toBeVisible();
   const sent = JSON.stringify(api.state.profileSaves);
