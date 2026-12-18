@@ -112,6 +112,12 @@ PASS_ROUTES = {
     ("POST", "/v1/answers/answer-once/edited"),
     ("POST", "/v1/answers/answer-once/typed"),
     ("POST", "/v1/answers/answer-once/update-answer"),
+    # AI page mapping (spec 087 PR 6): a page's outline (labels and choices
+    # only), and what the user said about a map card.
+    ("POST", "/v1/fill-map"),
+    ("POST", "/v1/fill-map/confirm"),
+    ("POST", "/v1/fill-map/reject"),
+    ("POST", "/v1/fill-map/failed"),
     # What happened to every box on a Fill press: ids and counts, never a
     # value (spec 060).
     ("POST", "/v1/extension/fill-records"),

@@ -84,6 +84,10 @@ HELPERS = {
     # Résumé entry help (spec 087 US9): which résumé part goes in which box
     # of a page (never a value), counted as fill help.
     "history_help": "boost_fill",
+    # AI page mapping (spec 087 PR 6): what each box of an unseen form asks
+    # for, from labels, kinds and choices only (never a value). Behind the
+    # person's Smart boost, counted as matching help; cards only.
+    "fill_map": "boost_match",
 }
 HEALTH_KEY = "ai_model_health"
 OK, EOL, FAILING = "ok", "eol", "failing"
@@ -675,6 +679,7 @@ async def ask(
     response_format: dict | None = None,
     temperature: float | None = None,
     period: str | None = None,
+    model_timeout_s: float | None = None,
 ) -> T | None:
     """Ask one helper. ``messages`` are chat messages ({role, content}); the
     reply must match ``schema``. Returns the validated answer, or None when
@@ -691,6 +696,8 @@ async def ask(
     (cut short, say) is not asked of the next model again (paid twice).
 
     ``response_format`` / ``temperature``: sent as given (``post_chat``).
+    ``model_timeout_s``: each model's own limit instead of ``TIMEOUT_S``
+    (page mapping, 087 PR 6: a whole page outline takes longer).
     ``period``: the caller already took this call's allowance
     (``take_unit``, one a page for answer once, spec 087 FR-19): nothing is
     taken or given back here. Every model tried takes a token of the shared
@@ -750,6 +757,7 @@ async def ask(
                         response_format=response_format,
                         temperature=temperature,
                         tried=tried,
+                        model_timeout_s=model_timeout_s,
                     )
             except TimeoutError:
                 # Past the deadline: a model may still have answered (and
@@ -822,6 +830,7 @@ async def _ask_models(
     response_format: dict | None = None,
     temperature: float | None = None,
     tried: dict | None = None,
+    model_timeout_s: float | None = None,
 ) -> tuple[T | None, str, bool]:
     """(answer, model, any timeout): the first model with a good answer.
     Each model tried takes a token of the shared bucket first (none left:
@@ -842,6 +851,7 @@ async def _ask_models(
                 model,
                 messages,
                 max_tokens,
+                model_timeout_s,
                 response_format=response_format,
                 temperature=temperature,
             )

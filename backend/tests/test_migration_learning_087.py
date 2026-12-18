@@ -38,8 +38,11 @@ def _old_db(tmp_path):
 
 
 def test_one_head():
-    heads = ScriptDirectory.from_config(Config("alembic.ini")).get_heads()
-    assert heads == [HEAD]
+    script = ScriptDirectory.from_config(Config("alembic.ini"))
+    heads = script.get_heads()
+    # Exactly one head (a later migration may sit on top of this one).
+    assert len(heads) == 1
+    assert HEAD in {r.revision for r in script.walk_revisions()}
 
 
 def test_upgrade_then_downgrade(tmp_path):

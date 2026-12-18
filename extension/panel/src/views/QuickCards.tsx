@@ -27,6 +27,7 @@ import { UPDATE_TO_FILL } from "@/lib/update";
 import { PROFILE_LABELS, aiLine, buildCards, deckReducer, hintLine, keepValue, keyAction, sureCards, toAsk, viaOf, type AiSuggestion, type Card as QuickCard } from "@/lib/quickCards";
 import { AiSeenLink } from "@/views/AiSeen";
 import { AnswerOnceCard } from "@/components/AnswerOnceCard";
+import { MapCard } from "@/components/MapCard";
 import { usePanel, type FillNeed } from "@/lib/store";
 import { addAnswered, sayAnswered, useJustAnswered, type JustAnswered } from "@/lib/justAnswered";
 
@@ -366,6 +367,8 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
                 {card.mode !== "profile" && card.need.required && <p className="mt-1 text-xs text-muted-foreground">The page requires this one.</p>}
                 {/* 086 A: the user's own answer to this question, asked elsewhere in other words. */}
                 <AnswerOnceCard key={card.key} need={card.need} tabId={tab.id} />
+                {/* 087: what the AI read this box asks, when the profile has it. */}
+                <MapCard key={`map-${card.key}`} need={card.need} tabId={tab.id} />
               </div>
               <Button variant="ghost" size="icon-sm" className="-mr-2 -mt-2 text-quiet" aria-label={`Show ${label} on the page`} title="Show on the page" onClick={() => show(card.need.frameId, card.need.id)}>
                 <LocateFixed />

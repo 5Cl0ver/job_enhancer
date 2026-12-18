@@ -988,6 +988,15 @@ async function fill(auto, nonce = null) {
     // The AI's cards (087), later: never awaited by the fill, never a fill.
     if (once?.later) once.later.then((n) => n && report()).catch(() => {});
   }
+  // AI page mapping (087 PR 6): what nothing read yet, as cards; a fill only
+  // from the user's own confirmed map or the owner's promotion.
+  if (leftovers.length) {
+    const mapped = await stillFilling(() => session.mapCards(leftovers, { url: location.href, values: copy.values || {} }, { busy: writingBoxes })).catch(() => null);
+    if (mapped?.filled || mapped?.carded) {
+      if (mapped.filled) await settled();
+      report();
+    }
+  }
   if (copy.smartBoost && leftovers.length) {
     const out = await stillFilling(() =>
       session.assist(

@@ -30,6 +30,7 @@ import { createAiAnswer } from "./background/aiAnswer.js";
 import { createReviewLog, serverVerdict } from "./background/reviewLog.js";
 import { createLearnQueue } from "./background/learnQueue.js";
 import { createAnswerOnce } from "./background/answerOnce.js";
+import { createFillMap } from "./background/fillMap.js";
 import { hintsFor } from "./autofill/classify/suggestHint.js";
 import { createConnect } from "./background/connect.js";
 import { APPLY_ALARM, createApplyRun } from "./background/applyRun.js";
@@ -1122,6 +1123,9 @@ const answerOnce = createAnswerOnce({
   post: (body, signal) => postApp("/v1/answers/answer-once", body, signal),
   postAi: (body, signal) => postApp("/v1/answers/answer-once/ai", body, signal),
 });
+// AI page mapping (087 PR 6): cards for boxes no rule read; fills only from
+// the user's own confirmed map or the owner's promotion.
+const fillMap = createFillMap({ post: (path, body, signal) => postApp(path, body, signal) });
 /** One pair's verdict (086 A): never a value. 087 PR 4: whether the card
  * was the AI's, its likeness and the past wording it showed. */
 function sendOnceVerdict(v, site) {
@@ -1171,6 +1175,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     reviewLog.clearAll().catch(() => {});
     chrome.storage.session.remove(REVIEW_SWITCH_KEY).catch(() => {});
     answerOnce.forget();
+    fillMap.forget();
   }
 });
 
@@ -4302,6 +4307,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const job = tabId != null ? fillJobs.get(tabId) : null;
         const about = { saved_job_id: job?.saved_job_id || msg.saved_job_id || null, company: msg.company || null };
         sendResponse({ ok: true, ...(await answerOnce.askAi(Array.isArray(msg.rows) ? msg.rows : [], about)) });
+      } else if (msg.type === "fillMap") {
+        // AI page mapping (087 PR 6): the page's outline, labels and choices only.
+        sendResponse({ ok: true, ...(await fillMap.map(msg.packet)) });
+      } else if (msg.type === "fillMapSaid") {
+        // "Use it", "Not this" (the panel's buttons) or a write that didn't hold.
+        const r = msg.said === "use" ? await fillMap.confirm(msg.packet, msg.box, msg.key, msg.widget) : msg.said === "not_this" ? await fillMap.reject(msg.packet, msg.box) : msg.said === "failed" ? await fillMap.failed(msg.packet, msg.fingerprint) : null;
+        sendResponse({ ok: !!r });
       } else if (msg.type === "answerOnceNoticed") {
         // Meaning fills kept or changed as the user moved on: `ai` only.
         const list = (Array.isArray(msg.verdicts) ? msg.verdicts : []).filter((v) => v?.by === "ai").slice(0, 50);

@@ -207,6 +207,20 @@ async def _scheduler_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         max_instances=1,
         coalesce=True,
     )
+    from app.profile.fill_map import purge_daily as fill_map_purge
+
+    # AI page maps (spec 087 PR 6): kept 30 days after they were last used.
+    scheduler.add_job(
+        fill_map_purge,
+        trigger="interval",
+        hours=24,
+        next_run_time=datetime.now(UTC) + timedelta(minutes=10),
+        args=[AsyncSessionLocal],
+        id="fill_map_purge",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
     from app.services.fill_rate_watch import check_drops as fill_rate_watch
 
     # Fill rates (spec 085 B2): a hiring system whose fill rate dropped in
