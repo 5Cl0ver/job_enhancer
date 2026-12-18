@@ -109,7 +109,7 @@ const fold = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
 
 // Never answered from a card: only on the page (a code, an agreement, an
 // essay, a file, the site's own reading, rows to add there).
-const NO_CARD = new Set(["secret", "consent", "essay", "check_entry", "add_entries", "choose_files", "not_added"]);
+const NO_CARD = new Set(["secret", "consent", "essay", "check_entry", "add_entries", "choose_files", "choose_job", "not_added"]);
 
 /**
  * "Write it for me" (086 B): an essay box gets a draft action on its row
@@ -123,7 +123,7 @@ export function draftAction(need: FillNeed): boolean {
 
 // Never "Use AI" (087 US8): a code, a self-ID, a legal or personal box, an
 // agreement, the site's own reading, rows to add, files.
-const NO_AI = new Set(["secret", "sensitive", "consent", "essay", "check_entry", "add_entries", "choose_files", "not_added", "never_fill", "confirm_sensitive", "other_person"]);
+const NO_AI = new Set(["secret", "sensitive", "consent", "essay", "check_entry", "add_entries", "choose_files", "choose_job", "not_added", "never_fill", "confirm_sensitive", "other_person"]);
 const NO_AI_KINDS = new Set(["file", "password", "unknown", "unknown_choice", "section"]);
 // 090 FR-209: a tick box is an agreement or a pick, never a draft.
 const NO_USE_AI_KINDS = new Set([...NO_AI_KINDS, "checkbox"]);
@@ -147,7 +147,7 @@ export function aiAction(need: FillNeed): boolean {
 // A box asking for a part of a past job or a school, when the page's
 // sections weren't told apart (087 US9).
 const HISTORY_WORDS = /\b(employer|company|job title|position|school|university|college|degree|major|field of study|responsibilit\w*|duties|accomplishment\w*|start date|end date|dates? (?:worked|attended|employed|of employment))\b/i;
-const NO_HISTORY = new Set(["secret", "sensitive", "consent", "check_entry", "add_entries", "choose_files", "not_added", "never_fill", "confirm_sensitive", "other_person"]);
+const NO_HISTORY = new Set(["secret", "sensitive", "consent", "check_entry", "add_entries", "choose_files", "choose_job", "not_added", "never_fill", "confirm_sensitive", "other_person"]);
 
 /**
  * The résumé help (087 US9): the left boxes of an "enter your résumé" page.

@@ -141,8 +141,15 @@ export function listAddOnly(doc, data, ctx) {
     // Whose résumé this application uses isn't chosen yet (085 C, no tap):
     // no résumé's jobs or schools here, but never silent about the section
     // (089, Breezy's "Add Position"): the user is told how to have it filled.
+    // 090 FR-502: the row asks the one job question itself and fills right after the tap.
     if (!count && ctx.held && ctx.workOn) {
-      ctx.leave(sectionCard(btn, kind), "add_entries", `Choose whose résumé this application uses in the panel, then fill again: its ${kind === "job" ? "jobs" : "schools"} go in here.`);
+      ctx.leave(sectionCard(btn, kind), "choose_job", `Which job is this for? Its résumé's ${kind === "job" ? "jobs" : "schools"} go here.`);
+      n++;
+      continue;
+    }
+    // 090 FR-503: picked, but its résumé isn't read yet: said, never silent.
+    if (!count && ctx.noReading) {
+      ctx.leave(sectionCard(btn, kind), "add_entries", `Your résumé isn't read yet. Press Fill again in a minute, or add yours with ${kind === "job" ? "Add Position" : "Add Education"}.`);
       n++;
       continue;
     }

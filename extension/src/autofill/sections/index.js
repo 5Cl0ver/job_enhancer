@@ -91,6 +91,8 @@ export async function fillSections(doc, copy, { session, auto, userEdited, wait,
     held: !!copy?.workHeld || !copy?.history,
     // The résumé for this application is the user's pick still (085 C): said on Add-only sections (089).
     workOn: copy?.work?.mode === "on" && !!copy?.workHeld,
+    // 090 FR-503: picked, but that résumé isn't read into jobs yet (no history).
+    noReading: copy?.work?.mode === "on" && !copy?.workHeld && !copy?.history,
   };
   // Workday's rows are its own; anywhere else the general engine fills the
   // blocks once they're there.

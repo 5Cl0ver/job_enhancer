@@ -31,6 +31,7 @@ import { EssayDraft, useEssayOn } from "@/components/EssayDraft";
 import { HistoryHelp, UseAi } from "@/components/UseAi";
 import { QuickCards } from "@/views/QuickCards";
 import { WorkChoice, WorkChoiceLine, useWorkChoice } from "@/views/WorkChoice";
+import { JobPick } from "@/views/JobPick";
 import { Trouble } from "@/views/Trouble";
 import { SavePage } from "@/views/SavePage";
 import { TypingCard } from "@/views/Typing";
@@ -73,8 +74,10 @@ export const WHY: Record<string, string> = {
   not_restored: "Check this on the page: Job Catcher couldn't put it back as it was",
   not_added: "Not on the site's list",
   required: "Required, still empty",
-  add_entries: "Add these on the page: Job Catcher can't add them here",
-  choose_files: "Pick whose résumé to use, above, then fill again",
+  add_entries: "Press the site's Add button once per entry, then Fill again",
+  // 090 FR-502: the row asks the job itself, and fills right after the tap.
+  choose_files: "Which job is this for? Its résumé goes here.",
+  choose_job: "Which job is this for? Your past jobs go here.",
   // The answer matcher (084 contracts section 4, D43).
   check_match: "Filled. Please check",
   unsure_match: "Not sure which answer this asks for",
@@ -493,7 +496,7 @@ export function Apply({
             <Section title="Need you" count={needYou.length} dot="bg-needs" open={isOpen("need")} onToggle={() => toggle("need")}>
               <HistoryHelp key={`${tab.id}|${tab.url}`} needs={needYou} tabId={tab.id ?? undefined} />
               {needsFirst(needYou).map((n) => (
-                <NeedRow key={`${n.frameId}:${n.id}`} need={n} letterJob={fillJob} again={again} onLetter={fillJob ? () => onWrite(fillJob.job_listing_id, true) : undefined} />
+                <NeedRow key={`${n.frameId}:${n.id}`} need={n} letterJob={fillJob} again={again} onLetter={fillJob ? () => onWrite(fillJob.job_listing_id, true) : undefined} onFill={() => void autofill(null)} />
               ))}
             </Section>
           )}
@@ -1541,7 +1544,7 @@ function CheckRow({ item }: { item: FillCheck }) {
  * opens Write on "Myself" for THAT job (`onLetter`, spec 041); with no job
  * it's only a file to upload.
  */
-function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: FillNeed; letterJob?: SavedJob | null; again?: string; onLetter?: () => void }) {
+function NeedRow({ need, letterJob, again = "Fill again", onLetter, onFill }: { need: FillNeed; letterJob?: SavedJob | null; again?: string; onLetter?: () => void; onFill?: () => void }) {
   const act = useAction();
   const { tab } = usePanel();
   const [editing, setEditing] = React.useState(false);
@@ -1563,7 +1566,9 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
   // (`only_you`: a self-identification box, answered on the page — its choices are listed, spec 060.)
   // (The answer matcher's own rows, 084: an unsure one is answered by "Which is this?", a
   // sensitive one in the profile, a never-filled one only on the page.)
-  const canAnswer = !addable && !unsure && !need.only_you && !["secret", "sensitive", "consent", "essay", "check_entry", "add_entries", "never_fill", "confirm_sensitive"].includes(need.reason) && need.kind !== "file";
+  // 090 FR-502: a row held for the job's résumé asks the job right here.
+  const picksJob = need.reason === "choose_job" || need.reason === "choose_files";
+  const canAnswer = !addable && !unsure && !picksJob && !need.only_you && !["secret", "sensitive", "consent", "essay", "check_entry", "add_entries", "never_fill", "confirm_sensitive"].includes(need.reason) && need.kind !== "file";
   // A cover-letter box and no letter for this fill's job: write one (no AI),
   // then fill again. The job has one now (or it didn't load): fill again.
   const letterBox = need.kind === "file" && need.reason === "no_data" && need.key === "cover_letter_file" && !!letterJob;
@@ -1582,8 +1587,8 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
           {/* The whole question, wrapped: two alike ones are told apart. A tap jumps to its box. */}
           <JumpLabel text={need.label} onJump={() => act(need.frameId, "show", need.id)} className="font-medium" />
           <p className="text-xs text-muted-foreground">
-            {need.reason === "choose_files"
-              ? WHY.choose_files
+            {picksJob
+              ? WHY[need.reason]
               : letter
                 ? "No cover letter for this job yet"
                 : letterReady
@@ -1636,12 +1641,22 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
             Write one
           </Button>
         )}
+        {need.reason === "add_entries" && onFill && (
+          <Button variant="outline" size="sm" onClick={onFill}>
+            {again}
+          </Button>
+        )}
         {addable && (
           <Button variant="outline" size="sm" aria-expanded={adding} onClick={() => setAdding((v) => !v)}>
             Add to profile
           </Button>
         )}
       </div>
+      {picksJob && onFill && (
+        <div className="pt-1.5">
+          <JobPick action="Fill my jobs here" onDone={() => onFill()} />
+        </div>
+      )}
       {adding && (
         <>
           <Editor
