@@ -214,8 +214,12 @@ test("on, no strong tie: nothing from any résumé until the panel's 'which job'
   expect(await ext.bg({ type: "getWorkChoice", tabId })).toMatchObject({ on: true, tie: null, asking: true, confirmed: null });
   const card = panel.getByTestId("work-choice");
   await expect(card).toBeVisible({ timeout: 10_000 });
-  // Nothing pre-selected: the user says.
-  await expect(card.getByTestId("work-choice-fill")).toBeDisabled();
+  // Nothing pre-selected: the user says. A press before choosing is never
+  // silent (089): it says to choose first, and nothing goes in.
+  await card.getByTestId("work-choice-fill").click();
+  await expect(card).toContainText("Choose the job in the list first.");
+  await expect(page.locator("#co-1")).toHaveValue("");
+  expect(await fileName(page, "#resume")).toBe("");
   await card.getByLabel("Job for this application").selectOption({ label: "None of these: my usual résumé" });
   await card.getByRole("button", { name: "Fill with my usual résumé" }).click();
 
