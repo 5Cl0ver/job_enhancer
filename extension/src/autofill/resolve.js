@@ -27,6 +27,7 @@ function askingHelp(field) {
 }
 import { yearsOption, yearsSubject, yearsValue } from "./classify/years.js";
 import { degreeLevel, degreePick } from "./classify/degree.js";
+import { OFFER_AFTER_VETO, VETO_NOTES, fillVeto } from "./classify/carryVeto.js";
 
 /**
  * A phone NUMBER where an extension goes (spec 036): an extension is at most
@@ -453,6 +454,9 @@ export function resolve(field, copy) {
   // version, spec 055) are never filled or offered, however they're found.
   if ((copy.answers || []).some(secretAnswer)) copy = { ...copy, answers: withoutSecrets(copy.answers) };
   const d = decide(field, copy);
+  // A box whose words say it isn't the plain profile fact (087 PR 3b): a card, never a fill.
+  const veto = d.skip ? null : fillVeto(field, d, copy);
+  if (veto) return { skip: "unknown", ...(d.key ? { key: d.key } : {}), veto, note: VETO_NOTES[veto], ...(OFFER_AFTER_VETO.has(veto) && typeof d.values[0] === "string" ? { offer: d.values[0] } : {}) };
   if (!d.skip && otherDegree(field, copy, d)) return { skip: "no_option", key: "degree", note: `Your résumé says ${short(copy.values.degree[0])}, not ${short(d.values[0])}. Pick it.` };
   return d.skip ? d : checked(field, copy, d);
 }
