@@ -353,12 +353,15 @@ function payOfferFits(field, copy, d) {
   const amount = payAmount(d.values?.[0]);
   if (amount == null) return true; // words ("Negotiable"): nothing to convert
   const q = String(field.question || "");
-  const unit = askedUnit(q);
+  const asked = askedUnit(q);
   const was = d.learnKey ? (copy.answers || []).find((a) => a?.question_key === d.learnKey)?.question_text : null;
   if (was) {
     const cur = (c) => (c === "USD" ? "" : c);
-    if (askedUnit(was) !== unit || cur(askedCurrency(was)) !== cur(askedCurrency(q))) return false;
+    if (askedUnit(was) !== asked || cur(askedCurrency(was)) !== cur(askedCurrency(q))) return false;
   }
+  // A box that doesn't say per what reads as the job's own pay period when
+  // the job is paid by the hour (spec 053: "34" typed here for an hourly job).
+  const unit = asked || (copy.pay?.period === "hourly" ? "hourly" : "");
   return unit === "hourly" ? amount < 1000 : unit === "" ? amount >= 1000 : true;
 }
 

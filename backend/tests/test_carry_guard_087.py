@@ -372,7 +372,13 @@ GAPS = [
 
 @pytest.mark.parametrize(("field", "text", "kind", "opts", "value", "family"), GAPS)
 def test_review_gaps_are_stopped(field, text, kind, opts, value, family):
-    assert _named({"text": text, "kind": kind, "options": opts})[0] == field
+    named = _named({"text": text, "kind": kind, "options": opts})[0]
+    if family == "not_your_name":
+        # The matcher's own name rule (patterns_en.json) now leaves a pet's
+        # name unnamed too; the guard still stops it if anything names it.
+        assert named in (field, None)
+    else:
+        assert named == field
     assert (
         carry_guard.check(field, text, kind=kind, options=opts, value=value) == family
     )

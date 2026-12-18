@@ -25,7 +25,7 @@
    "consent.sms"
   ],
   "catalog_version": 1,
-  "data_version": "9cfff248e1725ebb56126cedbc064bbf5428afe795856365378f3a7fe78949d8",
+  "data_version": "022b9ebf547e1fb4db67ed3a1c59a90dfa4541563f6aa15ea0b98b1b1e5281b9",
   "fields": {
    "address.based_in_country": {
     "label": "Lives in your country",

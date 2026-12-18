@@ -79,10 +79,10 @@ describe("B3: another job's 'How did you hear' answer is never used, and said", 
   const copy = { values: {}, answers: [{ question_key: "@how_heard", question_text: "How did you hear about this job?", answer: "Discord careers page (QA test 079)" }] };
   const field = (kind, options = []) => ({ kind, question: "How did you hear about this opportunity?", key: "how did you hear about this opportunity", options, hints: {} });
 
-  it("a list that shows its choices only when opened: left, with the earlier answer beside it", () => {
+  it("a list that shows its choices only when opened: left, the earlier answer offered on its card (089)", () => {
     const d = resolve(field("combobox"), copy);
-    expect(d).toMatchObject({ skip: "unknown", key: "how_heard", note: HEARD_NOTE, earlier: "Discord careers page (QA test 079)" });
-    expect(d.hint).toBeUndefined(); // never offered to use
+    expect(d).toMatchObject({ skip: "unknown", key: "how_heard", note: HEARD_NOTE, hint: { how: "kept", answer: "Discord careers page (QA test 079)" } });
+    expect(d.values).toBeUndefined(); // never filled by itself: a tap looks for it in the list
   });
 
   it("choices none of which is it: left, said the same way", () => {

@@ -107,7 +107,10 @@ describe("Breezy: an Experience section with only its Add link (085 E)", () => {
     expect(rows(doc, "work-list")).toHaveLength(0);
     expect(rows(doc, "edu-list")).toHaveLength(0);
     expect(clicks).toEqual([]);
-    expect(s.report().need_you.filter((n) => n.reason === "add_entries")).toEqual([]);
+    // Never silent (089): each section says to choose the résumé first, never "lists none".
+    const cards = s.report().need_you.filter((n) => n.reason === "add_entries");
+    expect(cards.map((n) => n.label)).toEqual(["Experience", "Education"]);
+    for (const n of cards) expect(n.note).toMatch(/^Choose whose résumé this application uses/);
   });
 
   it("a press before the tap, then one after it on the same page: the rows go in and no stale card stays", async () => {

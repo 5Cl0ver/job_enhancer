@@ -716,13 +716,19 @@ export function uploadZone(el, visible = isVisible) {
     );
     if (button) return node;
   }
-  // A box with no zone around it but its own label shown (089: a "Upload
-  // CV" label for a hidden input): the label is where a person clicks.
+  return null;
+}
+
+/**
+ * A hidden file box's own label, when it shows (089: an "Upload CV" label
+ * for a hidden input). It makes the box count and is where it is marked,
+ * but it is never the drop zone: the file still goes into the input itself.
+ */
+export function uploadLabel(el, visible = isVisible) {
   const id = el.id;
   const root = el.getRootNode?.();
   const label = id && root?.querySelector ? root.querySelector(`label[for="${esc(id)}"]`) : null;
-  if (label && visible(label)) return label;
-  return null;
+  return label && visible(label) ? label : null;
 }
 
 const SWITCH_WORDS = /\b(select|choose|upload|attach)\b.*\b(files?|r[ée]sum[ée]|cv)\b/i;
@@ -930,7 +936,8 @@ export function collectFields(root, opts = {}) {
         // Jobvite: the box is in a hidden pop-up; its button is the box (053).
         const jv = jobviteButton(el);
         const zone = jv || uploadZone(el, visible);
-        if (!visible(el) && !(zone && visible(zone))) continue;
+        const shownLabel = !zone && !visible(el) ? uploadLabel(el, visible) : null;
+        if (!visible(el) && !(zone && visible(zone)) && !shownLabel) continue;
         // A box the page shows only after its "Attach resume" link (JazzHR).
         const reveal = uploadReveal(el, zone, visible);
         // What the box is for is often only in a heading above its card.
@@ -940,7 +947,7 @@ export function collectFields(root, opts = {}) {
           id: fieldId(el),
           kind: "file",
           el,
-          mark: zone || el,
+          mark: zone || shownLabel || el,
           zone,
           ...(switches.has(el) ? { switchOn: switches.get(el) } : {}),
           ...(reveal ? { reveal } : {}),
