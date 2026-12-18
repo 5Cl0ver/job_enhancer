@@ -151,14 +151,37 @@ export function originOf(d) {
   return { kind: "your_answer", ...(d?.from?.site ? { site: String(d.from.site) } : {}), ...(d?.from?.answered_at ? { answered_at: String(d.from.answered_at) } : {}) };
 }
 
-/** The card's data, kept on the box's row for the panel. */
+/** The card's data, kept on the box's row for the panel. `score` and
+ * `from_ai` (087 PR 4): a weak link (an AI card, or a likeness under 0.50)
+ * fills only after a second "Use it" on another site. */
 export function cardOf(d) {
+  const score = Number(d?.score);
   return {
     field_key: String(d.field_key),
     value: String(d.value ?? "").slice(0, 2000),
     site: d?.from?.site ? String(d.from.site) : null,
     wording: d?.from?.wording ? String(d.from.wording).slice(0, 300) : null,
     answered_at: d?.from?.answered_at ? String(d.from.answered_at) : null,
+    ...(Number.isFinite(score) && score >= 0 && score <= 1 ? { score } : {}),
+    from_ai: d?.source === "ai",
+  };
+}
+
+/**
+ * What the card's own buttons say ("Use it" = same, "Not the same question"
+ * = different): the user's word on the pair, never a value. The background
+ * adds `by: "you"`.
+ */
+export function onceVerdictBody(card, verdict, question) {
+  return {
+    type: "answerOnceVerdict",
+    question: squash(question).slice(0, 500),
+    field_key: String(card?.field_key || ""),
+    verdict,
+    site: card?.site || "",
+    from_ai: card?.from_ai === true || card?.source === "ai",
+    ...(Number.isFinite(card?.score) ? { score: card.score } : {}),
+    ...(card?.wording ? { past_wording: String(card.wording).slice(0, 500) } : {}),
   };
 }
 

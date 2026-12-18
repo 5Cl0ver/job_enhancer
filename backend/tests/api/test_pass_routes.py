@@ -106,6 +106,12 @@ PASS_ROUTES = {
     ("POST", "/v1/answers/answer-once"),
     ("POST", "/v1/answers/answer-once/ai"),
     ("POST", "/v1/answers/answer-once/verdict"),
+    # What Job Catcher read back from the page (087 PR 4): an edit after a
+    # fill, a typed answer (a soft link), the user's tap on "Use this new
+    # answer everywhere?".
+    ("POST", "/v1/answers/answer-once/edited"),
+    ("POST", "/v1/answers/answer-once/typed"),
+    ("POST", "/v1/answers/answer-once/update-answer"),
     # What happened to every box on a Fill press: ids and counts, never a
     # value (spec 060).
     ("POST", "/v1/extension/fill-records"),

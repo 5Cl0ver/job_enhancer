@@ -100,7 +100,55 @@ export function logBox(raw, frame) {
   });
   if (!origin) return null;
   const sure = origin.kind === "you_typed" || origin.kind === "left_for_you" ? true : raw.unsure !== true && raw.flag !== true;
-  return { id, frame: Number.isInteger(frame) ? frame : 0, question: question || "(a box with no question)", shown_value: shown, origin, sure, required, empty };
+  const out = { id, frame: Number.isInteger(frame) ? frame : 0, question: question || "(a box with no question)", shown_value: shown, origin, sure, required, empty };
+  // 087 PR 4 (T406): the pair a reused answer came from (its field and the
+  // past wording, never a value), the box's fingerprint and its source.
+  const pair = cleanPair(raw.pair);
+  if (pair) out.pair = pair;
+  if (typeof raw.profile_key === "string" && PROFILE_KEY.test(raw.profile_key)) out.profile_key = raw.profile_key;
+  out.fp = fingerprint(question, raw.kind);
+  if (filled) out.source = str(filled, 40);
+  return out;
+}
+
+const FIELD_KEY = /^[a-z][a-z0-9_]{0,39}(\.[a-z0-9_]{1,39}){1,2}$/;
+const PROFILE_KEY = /^[a-z][a-z0-9_]{0,39}$/;
+
+/** A pair as the log keeps it: the field and the past wording, else null. */
+export function cleanPair(raw) {
+  if (!raw || typeof raw !== "object" || !FIELD_KEY.test(String(raw.field_key || ""))) return null;
+  const wording = typeof raw.wording === "string" ? str(raw.wording, 300) : "";
+  return { field_key: raw.field_key, ...(wording ? { wording } : {}) };
+}
+
+/** A box's fingerprint: its question and kind, hashed (FNV-1a, 8 hex). */
+export function fingerprint(question, kind) {
+  const text = `${str(question, 300).toLowerCase()}|${str(kind, 40).toLowerCase()}`;
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, "0");
+}
+
+/**
+ * "Right" / "Not the same question" on a review row, as the user's word on
+ * its pair for the app (background/learnQueue.js `verdict`), or null when
+ * the row has no pair to speak of.
+ */
+export function serverVerdict(box, said, site) {
+  const pair = cleanPair(box?.pair);
+  if (!pair || (said !== "right" && said !== "not_same")) return null;
+  return {
+    type: "verdict",
+    question: str(box.question, 500),
+    field_key: pair.field_key,
+    verdict: said === "right" ? "same" : "different",
+    by: "you",
+    ...(site ? { site: str(site, 255) } : {}),
+    ...(pair.wording ? { past_wording: pair.wording } : {}),
+  };
 }
 
 /** A fresh record. */

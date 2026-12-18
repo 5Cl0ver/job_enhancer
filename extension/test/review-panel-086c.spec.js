@@ -143,7 +143,8 @@ describe("the Review in the panel (086 C)", () => {
     await render({ next: null, going: { stopped: "review", steps: 2 } });
     for (const b of [...host.querySelectorAll("button")]) await act(async () => b.click());
     const types = new Set(sent.map((m) => m.type));
-    for (const t of types) expect(["reviewGet", "reviewVerdict", "fillAction"]).toContain(t);
+    // 087 PR 4: the list also reads the user's "same" links (answerOncePairs), a read.
+    for (const t of types) expect(["reviewGet", "reviewVerdict", "fillAction", "answerOncePairs"]).toContain(t);
     expect(sent.filter((m) => m.type === "fillAction").every((m) => m.action === "show")).toBe(true);
     expect(sent.some((m) => /next|submit|press|autofill/i.test(`${m.type} ${m.action || ""}`))).toBe(false);
   });

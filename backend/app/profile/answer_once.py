@@ -217,6 +217,9 @@ class BoxResult:
                 "field_key": self.field_key,
                 "value": self.value,
                 **({"values": self.values} if self.values is not None else {}),
+                # 087 PR 4: the likeness, so "Use it" on a weak card (under
+                # 0.50) waits for a second confirmation (FR-8).
+                "score": round(self.score, 3),
                 "from": {
                     "site": self.site,
                     "wording": self.wording,
@@ -1151,6 +1154,13 @@ def _log(phase: str, out: Outcome, boxes: int) -> None:
     )
 
 
+async def _learned_cards(db, user_id: uuid.UUID, page: _Page, picked: dict) -> None:
+    """087 PR 4: soft, card-only and shared links raise a miss to a card."""
+    from app.profile import learning
+
+    await learning.raise_misses(db, user_id, page, picked)
+
+
 def _ai_possible(user, ai_on: bool) -> bool:
     from app.services import ai_boost
 
@@ -1187,6 +1197,7 @@ async def run_rules(
     if page.shorts:
         out.ai = "later" if possible else "off"
     picked = _rules(page, None if possible else "ai_off", now)
+    await _learned_cards(db, user.id, page, picked)
     await _results(db, user, page, picked, out, now)
     _log("rules", out, len(page.boxes))
     return out
@@ -1292,6 +1303,7 @@ async def run(
             # Vetoed: nothing, saying why (and a rules card on that very
             # past question goes too). A rules card on another one stays.
             picked[b.id] = ("none", why, hit, "ai")
+    await _learned_cards(db, user.id, page, picked)
     await _results(db, user, page, picked, out, now)
     _log("ai", out, len(page.boxes))
     return out
@@ -1395,12 +1407,14 @@ async def remember(
     verdict: Literal["same", "different"],
     by: Literal["ai", "you"],
     site: str | None = None,
+    link: bool = True,
 ) -> ProfileMeaningPair | None:
     """Keep what a pair means. ``you`` always wins over ``ai``; ``ai`` never
     changes what the user said. ``same`` by ``you`` links the wording
     (``linked_by: you``); ``same`` by ``ai`` links it untrusted (``ai``),
-    never moving a link a person made. None when the question is private or
-    the field isn't the user's."""
+    never moving a link a person made. ``link`` False (087 PR 4: a weak
+    link waiting for its second confirmation, a soft link) keeps the pair
+    only. None when the question is private or the field isn't the user's."""
     from app.profile import write
 
     cleaned = clean_question(question)
@@ -1437,7 +1451,7 @@ async def remember(
         row.verdict, row.by, row.updated_at = verdict, by, stamp
         row.question = " ".join(question.split())[:500]
     await db.flush()
-    if verdict == "same":
+    if verdict == "same" and link:
         try:
             if by == "you":
                 await write.link_wording(
@@ -1507,4 +1521,24 @@ async def undo(db, user_id: uuid.UUID, pair_id: uuid.UUID) -> bool:
 
 
 async def export_rows(db, user_id: uuid.UUID) -> list[dict]:
-    return await pairs_for(db, user_id)
+    """Every pair with its learning flags (087 PR 4). Never a value."""
+    rows = {
+        str(r.id): r
+        for r in await db.scalars(
+            select(ProfileMeaningPair).where(ProfileMeaningPair.user_id == user_id)
+        )
+    }
+    out = []
+    for d in await pairs_for(db, user_id):
+        r = rows[d["id"]]
+        out.append(
+            d
+            | {
+                "confirmations": r.confirmations or 0,
+                "confirm_sites": list(r.confirm_sites or []),
+                "soft": bool(r.soft),
+                "card_only": bool(r.card_only),
+                "from_ai": bool(r.from_ai),
+            }
+        )
+    return out

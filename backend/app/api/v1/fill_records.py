@@ -56,7 +56,19 @@ Widget = Literal[
     "other",
 ]
 # "rule": a box filled from the shared rule map (072 D1).
-Source = Literal["profile", "learned", "job_files", "ai", "rule", "none"]
+# 087 PR 4: "answer_anywhere" (the rules engine), "pair" (the user's own
+# "same" link), "ai_map" (a confirmed AI page map).
+Source = Literal[
+    "profile",
+    "learned",
+    "job_files",
+    "ai",
+    "rule",
+    "answer_anywhere",
+    "pair",
+    "ai_map",
+    "none",
+]
 Outcome = Literal[
     "verified",
     "did_not_stick",

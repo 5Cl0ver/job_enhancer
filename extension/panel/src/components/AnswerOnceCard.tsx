@@ -8,7 +8,7 @@
 import * as React from "react";
 import { Button } from "@/ui";
 import { send } from "@/lib/chrome";
-import { cardText, shortDate } from "../../../src/autofill/answerOnce.js";
+import { cardText, onceVerdictBody, shortDate } from "../../../src/autofill/answerOnce.js";
 
 /** A past answer as the page's row carries it (session.js `answerOnce`). */
 export interface OnceCard {
@@ -18,6 +18,10 @@ export interface OnceCard {
   wording: string | null;
   answered_at: string | null;
   question?: string;
+  /** 087 PR 4: the card's likeness and whether the AI raised it (a weak link waits for a second "Use it"). */
+  score?: number;
+  from_ai?: boolean;
+  source?: string;
 }
 /** Where a reused answer came from (`origin`, kind `your_answer`). */
 export interface OnceOrigin {
@@ -43,7 +47,7 @@ export function AnswerOnceCard({ need, tabId }: { need: Row & { once?: OnceCard 
     );
   }
   const question = card.question || need.label;
-  const verdict = (v: "same" | "different") => send({ type: "answerOnceVerdict", question, field_key: card.field_key, verdict: v, site: card.site || "" });
+  const verdict = (v: "same" | "different") => send(onceVerdictBody(card, v, question));
   async function use() {
     if (tabId == null) return;
     setBusy(true);

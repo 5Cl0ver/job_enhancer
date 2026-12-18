@@ -16,7 +16,9 @@ import { applicantHost } from "./hosts.js";
 
 export const OUTCOMES = ["verified", "did_not_stick", "invalid", "left_no_answer", "left_risky", "left_unsure", "changed_by_user"];
 // "rule": filled from the shared rule map (072 D1).
-export const SOURCES = ["profile", "learned", "job_files", "ai", "rule", "none"];
+// 087 PR 4: "answer_anywhere" (the rules engine), "pair" (the user's own
+// "same" link), "ai_map" (a confirmed AI page map).
+export const SOURCES = ["profile", "learned", "job_files", "ai", "rule", "answer_anywhere", "pair", "ai_map", "none"];
 export const WIDGETS = ["text", "textarea", "select", "combobox", "radio", "checkbox", "file", "date", "chips", "other"];
 // Which rung of the write ladder put the answer in (071 A, widgets.js): set
 // as a script does, typed like a person, a list's choice clicked again, or

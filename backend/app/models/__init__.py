@@ -92,6 +92,8 @@ from app.profile.models import (  # noqa: E402, F401, I001
     ProfileMatcherShadow,
     ProfileMeaningPair,
     ProfileWording,
+    SharedMeaningPair,
+    SharedMeaningVote,
 )
 
 __all__ = [

@@ -53,6 +53,13 @@ export function reviewBoxes(fields, deps) {
       source: entry ? clean(entry.source, 40) || "profile" : null,
       layer: typeof f.matchLayer === "string" ? f.matchLayer : null,
       ...(entry?.origin && typeof entry.origin === "object" ? { origin: entry.origin } : {}),
+      // 087 PR 4: the pair a reused answer came from (never its value), and
+      // the profile key a profile fill took (for "Update your profile?").
+      ...(entry?.once?.field_key ? { pair: { field_key: String(entry.once.field_key), ...(entry.once.wording ? { wording: clean(entry.once.wording, 300) } : {}) } } : {}),
+      ...(entry && clean(entry.source, 40) === "profile" && deps.profileKey ? (() => {
+        const k = deps.profileKey(f);
+        return typeof k === "string" && k ? { profile_key: k } : {};
+      })() : {}),
       changed,
       unsure: !!entry?.unsure,
       flag: !!entry?.flag,

@@ -491,9 +491,10 @@ async def export_data(
 
     shadow_reports = await shadow.export_rows(db, user.id)
     # Spec 086 A: which questions the user said mean the same (never a value).
-    from app.profile import answer_once
+    from app.profile import answer_once, shared_pairs
 
     meaning_pairs = await answer_once.export_rows(db, user.id)
+    shared_votes = await shared_pairs.export_rows(db, user.id)
     # Spec 085 part C: the answers kept per past job.
     from app.services import work_follow_ups
 
@@ -785,6 +786,7 @@ async def export_data(
         # Spec 084 (research D42): what shadow mode compared, per page.
         "profile_matcher_shadow": shadow_reports,
         "profile_meaning_pairs": meaning_pairs,
+        "shared_meaning_votes": shared_votes,
         # Spec 085 part C: "Reason for leaving" and the like, per past job.
         "work_follow_ups": follow_ups,
         "assistant_confirmations": [

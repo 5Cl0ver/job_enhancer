@@ -7,12 +7,17 @@
 // shows the box on the page on show; an earlier page's box is changed with
 // the site's Back button. Nothing here ever presses Submit (or anything on
 // the page): the bottom line says the user does.
+//
+// 087 PR 4: Right / Not the same question reach the app as the user's word
+// on the row's pair. A row a "same" link filled says "Filled because you
+// said same on <date>" with Undo. A row the user changed offers "Use this
+// new answer everywhere?" or "Update your profile?": only on that tap.
 import * as React from "react";
 import { ClipboardCheck } from "lucide-react";
 import { Alert, Button, Card, Muted } from "@/ui";
 import { send } from "@/lib/chrome";
 import { seenForPage } from "@/lib/aiSeen";
-import { chipTone, reviewCounts, reviewRows, type ReviewRecord, type ReviewRow } from "@/lib/sources";
+import { answerOffer, chipTone, reviewCounts, reviewRows, sameLinkFor, shortDate, type OncePair, type ReviewRecord, type ReviewRow } from "@/lib/sources";
 import { cn } from "@/lib/utils";
 import { AiSeen } from "@/views/AiSeen";
 
@@ -69,8 +74,25 @@ const TONE = {
   plain: "bg-muted text-muted-foreground",
 };
 
+/** The user's "same" links (087 PR 4), read once for the list. Never a value. */
+function usePairs(): OncePair[] {
+  const [pairs, setPairs] = React.useState<OncePair[]>([]);
+  React.useEffect(() => {
+    let live = true;
+    send({ type: "answerOncePairs" })
+      .then((r) => live && r?.ok && Array.isArray(r.pairs) && setPairs(r.pairs as OncePair[]))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  return pairs;
+}
+const PairsContext = React.createContext<OncePair[]>([]);
+
 /** The list itself. */
 export function Review({ rec, tabId, onClose }: { rec: ReviewRecord; tabId: number; onClose?: () => void }) {
+  const pairs = usePairs();
   const rows = reviewRows(rec);
   const counts = reviewCounts(rec);
   const [seenOf, setSeenOf] = React.useState<number | null>(null);
@@ -78,6 +100,7 @@ export function Review({ rec, tabId, onClose }: { rec: ReviewRecord; tabId: numb
   const guesses = rows.filter((r) => r.guess);
   const rest = rows.filter((r) => !r.guess);
   return (
+    <PairsContext.Provider value={pairs}>
     <Card className="flex flex-col gap-3" data-testid="review">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
@@ -105,6 +128,7 @@ export function Review({ rec, tabId, onClose }: { rec: ReviewRecord; tabId: numb
       </p>
       {seen && <AiSeen seen={seen} onClose={() => setSeenOf(null)} />}
     </Card>
+    </PairsContext.Provider>
   );
 }
 
@@ -137,11 +161,30 @@ function Part({ title, rows, tabId, onSeen, testId }: { title: string; rows: Rev
 function Row({ row, tabId, onSeen }: { row: ReviewRow; tabId: number; onSeen: (page: number) => void }) {
   const [said, setSaid] = React.useState<"" | "right" | "not_same">(row.verdict || "");
   const [note, setNote] = React.useState("");
+  const [undone, setUndone] = React.useState(false);
+  const [offered, setOffered] = React.useState<"" | "saved" | "failed">("");
+  const pairs = React.useContext(PairsContext);
+  const link = undone ? null : sameLinkFor(row, pairs);
+  const offer = answerOffer(row);
   const kind = row.origin?.kind;
   const ai = kind === "ai_guess" || kind === "ai_draft" || kind === "ai_draft_edited";
   async function verdict(v: "right" | "not_same") {
     const r = await send({ type: "reviewVerdict", tabId, page: row.page, id: row.id, frame: row.frame, verdict: v, current: row.onShow });
     if (r?.ok) setSaid(v);
+  }
+  async function undoLink() {
+    if (!link) return;
+    const r = await send({ type: "reviewUndoSame", tabId, pairId: link.id, id: row.id, frame: row.frame, current: row.onShow });
+    if (r?.ok) setUndone(true);
+    else setNote("Couldn't undo that. Try again.");
+  }
+  async function takeOffer() {
+    if (!offer) return;
+    const r =
+      offer.kind === "profile"
+        ? await send({ type: "reviewUpdateProfile", tabId, key: offer.key, value: row.shown_value })
+        : await send({ type: "reviewUpdateAnswer", tabId, field_key: offer.field_key, question: row.question, value: row.shown_value });
+    setOffered(r?.ok ? "saved" : "failed");
   }
   async function fix() {
     setNote("");
@@ -160,6 +203,16 @@ function Row({ row, tabId, onSeen }: { row: ReviewRow; tabId: number; onSeen: (p
         </span>
         {!row.sure && kind !== "left_for_you" && <span className="text-[11px] text-needs">Not sure</span>}
       </div>
+      {link && (
+        <span className="text-muted-foreground" data-testid="review-same-link">
+          Filled because you said same{shortDate(link.updated_at || undefined) ? ` on ${shortDate(link.updated_at || undefined)}` : ""}.
+        </span>
+      )}
+      {undone && (
+        <span className="text-muted-foreground" data-testid="review-undone">
+          Undone. It won't fill by itself again.
+        </span>
+      )}
       <div className="flex flex-wrap items-center gap-x-3">
         {ai && row.ai_seen_ref != null && (
           <button type="button" className="min-h-11 cursor-pointer text-left text-muted-foreground underline underline-offset-4 hover:text-foreground" onClick={() => onSeen(row.ai_seen_ref as number)} data-testid="review-ai-seen">
@@ -181,6 +234,21 @@ function Row({ row, tabId, onSeen }: { row: ReviewRow; tabId: number; onSeen: (p
               </button>
             </>
           ))}
+        {link && (
+          <button type="button" className="min-h-11 cursor-pointer text-primary underline-offset-4 hover:underline" onClick={undoLink} data-testid="review-undo-same">
+            Undo
+          </button>
+        )}
+        {offer &&
+          (offered === "saved" ? (
+            <span className="text-muted-foreground" data-testid="review-offer-done">
+              Saved. It's used from now on.
+            </span>
+          ) : (
+            <button type="button" className="min-h-11 cursor-pointer text-primary underline-offset-4 hover:underline" onClick={takeOffer} data-testid="review-offer">
+              {offer.label}
+            </button>
+          ))}
         {row.onShow ? (
           <button type="button" className="min-h-11 cursor-pointer text-primary underline-offset-4 hover:underline" onClick={fix} data-testid="review-fix">
             Fix
@@ -191,6 +259,11 @@ function Row({ row, tabId, onSeen }: { row: ReviewRow; tabId: number; onSeen: (p
           </span>
         )}
       </div>
+      {offered === "failed" && (
+        <span className="text-destructive" role="status">
+          Couldn't save that. Try again.
+        </span>
+      )}
       {note && (
         <span className="text-destructive" role="status">
           {note}

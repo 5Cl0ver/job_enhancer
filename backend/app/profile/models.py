@@ -292,11 +292,81 @@ class ProfileMeaningPair(Base):
     field_key: Mapped[str] = mapped_column(String(80), nullable=False)
     verdict: Mapped[str] = mapped_column(String(10), nullable=False)
     by: Mapped[str] = mapped_column(String(4), nullable=False)
+    # Spec 087 PR 4 (learning). How many times the user said "Use it" for
+    # this pair, and on which sites (hashed company keys, never the host):
+    # a weak link (from an AI card, or a card under 0.50) links only after
+    # a second "Use it" on another site (FR-8).
+    confirmations: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    confirm_sites: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # A link the user made by typing a past answer into a missed box: a
+    # card next time, never a fill.
+    soft: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    # The user changed a value filled through this pair: a card from now on.
+    card_only: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    # Learned from a card the AI raised.
+    from_ai: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
 
     def __repr__(self) -> str:
         return f"<ProfileMeaningPair {self.field_key} {self.verdict} by {self.by}>"
+
+
+class SharedMeaningPair(Base):
+    """Spec 087 PR 4 (FR-21): two sanitized wordings people said mean the
+    same. No user id, no value: only the counts. Offered to others as a
+    card (never a fill) at 3 or more people and no "not the same"."""
+
+    __tablename__ = "shared_meaning_pairs"
+    __table_args__ = (
+        UniqueConstraint("cleaned_a", "cleaned_b", name="uq_shared_meaning_pairs"),
+    )
+
+    id: Mapped[uuid.UUID] = _id()
+    cleaned_a: Mapped[str] = mapped_column(String(255), nullable=False)
+    cleaned_b: Mapped[str] = mapped_column(String(255), nullable=False)
+    users: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    rejects: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _updated()
+
+
+class SharedMeaningVote(Base):
+    """One person's word on a shared pair, so the counts are of distinct
+    people and go with the account (export, delete). Never a value."""
+
+    __tablename__ = "shared_meaning_pair_votes"
+    __table_args__ = (
+        UniqueConstraint("pair_id", "user_id", name="uq_shared_meaning_pair_votes"),
+        CheckConstraint(
+            "verdict in ('same','different')",
+            name="ck_shared_meaning_pair_votes_verdict",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _id()
+    pair_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("shared_meaning_pairs.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id: Mapped[uuid.UUID] = _user(index=True)
+    verdict: Mapped[str] = mapped_column(String(10), nullable=False)
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _updated()
 
 
 class ProfileImportRun(Base):

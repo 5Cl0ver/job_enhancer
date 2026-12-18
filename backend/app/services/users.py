@@ -71,6 +71,10 @@ async def soft_delete_user(db: AsyncSession, user: User) -> None:
     # Shared meaning votes (072 D4) go at once, not after the grace: a
     # meaning promoted with this person's word is demoted right away.
     await db.execute(delete(MeaningVote).where(MeaningVote.user_id == user.id))
+    # So do shared meaning links (087 PR 4): the counts follow at once.
+    from app.profile import shared_pairs
+
+    await shared_pairs.forget_user(db, user.id)
     await db.commit()
 
 

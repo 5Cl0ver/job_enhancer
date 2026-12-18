@@ -27,7 +27,8 @@ import { createSuggester } from "./background/suggest.js";
 import { SEEN_PREFIX, createFillAssist, seenKey } from "./background/fillAssist.js";
 import { createEssayDraft } from "./background/essayDraft.js";
 import { createAiAnswer } from "./background/aiAnswer.js";
-import { createReviewLog } from "./background/reviewLog.js";
+import { createReviewLog, serverVerdict } from "./background/reviewLog.js";
+import { createLearnQueue } from "./background/learnQueue.js";
 import { createAnswerOnce } from "./background/answerOnce.js";
 import { hintsFor } from "./autofill/classify/suggestHint.js";
 import { createConnect } from "./background/connect.js";
@@ -1121,12 +1122,46 @@ const answerOnce = createAnswerOnce({
   post: (body, signal) => postApp("/v1/answers/answer-once", body, signal),
   postAi: (body, signal) => postApp("/v1/answers/answer-once/ai", body, signal),
 });
-/** One pair's verdict (086 A): never a value. */
+/** One pair's verdict (086 A): never a value. 087 PR 4: whether the card
+ * was the AI's, its likeness and the past wording it showed. */
 function sendOnceVerdict(v, site) {
   if (!v?.question || !v.field_key || !["same", "different"].includes(v.verdict) || !["ai", "you"].includes(v.by)) return Promise.resolve(null);
-  const body = { question: String(v.question).slice(0, 500), field_key: String(v.field_key).slice(0, 80), verdict: v.verdict, by: v.by, ...(site ? { site: String(site).split("/")[0].slice(0, 255) } : {}) };
+  const score = Number(v.score);
+  const mine = v.by === "you";
+  const body = {
+    question: String(v.question).slice(0, 500),
+    field_key: String(v.field_key).slice(0, 80),
+    verdict: v.verdict,
+    by: v.by,
+    ...(site ? { site: String(site).split("/")[0].slice(0, 255) } : {}),
+    ...(mine && v.from_ai === true ? { from_ai: true } : {}),
+    ...(mine && v.score != null && Number.isFinite(score) && score >= 0 && score <= 1 ? { score } : {}),
+    ...(mine && typeof v.past_wording === "string" && v.past_wording.trim() ? { past_wording: v.past_wording.slice(0, 500) } : {}),
+  };
   return postApp("/v1/answers/answer-once/verdict", body).catch(() => null);
 }
+/** A GET / DELETE on the app, signed in: the reply, or null. */
+async function callApp(method, path) {
+  const token = await getValidToken();
+  if (!token) return null;
+  const res = await fetch(`${cfg.API_BASE}${path}`, { method, headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
+  return res?.ok ? await res.json().catch(() => null) : null;
+}
+/** The site of the page on a tab, as a verdict names it (its host). */
+async function tabSite(tabId) {
+  if (tabId == null) return "";
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  try {
+    return new URL(tab?.url || "").hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+// What the page read back and the review's taps (087 PR 4): kept in session
+// storage until the app took them, so an orphaned content script loses
+// nothing it handed over; flushed now (a restarted worker) and on each push.
+const learnQueue = createLearnQueue({ storage: chrome.storage.session, post: (path, body) => postApp(path, body).catch(() => null) });
+learnQueue.flush().catch(() => {});
 chrome.storage.onChanged.addListener((changes, area) => {
   // Signed out, or another account: nothing asked before is kept, nor what the AI saw.
   if (area === "local" && "je_autofill" in changes && changes.je_autofill.newValue?.email !== changes.je_autofill.oldValue?.email) {
@@ -3795,7 +3830,73 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (box && msg.current === true) {
           chrome.tabs.sendMessage(msg.tabId, { type: "meaningVerdict", id: box.id, verdict, question: box.question }, { frameId: box.frame }).catch(() => {});
         }
-        sendResponse({ ok: !!box });
+        // 087 PR 4: the user's word on the row's pair goes to the app
+        // (Right = same, Not the same question = different, both by you).
+        const said = box ? serverVerdict(box, verdict, await tabSite(msg.tabId)) : null;
+        if (said) {
+          await learnQueue.push([said]).catch(() => {});
+          learnQueue.flush().catch(() => {});
+        }
+        sendResponse({ ok: !!box, sent: !!said });
+      } else if (msg.type === "answerOncePairs") {
+        // The review's "Filled because you said same on <date>" (087 PR 4).
+        if (!fromExtension(sender)) {
+          sendResponse({ ok: false });
+          return;
+        }
+        const r = await callApp("GET", "/v1/answers/answer-once/pairs");
+        sendResponse({ ok: !!r, pairs: Array.isArray(r?.pairs) ? r.pairs : [] });
+      } else if (msg.type === "reviewUndoSame") {
+        // Undo on a row a "same" link filled: the link goes (it never fills
+        // by itself again), and the box is put back while its page is on show.
+        if (!fromExtension(sender) || !/^[0-9a-f-]{36}$/i.test(String(msg.pairId || ""))) {
+          sendResponse({ ok: false });
+          return;
+        }
+        const r = await callApp("DELETE", `/v1/answers/answer-once/pairs/${msg.pairId}`);
+        if (r?.ok && msg.current === true && msg.tabId != null) {
+          await chrome.tabs.sendMessage(msg.tabId, { type: "fillAction", action: "undo", id: String(msg.id || "") }, { frameId: Number(msg.frame) || 0 }).catch(() => null);
+        }
+        sendResponse({ ok: !!r?.ok });
+      } else if (msg.type === "reviewUpdateAnswer") {
+        // "Use this new answer everywhere?" / "Update your profile?" on a
+        // changed row with a pair: only on this tap (FR-20).
+        if (!fromExtension(sender)) {
+          sendResponse({ ok: false });
+          return;
+        }
+        const item = { type: "update", field_key: String(msg.field_key || ""), question: String(msg.question || ""), value: String(msg.value || "") };
+        const n = await learnQueue.push([item], { site: await tabSite(msg.tabId) }).catch(() => 0);
+        learnQueue.flush().catch(() => {});
+        sendResponse({ ok: n > 0 });
+      } else if (msg.type === "reviewUpdateProfile") {
+        // "Update your profile?" on a profile box the user changed: the
+        // profile's own save, only on this tap (FR-20).
+        const key = String(msg.key || "");
+        const raw = String(msg.value ?? "").trim().slice(0, 300);
+        if (!fromExtension(sender) || !LEARNABLE_PROFILE.has(key) || !raw) {
+          sendResponse({ ok: false });
+          return;
+        }
+        const value = profileValue(key, raw);
+        if (value === null || value === "") {
+          sendResponse({ ok: false });
+          return;
+        }
+        const out = await saveProfileFields({ [key]: value });
+        if (out.ok) autofill.refresh();
+        sendResponse({ ok: !!out.ok });
+      } else if (msg.type === "learnPush") {
+        // What a page read back (087 PR 4, autofill/readBack.js): kept here
+        // first, then sent. Only from Job Catcher's own scripts.
+        if (sender.id !== chrome.runtime.id || !Array.isArray(msg.items)) {
+          sendResponse({ ok: false });
+          return;
+        }
+        const about = { site: typeof msg.site === "string" ? msg.site : "", saved_job_id: typeof msg.saved_job_id === "string" ? msg.saved_job_id : null };
+        const n = await learnQueue.push(msg.items.slice(0, 50), about).catch(() => 0);
+        learnQueue.flush().catch(() => {});
+        sendResponse({ ok: n > 0 });
       } else if (msg.type === "fillStatus") {
         // One page at a time (085): the frame that holds the Next page button
         // is the one its press goes to.

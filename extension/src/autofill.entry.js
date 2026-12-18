@@ -12,6 +12,7 @@
 // The work happens in src/autofill/: scan.js (find fields) → resolve.js (decide)
 // → widgets.js (write + read back) → session.js (the fill, Fix, Undo).
 import { claimPage, runtimeGone, sweepLegacy } from "./orphan.js";
+import { pushLearnings } from "./background/learnQueue.js";
 import { removeUi } from "./ui/onpage.js";
 import { guardTrusted, hasValue, readField, setTrustedDriver, shownValue, trustedFor, writingNow, writtenValue } from "./autofill/widgets.js";
 import { isPlaceholderOption } from "./autofill/classify/answers.js";
@@ -626,6 +627,8 @@ function sayReview() {
         filledEntry: (id) => session.filledEntry(id),
         secret: (f) => !!secretField(f) || PRIVATE.test(String(f.question || "")),
         sensitive: reviewSensitive,
+        // 087 PR 4: a profile box the user changed offers "Update your profile?".
+        profileKey: (f) => profileKeyFor(f) || null,
       });
       if (!boxes.length && !TOP) return;
       body = { url: location.href, title: document.title, step: stepName(document) || "", boxes, ...(TOP ? { hiddenFrames: hiddenFrameCount(document) } : {}) };
@@ -1585,6 +1588,14 @@ function notice(reason = "") {
   // Answer once (086 A): each meaning fill kept or changed (never a value).
   const onceSaid = session.onceNotice();
   if (onceSaid.length) sends.push(send({ type: "answerOnceNoticed", verdicts: onceSaid, site: siteKey(location.href) }));
+  // Read-back (087 PR 4): what the user typed or changed, handed to the
+  // background at once (it waits there, so an update can't lose it).
+  try {
+    const learned = session.readBackNow();
+    if (learned.length) sends.push(pushLearnings(send, learned, { site: siteKey(location.href), ...(lastCopy?.savedJobId ? { saved_job_id: String(lastCopy.savedJobId) } : {}) }));
+  } catch {
+    /* a page mid-change: nothing learned this time */
+  }
   typedSnap = null;
   profileSnap = null;
   careerSnap = null;
