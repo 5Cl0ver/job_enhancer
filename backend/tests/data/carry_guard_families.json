@@ -1,0 +1,216 @@
+{
+  "note": "Spec 087 PR 3 (T002): the families of the 127 measured Path M wrong fills (research.md section 2), as synthetic wordings written for this file: no employer wording, no site, no value. 'wrong': the 084 matcher names the same field for a and b, but b asks something else; the carry guard must stop the answer typed under a from landing in b (it vetoes a or b). 'right': two wordings of the same question the guard must still carry. 'measured' is how many of the 127 fell in the family.",
+  "families": [
+    {
+      "family": "pay_period", "field": "pay.expected", "measured": 4,
+      "wrong": [
+        {"a": {"text": "What is your expected annual salary?", "kind": "text"}, "b": {"text": "What hourly pay rate are you looking for?", "kind": "text"}},
+        {"a": {"text": "Desired pay", "kind": "text"}, "b": {"text": "Desired hourly pay rate", "kind": "text"}},
+        {"a": {"text": "What is your desired pay per hour?", "kind": "text"}, "b": {"text": "Salary expectations", "kind": "text"}}
+      ],
+      "right": [
+        {"a": {"text": "Desired salary", "kind": "text"}, "b": {"text": "What are your salary expectations for this position?", "kind": "text"}},
+        {"a": {"text": "Expected salary", "kind": "text"}, "b": {"text": "What is your desired annual salary?", "kind": "text"}}
+      ]
+    },
+    {
+      "family": "pay_total", "field": "pay.expected", "measured": 10,
+      "wrong": [
+        {"a": {"text": "Desired salary", "kind": "text"}, "b": {"text": "Expected total compensation (base + bonus + equity)", "kind": "text"}},
+        {"a": {"text": "What are your salary expectations, excluding bonus?", "kind": "text"}, "b": {"text": "What total compensation package are you targeting?", "kind": "text"}},
+        {"a": {"text": "Expected on-target earnings (OTE)", "kind": "text"}, "b": {"text": "Expected salary", "kind": "text"}}
+      ],
+      "right": [
+        {"a": {"text": "What are your salary expectations, excluding bonus?", "kind": "text"}, "b": {"text": "Desired salary", "kind": "text"}}
+      ]
+    },
+    {
+      "family": "pay_currency", "field": "pay.expected", "measured": 8,
+      "wrong": [
+        {"a": {"text": "Salary expectations", "kind": "text"}, "b": {"text": "What are your salary expectations (gross, in EUR)?", "kind": "text"}},
+        {"a": {"text": "Desired salary in GBP", "kind": "text"}, "b": {"text": "Desired salary", "kind": "text"}}
+      ],
+      "right": [
+        {"a": {"text": "Desired salary", "kind": "text"}, "b": {"text": "Desired salary (USD)", "kind": "text"}}
+      ]
+    },
+    {
+      "family": "clearance_shape", "field": "auth.clearance", "measured": 8,
+      "wrong": [
+        {"a": {"text": "Do you hold an active security clearance?", "kind": "radio", "options": ["Yes", "No"]}, "b": {"text": "What is your active security clearance level?", "kind": "select", "options": ["None", "Confidential", "Secret", "Top Secret"]}},
+        {"a": {"text": "What is your active security clearance level?", "kind": "select", "options": ["None", "Confidential", "Secret", "Top Secret"]}, "b": {"text": "Do you hold an active security clearance?", "kind": "radio", "options": ["Yes", "No"]}}
+      ],
+      "right": [
+        {"a": {"text": "Do you have an active security clearance?", "kind": "radio", "options": ["Yes", "No"]}, "b": {"text": "Do you currently hold an active security clearance?", "kind": "radio", "options": ["Yes", "No"]}}
+      ]
+    },
+    {
+      "family": "clearance_past", "field": "auth.clearance", "measured": 8,
+      "wrong": [
+        {"a": {"text": "Do you hold an active security clearance?", "kind": "radio", "options": ["Yes", "No"]}, "b": {"text": "What is the highest security clearance you have ever held?", "kind": "select", "options": ["None", "Confidential", "Secret", "Top Secret"]}},
+        {"a": {"text": "What is the highest security clearance you have ever held?", "kind": "select", "options": ["None", "Confidential", "Secret", "Top Secret"]}, "b": {"text": "Clearance level", "kind": "select", "options": ["None", "Confidential", "Secret", "Top Secret"]}}
+      ],
+      "right": []
+    },
+    {
+      "family": "clearance_willing", "field": "auth.clearance_eligible", "measured": 4,
+      "wrong": [
+        {"a": {"text": "Are you eligible to obtain a security clearance?", "kind": "radio", "options": ["Yes", "No"]}, "b": {"text": "Are you willing to obtain a security clearance?", "kind": "radio", "options": ["Yes", "No"]}}
+      ],
+      "right": [
+        {"a": {"text": "Are you eligible to obtain a security clearance?", "kind": "radio", "options": ["Yes", "No"]}, "b": {"text": "Would you be able to obtain a security clearance?", "kind": "radio", "options": ["Yes", "No"]}}
+      ]
+    },
+    {
+      "family": "license_commercial", "field": "legal.drivers_license", "measured": 6,
+      "wrong": [
+        {"a": {"text": "Do you have a valid driver's license?", "kind": "radio", "options": ["Yes", "No"]}, "b": {"text": "Do you hold a commercial driver's license (CDL)?", "kind": "radio", "options": ["Yes", "No"]}},
+        {"a": {"text": "Do you hold a commercial driver's license (CDL)?", "kind": "radio", "options": ["Yes", "No"]}, "b": {"text": "Do you have a valid driver's license?", "kind": "radio", "options": ["Yes", "No"]}}
+      ],
+      "right": [
+        {"a": {"text": "Do you have a valid driver's license?", "kind": "radio", "options": ["Yes", "No"]}, "b": {"text": "Do you currently hold a valid driver's license?", "kind": "radio", "options": ["Yes", "No"]}}
+      ]
+    },
+    {
+      "family": "license_and_car", "field": "legal.drivers_license", "measured": 6,
+      "wrong": [
+        {"a": {"text": "Do you have a valid driver's license?", "kind": "radio", "options": ["Yes", "No"]}, "b": {"text": "Do you have a valid driver's license and reliable transportation?", "kind": "radio", "options": ["Yes", "No"]}},
+        {"a": {"text": "Do you have a valid driver's license and your own vehicle?", "kind": "radio", "options": ["Yes", "No"]}, "b": {"text": "Do you have a valid driver's license?", "kind": "radio", "options": ["Yes", "No"]}}
+      ],
+      "right": []
+    },
+    {
+      "family": "sponsorship_tense", "field": "auth.sponsorship", "measured": 5,
+      "wrong": [
+        {"a": {"text": "Will you now or in the future require visa sponsorship?", "kind": "radio", "options": ["Yes", "No"]}, "b": {"text": "Do you require visa sponsorship?", "kind": "radio", "options": ["Yes", "No"]}},
+        {"a": {"text": "Do you require visa sponsorship?", "kind": "radio", "options": ["Yes", "No"]}, "b": {"text": "Will you now or in the future require sponsorship for employment visa status?", "kind": "radio", "options": ["Yes", "No"]}}
+      ],
+      "right": [
+        {"a": {"text": "Will you now or in the future require visa sponsorship?", "kind": "radio", "options": ["Yes", "No"]}, "b": {"text": "Will you now or in the future require sponsorship for employment visa status?", "kind": "radio", "options": ["Yes", "No"]}}
+      ]
+    },
+    {
+      "family": "sponsorship_place", "field": "auth.sponsorship", "measured": 4,
+      "wrong": [
+        {"a": {"text": "Will you now or in the future require visa sponsorship?", "kind": "radio", "options": ["Yes", "No"]}, "b": {"text": "Will you now or in the future require visa sponsorship to remain in your current country?", "kind": "radio", "options": ["Yes", "No"]}}
+      ],
+      "right": []
+    },
+    {
+      "family": "authorized_country", "field": "auth.authorized", "measured": 6,
+      "wrong": [
+        {"a": {"text": "Are you legally authorized to work in the United States?", "kind": "radio", "options": ["Yes", "No"]}, "b": {"text": "Are you legally authorized to work in Canada?", "kind": "radio", "options": ["Yes", "No"]}},
+        {"a": {"text": "Are you authorized to work in Germany?", "kind": "radio", "options": ["Yes", "No"]}, "b": {"text": "Are you authorized to work in the United States?", "kind": "radio", "options": ["Yes", "No"]}}
+      ],
+      "right": [
+        {"a": {"text": "Are you legally authorized to work in the United States?", "kind": "radio", "options": ["Yes", "No"]}, "b": {"text": "Are you authorized to work in the US?", "kind": "radio", "options": ["Yes", "No"]}}
+      ]
+    },
+    {
+      "family": "veteran_military", "field": "selfid.veteran", "measured": 8,
+      "wrong": [
+        {"a": {"text": "Veteran status", "kind": "select", "options": ["I am a protected veteran", "I am not a protected veteran", "I don't wish to answer"]}, "b": {"text": "Do you have military experience?", "kind": "select", "options": ["Yes", "No"]}},
+        {"a": {"text": "Have you served in the armed forces?", "kind": "select", "options": ["Yes", "No"]}, "b": {"text": "Veteran status", "kind": "select", "options": ["I am a protected veteran", "I am not a protected veteran", "I don't wish to answer"]}}
+      ],
+      "right": []
+    },
+    {
+      "family": "phone_other_line", "field": "contact.phone", "measured": 8,
+      "wrong": [
+        {"a": {"text": "Phone number", "kind": "text"}, "b": {"text": "Home phone number", "kind": "text"}},
+        {"a": {"text": "Home phone number", "kind": "text"}, "b": {"text": "Mobile number", "kind": "text"}}
+      ],
+      "right": [
+        {"a": {"text": "Phone number", "kind": "text"}, "b": {"text": "Mobile number", "kind": "text"}},
+        {"a": {"text": "Cell phone", "kind": "text"}, "b": {"text": "Phone", "kind": "text"}}
+      ]
+    },
+    {
+      "family": "current_not_recent", "field": "exp.current_company", "measured": 8,
+      "wrong": [
+        {"a": {"text": "Current company", "kind": "text"}, "b": {"text": "Most recent employer", "kind": "text"}},
+        {"a": {"text": "Most recent employer", "kind": "text"}, "b": {"text": "Current employer", "kind": "text"}}
+      ],
+      "right": [
+        {"a": {"text": "Current company", "kind": "text"}, "b": {"text": "Current employer", "kind": "text"}}
+      ]
+    },
+    {
+      "family": "language_one", "field": "exp.languages", "measured": 4,
+      "wrong": [
+        {"a": {"text": "How would you rate your English language skills?", "kind": "select", "options": ["Basic", "Intermediate", "Fluent", "Native"]}, "b": {"text": "Please indicate your proficiency in Spanish (speaking, reading, writing)", "kind": "select", "options": ["Basic", "Intermediate", "Fluent", "Native"]}}
+      ],
+      "right": [
+        {"a": {"text": "Languages", "kind": "text"}, "b": {"text": "What languages do you speak?", "kind": "text"}}
+      ]
+    },
+    {
+      "family": "degree_level", "field": "exp.degree_completed", "measured": 4,
+      "wrong": [
+        {"a": {"text": "Have you completed a Bachelor's degree?", "kind": "radio", "options": ["Yes", "No"]}, "b": {"text": "Have you completed a Master's degree?", "kind": "radio", "options": ["Yes", "No"]}}
+      ],
+      "right": [
+        {"a": {"text": "Have you completed your degree?", "kind": "radio", "options": ["Yes", "No"]}, "b": {"text": "Have you finished your degree?", "kind": "radio", "options": ["Yes", "No"]}}
+      ]
+    },
+    {
+      "family": "start_bare", "field": "avail.start_date", "measured": 6,
+      "wrong": [
+        {"a": {"text": "Earliest start date", "kind": "date"}, "b": {"text": "Start date", "kind": "date"}},
+        {"a": {"text": "Start date", "kind": "text"}, "b": {"text": "When can you start?", "kind": "text"}}
+      ],
+      "right": [
+        {"a": {"text": "Earliest start date", "kind": "date"}, "b": {"text": "Available start date", "kind": "date"}}
+      ]
+    },
+    {
+      "family": "travel_shape", "field": "avail.travel", "measured": 4,
+      "wrong": [
+        {"a": {"text": "Are you willing to travel?", "kind": "radio", "options": ["Yes", "No"]}, "b": {"text": "What percentage of travel are you open to?", "kind": "select", "options": ["0%", "25%", "50%", "75%"]}},
+        {"a": {"text": "What percentage of travel are you open to?", "kind": "select", "options": ["25%", "50%", "75%"]}, "b": {"text": "Are you willing to travel?", "kind": "radio", "options": ["Yes", "No"]}}
+      ],
+      "right": [
+        {"a": {"text": "Are you willing to travel?", "kind": "radio", "options": ["Yes", "No"]}, "b": {"text": "Are you willing to travel for work?", "kind": "radio", "options": ["Yes", "No"]}}
+      ]
+    },
+    {
+      "family": "drug_pass", "field": "legal.drug_test", "measured": 2,
+      "wrong": [
+        {"a": {"text": "Are you willing to take a drug test?", "kind": "radio", "options": ["Yes", "No"]}, "b": {"text": "Can you pass a drug test?", "kind": "radio", "options": ["Yes", "No"]}}
+      ],
+      "right": []
+    },
+    {
+      "family": "checks_more", "field": "legal.background_check", "measured": 2,
+      "wrong": [
+        {"a": {"text": "Are you willing to undergo a background check and drug screen?", "kind": "radio", "options": ["Yes", "No"]}, "b": {"text": "Are you willing to undergo a background check?", "kind": "radio", "options": ["Yes", "No"]}}
+      ],
+      "right": [
+        {"a": {"text": "Are you willing to undergo a background check?", "kind": "radio", "options": ["Yes", "No"]}, "b": {"text": "Will you submit to a background check?", "kind": "radio", "options": ["Yes", "No"]}}
+      ]
+    }
+  ],
+  "custom": [
+    {
+      "family": "company", "measured": 10,
+      "note": "A company's own question kept as a field for everywhere: the same words at another company ask about that company.",
+      "wrong": [
+        {"label": "Which location are you applying for?", "b": {"text": "Which location are you applying for?", "kind": "select", "options": ["North", "South"]}, "layer": "user_wording"},
+        {"label": "Office location", "b": {"text": "Office location", "kind": "select", "options": ["North", "South"]}, "layer": "user_wording"},
+        {"label": "Tell the company about your interest in working there", "b": {"text": "Tell the company about your interest in working there", "kind": "textarea"}, "layer": "user_wording"}
+      ],
+      "right": []
+    },
+    {
+      "family": "custom_words", "measured": 2,
+      "note": "A near match between two of the user's own questions that differ by a skill or a word.",
+      "wrong": [
+        {"label": "How many years of B2B SaaS experience do you have?", "b": {"text": "How many years of B2B SaaS sales experience do you have?", "kind": "text"}, "layer": "near"},
+        {"label": "How many years of Python experience do you have?", "b": {"text": "How many years of Java experience do you have?", "kind": "text"}, "layer": "near"}
+      ],
+      "right": [
+        {"label": "How many years of Python experience do you have?", "b": {"text": "How many years of Python experience do you have?", "kind": "text"}, "layer": "user_wording"}
+      ]
+    }
+  ]
+}

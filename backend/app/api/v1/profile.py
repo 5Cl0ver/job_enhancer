@@ -10,7 +10,7 @@ screens come in step 3; Job Catcher moves to these in step 2.
 import hashlib
 import json
 import uuid
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -22,6 +22,7 @@ from app.database import get_db
 from app.middleware.auth import get_user_or_pass
 from app.models.user import User
 from app.profile import (
+    carry_guard,
     catalog,
     match_index,
     matcher,
@@ -485,6 +486,37 @@ async def merge(db: DB, user: Me, key: str, body: MergeIn) -> dict:
 _ANSWERED = frozenset({"fill", "check"})
 
 
+# The decisions that name a field for the box (087 PR 3, FR-15).
+_NAMED = frozenset({"fill", "check", "ask"})
+
+
+def _carry_guard(m, q, a, company):
+    """The carry guard on the field the matcher named (087 PR 3): a box
+    that asks something else than the field is left to the fallback, with
+    no field (its own answer then becomes a question of its own). Without
+    087's slot reader every fill is a card."""
+    if not m.field_key or m.decision not in _NAMED:
+        return m
+    why = carry_guard.check(
+        m.field_key,
+        q.text,
+        kind=q.kind,
+        options=tuple(q.options or ()),
+        company=company,
+        value=a.value if a is not None else None,
+        label=a.label if a is not None else None,
+        layer=m.layer,
+        scope=a.scope if a is not None else None,
+    )
+    if why is None:
+        return m
+    if why == carry_guard.NO_READER:
+        return replace(m, decision="ask") if m.decision in _ANSWERED else m
+    return replace(
+        m, field_key=None, layer=None, score=0.0, decision="fallback", transform=None
+    )
+
+
 @router.post("/resolve", response_model=ResolveOut)
 @_limiter.limit("30/minute")
 async def resolve(request: Request, db: DB, user: Me, body: ResolveIn) -> dict:
@@ -523,8 +555,11 @@ async def resolve(request: Request, db: DB, user: Me, body: ResolveIn) -> dict:
         db, user.id, keys, company_key=company_key, saved_job_id=body.saved_job_id
     )
     out = []
-    for m, q in zip(matches, body.questions, strict=True):
+    for m, q, asked in zip(matches, body.questions, questions, strict=True):
         a = answers.get(m.field_key) if m.decision in _ANSWERED else None
+        m = _carry_guard(m, asked, a, body.company)
+        if m.decision not in _ANSWERED:
+            a = None
         # A sensitive answer is never handed out on a guess (D14).
         if a is not None and a.sensitive and not a.confirmed:
             a = None

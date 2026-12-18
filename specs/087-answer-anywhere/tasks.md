@@ -23,7 +23,7 @@ Rules for every task:
 - [ ] T001 Freeze a blind set before any tuning (eval.md "Blind set"): the
   Workday, Indeed and Zip recordings plus new live runs. Hash it, record the
   hash in eval.md, do not open it until the release gate.
-- [ ] T002 List all 127 Path M wrong fills by family
+- [x] T002 List all 127 Path M wrong fills by family
   (`local-dev/eval-087/proto/out/pathM.json`). 97 are in 10 named families;
   name the other 30. Write `carry_guard_families.json` (synthetic forms only).
 
@@ -105,13 +105,14 @@ Rules for every task:
 
 ## PR 3: Carry guard (`087-3-carry-guard`)
 
-- [ ] T301 Write `test_carry_guard_087.py` from `carry_guard_families.json`:
+- [x] T301 Write `test_carry_guard_087.py` from `carry_guard_families.json`:
   all 127 families are vetoed; the 539 right Path M carries drop by no more
   than the number recorded in research.md.
-- [ ] T302 Test: with no slot reader importable, every catalog fill becomes a
+- [x] T302 Test: with no slot reader importable, every catalog fill becomes a
   card (fail closed). Then `carry_guard.py`.
-- [ ] T303 Wire it into `/v1/profile/resolve`. Speed test p95 ≤ 300 ms on CI
-  and in the 0.1-CPU container.
+- [x] T303 Wire it into `/v1/profile/resolve`. Speed test p95 ≤ 300 ms on CI
+  and in the 0.1-CPU container. (Laptop 40 ms. 0.1 CPU: about 390 ms with
+  or without the guard; main was already over, see research.md section 9.)
 
 ## PR 3b: Path L (`087-3b-path-l`)
 

@@ -169,3 +169,56 @@ wording or layout is uncommon at our scale. Personal learning is the lever.
 - Any timing on 0.1 CPU. Laptop timings: 11 ms per cold box read, 1.4 s for
   50 boxes before caching.
 - The fingerprint repeat rate with options and neighbour hints.
+
+## 9. Carry guard (PR 3, measured 2026-12-17)
+
+`backend/app/profile/carry_guard.py`, run on both sides as the product does
+(a box the guard stops never names its field at `resolve`, and its typed
+answer never settles into that field). Same Path M model as section 2,
+local only (`local-dev/eval-087/pr3/pathM_guard.py`, counts only):
+
+| | Before | With the guard |
+|---|---|---|
+| Wrong fills (of 1,124 negatives) | 127 | **0** |
+| Right carries (of 866 positives) | 539 | 531 (**-8**) |
+| Cards (pos / neg) | 9 / 3 | 9 / 2 |
+
+The 127 by family (first side that stops it): pay period 4, pay total 10,
+pay currency 8, clearance yes/no vs level 8, clearance now vs ever held 8,
+clearance willing vs eligible 4, commercial licence 6, licence and a car 6,
+sponsorship now only 5, sponsorship to stay where you live 4, authorized in
+another country 6, military vs protected veteran 8, home or other phone 8,
+current vs most recent company 8, one language's level 4, degree level 4,
+bare "Start date" 6, travel yes/no vs percentage 4, can pass vs willing
+(drug test) 2, background check plus drug screen 2, a company's own question
+kept for everywhere 10, a near match of the user's own question that
+differs by a word 2. The 10 named families of T002 hold 97; the other 30
+are the last six.
+
+The 8 right carries lost (the limit T301 sets): a work-rights wording
+"without sponsorship" with no future word, read as now only (2), the same degree level asked twice (2), military experience
+asked twice (2), a long optional-summary wording that differs by a word (2).
+None was a fill the guard could keep without also keeping a measured wrong
+one.
+
+The synthetic families (`tests/data/carry_guard_families.json`, 57 pairs)
+are the CI gate: every wrong pair stopped by its named family, every right
+pair still carried both ways.
+
+Speed: the guard is about 2 ms for 100 questions (p95, laptop; 17 ms cold).
+`/v1/profile/resolve` for 100 questions: p95 40 ms on the laptop. In
+`docker --cpus=0.1 --memory=512m`: whole route p95 about 390 ms, the same
+with and without the guard (origin/main 395 / 301 ms, this branch 393 /
+389 ms, two runs each). The 300 ms budget at 0.1 CPU was already missed
+before this PR; the matcher, not the guard, is the cost.
+
+Review (same day): made-up wordings the matcher still named a field for and
+the guard let through, each now stopped and tested
+(`test_review_gaps_are_stopped`): pay by the hour written short or in a
+note ("per hr", "(hr)", "/h", "p/h", "Note: hourly"), a past job's pay
+("previous salary" as today's pay, "salary at your most recent job" as the
+pay you want), someone else's LinkedIn or contact (a reference's, a
+manager's), a detail of the current employer (its phone, email, location)
+given the company name, and the job's city or state given your home one.
+The private set is unchanged: wrong 0, right carries 531.
+
