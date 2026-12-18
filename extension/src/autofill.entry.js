@@ -15,6 +15,7 @@ import { claimPage, runtimeGone, sweepLegacy } from "./orphan.js";
 import { pushLearnings } from "./background/learnQueue.js";
 import { removeUi } from "./ui/onpage.js";
 import { guardTrusted, hasValue, readField, setTrustedDriver, shownValue, trustedFor, writingNow, writtenValue } from "./autofill/widgets.js";
+import { twinSelect } from "./autofill/fitChoice.js";
 import { isPlaceholderOption } from "./autofill/classify/answers.js";
 import { LEGAL_QUESTION, PRIVATE, fieldGuard, profileKeyFor, profileValues } from "./autofill/classify/profileKeys.js";
 import { isHealthQuestion, isLegalQuestion } from "./autofill/classify/learnMeaning.js";
@@ -153,6 +154,8 @@ const userEdited = new WeakSet();
 const beforeUser = new WeakMap(); // box → what it held when the user started on it
 let savedEdits = {}; // where → what the user left there (this tab, this site)
 const CONTROL = 'input, textarea, select, [role="combobox"], [contenteditable="true"], button[aria-haspopup]';
+// A list drawn by the page (a button that opens it, a box that says it is one).
+const DRAWN_LIST = 'button[aria-haspopup], [role="combobox"]:not(input)';
 const controlOf = (e) => (e.composedPath?.()[0] || e.target)?.closest?.(CONTROL) || null;
 
 function rememberEdit(el) {
@@ -249,17 +252,38 @@ for (const type of ["input", "change"]) document.addEventListener(type, noteUser
 document.addEventListener(
   "click",
   (e) => {
-    if (!e.isTrusted || writingNow()) return;
-    const btn = e.target?.closest?.('button[aria-haspopup="listbox"]');
+    if (!e.isTrusted || writingNow() || trustedFor(e.composedPath?.()[0] || e.target)) return;
+    const target = e.composedPath?.()[0] || e.target;
+    // The list's own box, or (a click on one of its choices) the box whose
+    // list is open (089: BambooHR's "Highest Education Obtained", fixed by
+    // hand, was written over by the next redraw's fill).
+    let btn = target?.closest?.(DRAWN_LIST);
+    if (!btn) {
+      const list = target?.closest?.('[role="listbox"], [role="menu"]');
+      const owner =
+        list &&
+        ((list.id && document.querySelector(`[aria-controls="${CSS.escape(list.id)}"], [aria-owns="${CSS.escape(list.id)}"]`)) ||
+          (() => {
+            const open = document.querySelectorAll('[aria-expanded="true"]');
+            return open.length === 1 ? open[0] : null;
+          })());
+      btn = owner?.closest?.(DRAWN_LIST) || owner?.closest?.(CONTROL) || null;
+    }
     if (!btn) return;
-    setTimeout(() => {
-      if (writingNow() || !btn.isConnected || !reallyChanged(btn)) return;
-      userEdited.add(btn);
-      noteQuestion(btn);
+    // Its choice shows a moment after the click (or after a pick from its open list): looked for a few times.
+    const look = () => {
+      if (writingNow() || !btn.isConnected || !reallyChanged(btn)) return false;
+      // The <select> kept beside a drawn list (BambooHR's) is the box a fill writes: the user's too.
+      for (const el of [btn, twinSelect(btn)].filter(Boolean)) {
+        userEdited.add(el);
+        noteQuestion(el);
+      }
       rememberEdit(btn);
       capture.markDirty(); // a choice the page sees no change for: still the user's (071 C-2)
       snapTyped(400);
-    }, 1500);
+      return true;
+    };
+    for (const ms of [600, 1500, 4000]) setTimeout(() => !userEdited.has(btn) && look(), ms);
   },
   true,
 );
@@ -334,6 +358,8 @@ const session = createSession({
   // Workday's résumé rows (jobs, schools, languages…) are filled by sections/.
   skipField: (f) => inWorkdaySection(f.el),
   userEdited: isUsers,
+  // An answer the panel just kept (a card's Fix): this page's copy says it at once.
+  onSaved: (answers) => keptNow(answers),
   userTouchedSince: (el, at) => (touchedAt.get(el) || 0) >= at,
   // The user pressed or typed in this box at some point (any box, not only lists).
   userStartedOn: (el) => beforeUser.has(el),
@@ -397,6 +423,17 @@ let usedHere = false; // autofill ran on this page (learning only notices then)
 let filledAt = ""; // the address a press filled an application on (its later steps in place stay one)
 let lastStep = "";
 let lastCopy = null; // the profile's answers, for noticing typed ones
+
+/**
+ * Answers just kept from the panel go into this page's copy at once (089:
+ * the "This box" card kept offering the old "Yes" after the user chose No,
+ * until the page was loaded again). Same key: the new answer replaces it.
+ */
+function keptNow(answers) {
+  if (!lastCopy || !Array.isArray(answers) || !answers.length) return;
+  const keys = new Set(answers.map((a) => a?.question_key).filter(Boolean));
+  lastCopy.answers = [...(lastCopy.answers || []).filter((a) => !keys.has(a.question_key)), ...answers.filter((a) => a?.question_key).map((a) => ({ ...a, source: "you" }))];
+}
 let lastDecider = null; // the answer matcher of the last fill (084, mode on): what the page then teaches, "Which is this?"
 // The page `lastCopy` was read on: another page reads it again (spec 040).
 let lastCopyAt = "";
@@ -1748,7 +1785,9 @@ try {
       // answer keeps, by the one rule; nothing for a box that isn't this frame's.
       const field = picked.get(msg.fieldId);
       if (!field) return;
-      reply({ answers: keptAnswers(field, String(msg.answer || ""), siteKey(location.href)) });
+      const answers = keptAnswers(field, String(msg.answer || ""), siteKey(location.href));
+      keptNow(answers); // the panel keeps these now: this page's card and fills say them too (089)
+      reply({ answers });
       return;
     }
     if (msg?.type === "fillPicked") {
@@ -2022,6 +2061,7 @@ async function fillPickedNow({ fieldId: id, profile_key, answer }) {
   if (!values.length) return { ok: false, reason: "no_data" };
   const res = await session.fillPicked(field, values, profile_key ? "profile" : "learned");
   usedHere = true;
+  if (res.ok && !profile_key) await correctSiteAnswer(field, String(res.actual ?? values[0] ?? "")).catch(() => {});
   report({ action: true });
   // Read again once the page has settled, like a fill's (spec 060) — after
   // the answer goes back, so pointing at the next box never waits on it.
@@ -2032,6 +2072,25 @@ async function fillPickedNow({ fieldId: id, profile_key, answer }) {
       .catch(() => {});
   }
   return { ok: !!res.ok, reason: res.reason, actual: res.ok ? String(res.actual ?? "") : "" };
+}
+
+/**
+ * The "This box" card's choice for a question about this company (089:
+ * "Have you ever interviewed at Anthropic before?" kept offering the old
+ * "Yes" after the user chose No): this site's kept answer, when it says
+ * otherwise, becomes the user's new one. Only a site answer already kept
+ * is changed; nothing new is kept for every site this way.
+ */
+async function correctSiteAnswer(field, actual) {
+  const now = actual.trim();
+  const copy = lastCopyAt === location.href ? lastCopy : null;
+  if (!copy || !now || isPlaceholderOption(now)) return;
+  const site = siteKey(location.href);
+  const kept = copy.answers || [];
+  const stale = keptAnswers(field, now, site).filter((a) => a.question_key.includes("|") && !a.question_key.startsWith("essay|") && kept.some((b) => b.question_key === a.question_key && String(b.answer ?? "").trim() !== now));
+  if (!stale.length) return;
+  const r = await send({ type: "saveCustomAnswers", answers: stale }).catch(() => null);
+  if (r?.ok) keptNow(stale);
 }
 
 // ---- The box the user is in (spec 057 J3) -------------------------------------

@@ -2,7 +2,7 @@
 // what's left; plus Fix, Undo and Show for the review in the side panel.
 // Nothing is ever submitted, nothing the user typed is overwritten, and
 // self-identification, agreements and essays are never touched.
-import { answerKey, isCompanySpecific, isPlaceholderOption, normalizeQuestion, ownKey, ownSensitiveKey, yesNo } from "./classify/answers.js";
+import { answerKey, isCompanySpecific, isPlaceBound, isPlaceholderOption, normalizeQuestion, ownKey, ownSensitiveKey, yesNo } from "./classify/answers.js";
 import { keptOptions, noMatchNote, readsAsKind } from "./classify/optionMatch.js";
 import { LEGAL_KEYS, LEGAL_QUESTION, PRIVATE, addressParts, fieldGuard, isPhoneExtension, otherPhoneBoxes, profileKeyFor } from "./classify/profileKeys.js";
 import { withKeptLocations } from "./classify/jobPlaces.js";
@@ -13,7 +13,7 @@ import { LAYER as ONCE_LAYER, cardOf, decideBox, onceVerdicts, originOf, rowFor 
 import { readBack } from "./readBack.js";
 import { FILL_KEYS as MAP_FILL_KEYS, buildMapPacket } from "./mapPacket.js";
 import { fingerprintOf, matchTaught } from "./fingerprint.js";
-import { factFor, isHealthQuestion, isLegalQuestion, meaningAnswer, meaningKeyFor } from "./classify/learnMeaning.js";
+import { factFor, isCompoundQuestion, isHealthQuestion, isLegalQuestion, meaningAnswer, meaningKeyFor } from "./classify/learnMeaning.js";
 import { PERSONAL, classifySections, createJobBlocks, eduPart, eduValues, jobPart, jobValues } from "./classify/jobHistory.js";
 import { followUpAnswer, followUpChoice, followUpNote, followUpPlaces, followUpValues, jobLabel, sameChoice as sameFollowUp, workKey } from "./classify/workFollowUps.js";
 import { siteKey } from "./hosts.js";
@@ -1004,8 +1004,10 @@ export function createSession(deps) {
       // A file the page may have taken (spec 037): never undone.
       if (res.reason === "unverified") return res;
       // Written but not taken (or half taken): put the field back, so nothing
-      // is left changed without a record and an Undo.
-      if (readField(field) !== before) await restore(field, snap).catch(() => {});
+      // is left changed without a record and an Undo. Never over what the
+      // user put there meanwhile (089: their own pick and their typed
+      // "Who referred you?" were taken back to what the box held before).
+      if (readField(field) !== before && !userEdited(field.el)) await restore(field, snap).catch(() => {});
       // A list Chrome's own clicks reached (071 B) that won't go back to what
       // it showed: never said to be put back — "check this" on the page.
       if (triedTrusted && readField(field) !== before) return { ...res, ok: false, reason: "not_restored" };
@@ -2010,6 +2012,7 @@ export function createSession(deps) {
     fields.set(field.id, field);
     declined.delete(field.id);
     const had = filled.has(field.id);
+    delete field.pick; // the user's own pick, never an earlier fill's chooser (089)
     const res = await fillOne(field, values, source);
     if (res.ok && !had) viaPanel(field.id, "left_no_answer", "answered_in_panel");
     return res;
@@ -2083,8 +2086,11 @@ export function createSession(deps) {
     const filledNow = new Set();
     for (const { f, row } of rows) {
       const d = res.decisions?.[row.id];
-      const act = decideBox(row, d);
+      let act = decideBox(row, d);
       if (act.action === "none") continue;
+      // Getting to one place (a commute, a distance, days in its office) or
+      // two asks in one (089): another job's answer is only ever a card here.
+      if (act.action === "fill" && (isPlaceBound(f.question) || isCompoundQuestion(f.question, f.kind))) act = { action: "card", why: "card" };
       onceTaken.add(f.id);
       if (act.action === "fill" && onPage(f) && !hasValue(f) && !userEdited(f.el) && !busy?.has(String(f.id))) {
         busy?.add(String(f.id));
@@ -2743,6 +2749,9 @@ export function createSession(deps) {
     const field = find(id);
     if (!field || !value) return { ok: false };
     if (workdayDateOf(field.el)) return writeDateParts(field, value, "learned");
+    // The user's own pick: never an earlier fill's chooser (089: a kept
+    // "Yes" chooser put Yes back after the user chose No).
+    delete field.pick;
     const res = await fillOne(field, [value], "learned");
     if (res.ok) viaPanel(field.id, "left_no_answer", "answered_in_panel");
     const x = res.ok && AI_ORIGINS.has(origin) ? filled.get(field.id) : null;
@@ -2760,6 +2769,7 @@ export function createSession(deps) {
     const list = (values || []).map(String).filter(Boolean);
     if (!field || !list.length || pointRefusal(field)) return { ok: false };
     if (workdayDateOf(field.el)) return writeDateParts(field, list[0], "profile");
+    delete field.pick; // the value the user just saved, never an earlier fill's chooser (089)
     const res = await fillOne(field, list, "profile");
     if (res.ok) viaPanel(field.id, "left_no_answer", "answered_in_panel");
     return res;
@@ -2961,6 +2971,9 @@ export function createSession(deps) {
       const r = await send({ type: "saveCustomAnswers", answers }).catch(() => null);
       if (r?.ok) {
         for (const a of answers) savedHere.set(a.question_key, a);
+        // The page's copy of the kept answers says it too (089: the old "Yes"
+        // kept coming back on the "This box" card after the user chose No).
+        deps.onSaved?.(answers);
         return { ...res, saved: answers.map((a) => a.question_key) };
       }
     }

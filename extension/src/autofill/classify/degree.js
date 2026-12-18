@@ -32,6 +32,12 @@ const ABBR = {
   phd: ["doctorate", null],
   edd: ["doctorate", "education"],
   dphil: ["doctorate", null],
+  // Professional doctorates (089: "Medical Doctor" was taken for a Bachelor of Science).
+  md: ["doctorate", "medicine"],
+  jd: ["doctorate", "law"],
+  dds: ["doctorate", "dentistry"],
+  dmd: ["doctorate", "dentistry"],
+  pharmd: ["doctorate", "pharmacy"],
   // A GED is its own kind: a diploma never picks it, nor it a diploma.
   ged: ["high_school", "ged"],
 };
@@ -44,7 +50,7 @@ const DEGREE_WORDS = new Set([
   "bachelor", "bachelors", "baccalaureate", "master", "masters", "associate", "associates",
   "doctorate", "doctoral", "doctor", "degree", "of", "s", "the", "or", "equivalent",
   "high", "school", "diploma", "secondary", "science", "sciences", "arts", "applied", "fine",
-  "business", "administration", "engineering", "education", "philosophy",
+  "business", "administration", "engineering", "education", "philosophy", "medical", "juris",
 ]);
 
 // The kind after "of" ("Bachelor of Science", "Master of Business Administration").
@@ -100,7 +106,7 @@ export function parseDegree(text) {
     if (x === "bachelors" || x === "baccalaureate" || (x === "bachelor" && named(i))) level = "bachelor";
     else if (x === "masters" || (x === "master" && named(i))) level = "master";
     else if (x === "associates" || (x === "associate" && named(i))) level = "associate";
-    else if (x === "doctorate" || x === "doctoral" || (x === "doctor" && w[i + 1] === "of")) level = "doctorate";
+    else if (x === "doctorate" || x === "doctoral" || (x === "doctor" && (w[i + 1] === "of" || w[i - 1] === "medical" || w[i - 1] === "juris"))) level = "doctorate";
     if (!level) return;
     levels.add(level);
     if (w[i + 1] === "of") {
