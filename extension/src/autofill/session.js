@@ -11,6 +11,7 @@ import { PACKET_MAX, aiAskable, askRow, realOptions } from "./classify/aiPacket.
 import { combine } from "./classify/combine.js";
 import { LAYER as ONCE_LAYER, cardOf, decideBox, onceVerdicts, originOf, rowFor as onceRow } from "./answerOnce.js";
 import { readBack } from "./readBack.js";
+import { FILL_KEYS as MAP_FILL_KEYS, buildMapPacket } from "./mapPacket.js";
 import { fingerprintOf, matchTaught } from "./fingerprint.js";
 import { factFor, isHealthQuestion, isLegalQuestion, meaningAnswer, meaningKeyFor } from "./classify/learnMeaning.js";
 import { PERSONAL, classifySections, createJobBlocks, eduPart, eduValues, jobPart, jobValues } from "./classify/jobHistory.js";
@@ -2134,6 +2135,90 @@ export function createSession(deps) {
     return cards;
   }
 
+  // ── AI page mapping (spec 087 PR 6) ─────────────────────────────────────
+  // What no rule, taught box or past answer read goes to the app as the
+  // page's outline (labels, kinds and choices only: autofill/mapPacket.js,
+  // the box's own text cut and anything holding a value dropped). Back
+  // come, per box: `fill` (the user's own confirmed map or the owner's
+  // promotion; written like any profile answer and read back, a write that
+  // didn't hold is reported) or `card` ("This box looks like it asks for
+  // your city: …. Use it?", only with a profile answer to offer). The AI
+  // alone never fills. Boxes the rules read go as context only.
+  async function mapCards(leftovers, about = {}, { busy = null } = {}) {
+    const values = about.values || {};
+    const deny = [];
+    for (const list of Object.values(values)) for (const v of Array.isArray(list) ? list : []) if (typeof v === "string" && v.trim().length >= 3) deny.push(v.trim());
+    const ownOf = (f) => {
+      const out = [];
+      try {
+        const v = readField(f);
+        if (typeof v === "string" && v.trim()) out.push(v.trim());
+      } catch {
+        /* a box that can't be read has no text of its own to cut */
+      }
+      const t = String(f.mark?.textContent || f.el?.textContent || "").trim();
+      if (t && t.length <= 200 && f.kind !== "radio" && f.kind !== "checkbox_list") out.push(t);
+      return out;
+    };
+    const rows = [];
+    const open = [];
+    for (const f of leftovers || []) {
+      if (filled.has(f.id) || hasValue(f) || !onPage(f) || userEdited(f.el) || onceTaken.has(f.id) || busy?.has(String(f.id))) continue;
+      const q = String(f.question || "");
+      if (secretField(f) || fieldGuard(f) || ownQuestionKey(f) || LEGAL_KEYS.has(profileKeyFor(f)) || isMoneyBox(f) || PRIVATE.test(q) || LEGAL_QUESTION.test(q) || isLegalQuestion(q, f.kind) || isHealthQuestion(q)) continue;
+      open.push(f);
+    }
+    if (!open.length) return { asked: 0, filled: 0, carded: 0 };
+    // The page in order: the boxes the rules filled as context (what they read), then the open ones.
+    for (const x of filled.values()) {
+      if (rows.length >= 30) break;
+      if (x.field?.el?.isConnected && !secretField(x.field)) rows.push({ field: x.field, known: profileKeyFor(x.field) || "read", own: ownOf(x.field) });
+      try {
+        const v = readField(x.field);
+        if (typeof v === "string" && v.trim().length >= 3) deny.push(v.trim());
+      } catch {
+        /* nothing to keep out */
+      }
+    }
+    for (const f of open) rows.push({ field: f, own: ownOf(f) });
+    const packet = buildMapPacket(rows, { url: about.url || "", deny });
+    if (!packet.boxes.some((b) => !b.known)) return { asked: 0, filled: 0, carded: 0 };
+    const res = await send({ type: "fillMap", packet }).catch(() => null);
+    // Off: only the user's own confirmed maps come back (they replay with the switch off).
+    if (!res?.ok || (!res.on && !Object.keys(res.decisions || {}).length)) return { asked: open.length, filled: 0, carded: 0, reason: res?.reason || "off" };
+    const where = { system: packet.system, host: packet.host };
+    const boxOf = new Map(packet.boxes.map((b) => [b.id, b]));
+    let n = 0;
+    let cards = 0;
+    for (const f of open) {
+      const d = res.decisions?.[f.id];
+      if (!d || d.decision === "blocked") continue;
+      const value = String((values[d.key] || [])[0] ?? "").trim();
+      if (!value || !MAP_FILL_KEYS.has(d.key)) continue; // nothing of the user's to offer
+      if (filled.has(f.id) || hasValue(f) || userEdited(f.el) || busy?.has(String(f.id))) continue;
+      if (d.decision === "fill") {
+        busy?.add(String(f.id));
+        let r;
+        try {
+          r = await fillOne(f, [value], "rule");
+        } finally {
+          busy?.delete(String(f.id));
+        }
+        if (r?.ok) {
+          n++;
+          continue;
+        }
+        // Written but not kept: the recipe is told (two turn it off).
+        if (d.fingerprint) send({ type: "fillMapSaid", said: "failed", packet: where, fingerprint: d.fingerprint }).catch(() => {});
+      }
+      const left = needYou.get(f.id);
+      if (!left) continue;
+      Object.assign(left.item, { map: { key: d.key, value: value.slice(0, 2000), widget: d.widget || "unknown", source: d.source, where, box: boxOf.get(String(f.id)) || null } });
+      cards++;
+    }
+    return { asked: open.length, filled: n, carded: cards };
+  }
+
   /** When the user moves on (086 A): each meaning fill kept as it was (`same` by `ai`) or changed (`different` by `ai`), once a page. */
   function onceNotice() {
     const boxes = [];
@@ -3398,6 +3483,7 @@ export function createSession(deps) {
     fillKnown,
     sameConfirmEmail,
     answerOnce,
+    mapCards,
     onceNotice,
     readBackNow,
     assist,

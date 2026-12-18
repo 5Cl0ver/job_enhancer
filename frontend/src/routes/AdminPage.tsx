@@ -11,6 +11,7 @@ import { FillScoreCard } from "@/components/admin/FillScoreCard";
 import { ProfileMatcherCard } from "@/components/admin/ProfileMatcherCard";
 import { EssayDraftsCard } from "@/components/admin/EssayDraftsCard";
 import { AnswerOnceCard } from "@/components/admin/AnswerOnceCard";
+import { FillMapsCard } from "@/components/admin/FillMapsCard";
 import { WorkExperienceCard } from "@/components/admin/WorkExperienceCard";
 import { ReviewSourcesCard } from "@/components/admin/ReviewSourcesCard";
 import { TestPagesCard } from "@/components/admin/TestPagesCard";
@@ -88,6 +89,7 @@ function AdminDashboard() {
           <ProfileMatcherCard />
           <EssayDraftsCard />
           <AnswerOnceCard />
+          <FillMapsCard />
           <WorkExperienceCard />
           <ReviewSourcesCard />
           <TestPagesCard />

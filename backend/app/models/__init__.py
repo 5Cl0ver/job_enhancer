@@ -85,6 +85,7 @@ from app.models.work_follow_up import WorkFollowUp  # noqa: E402, F401
 # The career profile's tables live with their package (spec 083); imported
 # here so create_all and Alembic see them.
 from app.profile.models import (  # noqa: E402, F401, I001
+    FillMap,
     ProfileAnswer,
     ProfileAnswerHistory,
     ProfileCustomField,

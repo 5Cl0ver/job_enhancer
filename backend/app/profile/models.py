@@ -422,3 +422,62 @@ class ProfileMatcherShadow(Base):
         return (
             f"<ProfileMatcherShadow {self.system} {self.boxes_agree}/{self.boxes_seen}>"
         )
+
+
+class FillMap(Base):
+    """Spec 087 PR 6: what a box on a site asks for, as an AI page map
+    read it (a recipe), per user or shared. Never a value, never a page id.
+
+    ``scope``: the hiring system's id, or ``h:`` and a hash of the host.
+    ``fingerprint``: a hash of the box's kind, label, choices and section
+    (``fill_map.fingerprint``). A user's row is a card until they confirm it
+    (``confirmed``); then it replays with no AI call. ``rejected``: "Not
+    this", never offered again. ``fails``: writes that didn't hold (2 turn
+    the recipe off). A shared row (no user) counts the people whose maps
+    agree (``agree``) and keeps the sanitized ``label`` for the owner; it is
+    a card at 3 or more and fills only once the owner ``promoted`` it.
+    Rows expire after 30 days unused."""
+
+    __tablename__ = "fill_maps"
+    __table_args__ = (
+        Index(
+            "uq_fill_maps_mine",
+            "user_id",
+            "scope",
+            "fingerprint",
+            unique=True,
+            postgresql_where=_MINE,
+            sqlite_where=_MINE,
+        ),
+        Index(
+            "uq_fill_maps_shared",
+            "scope",
+            "fingerprint",
+            "key",
+            unique=True,
+            postgresql_where=_SHARED,
+            sqlite_where=_SHARED,
+        ),
+        Index("ix_fill_maps_scope_fingerprint", "scope", "fingerprint"),
+    )
+
+    id: Mapped[uuid.UUID] = _id()
+    user_id: Mapped[uuid.UUID | None] = _user(nullable=True, index=True)
+    scope: Mapped[str] = mapped_column(String(80), nullable=False)
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    key: Mapped[str] = mapped_column(String(40), nullable=False)
+    widget: Mapped[str] = mapped_column(String(24), nullable=False, default="unknown")
+    label: Mapped[str] = mapped_column(String(300), nullable=False, default="")
+    confirmed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    rejected: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    promoted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    agree: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    fails: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _updated()
+
+    def __repr__(self) -> str:
+        return f"<FillMap {self.scope} {self.key}>"

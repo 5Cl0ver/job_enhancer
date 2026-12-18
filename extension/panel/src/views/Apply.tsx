@@ -37,6 +37,7 @@ import { TypingCard } from "@/views/Typing";
 import { NextPage, StepModeAsk, StepModeChoice } from "@/views/StepMode";
 import { startPointing } from "@/views/Point";
 import { AnswerOnceCard, OnceFrom } from "@/components/AnswerOnceCard";
+import { MapCard } from "@/components/MapCard";
 import { usePanel, type FillAlready, type FillCheck, type FillEntry, type FillNeed, type FillStatus, type FillSuggestion, type Focus, type Presence, type SavedAnswer } from "@/lib/store";
 
 const SOURCE: Record<string, { label: string; tone: string }> = {
@@ -1645,6 +1646,7 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
       {asking && <UseAi need={need} tabId={tab.id!} />}
       {unsure && choosing && tab.id != null && <WhichIsThis need={need} tabId={tab.id} onDone={() => setChoosing(false)} />}
       <AnswerOnceCard need={need} tabId={tab.id} />
+      <MapCard need={need} tabId={tab.id} />
       {tap && <ChoicePicker options={choices} label={need.label} onPick={answer} />}
       {editing && !tap && (
         <Editor

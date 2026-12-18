@@ -495,6 +495,10 @@ async def export_data(
 
     meaning_pairs = await answer_once.export_rows(db, user.id)
     shared_votes = await shared_pairs.export_rows(db, user.id)
+    # Spec 087 PR 6: the user's AI page maps (keys and hashes, never a value).
+    from app.profile import fill_map
+
+    fill_maps = await fill_map.export_rows(db, user.id)
     # Spec 085 part C: the answers kept per past job.
     from app.services import work_follow_ups
 
@@ -787,6 +791,7 @@ async def export_data(
         "profile_matcher_shadow": shadow_reports,
         "profile_meaning_pairs": meaning_pairs,
         "shared_meaning_votes": shared_votes,
+        "fill_maps": fill_maps,
         # Spec 085 part C: "Reason for leaving" and the like, per past job.
         "work_follow_ups": follow_ups,
         "assistant_confirmations": [
