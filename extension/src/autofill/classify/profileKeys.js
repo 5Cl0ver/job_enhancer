@@ -9,7 +9,7 @@ import { HEARD_ABOUT, questionKind } from "./kinds.js";
 import { secretField } from "./secrets.js";
 import { readMeaning } from "./meaningLibrary.js";
 import { cleanQuestion } from "./question.js";
-import { countryIso, dialForms, dialOf, profileDial } from "./dial.js";
+import { countryIso, dialForms, dialOf, numberDial, profileDial } from "./dial.js";
 
 export { HEARD_ABOUT };
 
@@ -734,8 +734,15 @@ function phoneCountry(p) {
     const code = dialOf(p.phone_country);
     return code && code !== "1" ? [...dialForms(code, countryIso(p.phone_country)), String(p.phone_country)] : [p.phone_country];
   }
+  // A number written with another country's "+code" says its own country,
+  // whatever the home country: its code when known, else none (never the US one).
+  const phone = String(p.phone || "").trim();
+  if (phone.startsWith("+") && !phone.replace(/\D/g, "").startsWith("1")) {
+    const own = numberDial(phone);
+    return own ? dialForms(own, countryIso(p.country)) : [];
+  }
   if (usPhone(p)) return US_DIAL;
-  const code = String(p.phone || "").trim() ? profileDial(p) : "";
+  const code = phone ? profileDial(p) : "";
   return code ? dialForms(code, countryIso(p.country)) : [];
 }
 

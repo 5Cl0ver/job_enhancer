@@ -156,6 +156,15 @@ describe("T502 the phone code from the profile", () => {
     expect(homeDial(profileValues(PERSON, EMAIL))).toBe("1");
   });
 
+  it("a US home with a number written '+44 …' never gets the US code (the number's own code wins; an unknown one is none)", () => {
+    const expat = profileValues({ ...PERSON, phone: "+44 20 7946 0000" }, EMAIL);
+    expect(expat.phone_country[0]).toBe("United Kingdom (+44)");
+    expect(homeDial(expat)).toBe("44");
+    const unknown = profileValues({ ...PERSON, phone: "+7 495 555 0000" }, EMAIL);
+    expect(unknown.phone_country).toEqual([]);
+    expect(profileValues({ ...PERSON, phone: "+1 503 555 0142" }, EMAIL).phone_country[0]).toBe("United States of America (+1)");
+  });
+
   it("a phone box beside a picker showing the profile's +44 gets the national number (it was 'pick your code first')", () => {
     const doc = new Window().document;
     // The code picker as Recruitee draws it (085-E round 2): a button saying the country and its code.
@@ -328,6 +337,14 @@ describe("T506 every filled box is in the review", () => {
     const rows = reviewBoxes([now], deps({}, [{ id: "f2", field: old, entry: { value: "Harborview", source: "profile" } }]));
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ id: "f9", question: "City", source: "profile", value: "Harborview" });
+  });
+
+  it("a redrawn box's source goes only to a box showing what Job Catcher wrote, never to another box with the same question", () => {
+    const old = box("f2", "Job title", "Analyst", { el: { isConnected: false } });
+    const theirs = box("f7", "Job title", "Barista");
+    const redrawn = box("f9", "Job title", "Analyst");
+    const rows = reviewBoxes([theirs, redrawn], deps({}, [{ id: "f2", field: old, entry: { value: "Analyst", source: "profile" } }]));
+    expect(rows.map((r) => [r.id, r.source])).toEqual([["f7", null], ["f9", "profile"]]);
   });
 
   it("a filled box the scan no longer lists, still on the page, is listed from the box itself", () => {

@@ -90,8 +90,11 @@ export function reviewBoxes(fields, deps) {
     if (!id || seen.has(id) || !x.entry || !x.field) continue;
     seen.add(id);
     const q = clean(x.field.question, 200);
-    // Drawn anew: the same question, in a box nobody filled, takes its source.
-    const twin = q && out.find((r) => r.source == null && r.question === q && r.kind === clean(x.field.kind, 40));
+    // Drawn anew: the same question, in a box nobody filled that shows what
+    // Job Catcher wrote, takes its source (never another box with the same
+    // question holding the user's own answer: a repeated job's "Job title").
+    const wrote = clean(x.entry.value, VALUE_MAX);
+    const twin = q && wrote && out.find((r) => r.source == null && r.question === q && r.kind === clean(x.field.kind, 40) && same(r.value, wrote));
     if (twin) {
       const f = (fields || []).find((g) => String(g.id) === twin.id);
       if (f) Object.assign(twin, row(f, read(f), x.entry), { id: twin.id });
