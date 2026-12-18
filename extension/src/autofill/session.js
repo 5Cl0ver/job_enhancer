@@ -968,6 +968,11 @@ export function createSession(deps) {
     if (secretField(field)) return { ok: false, reason: "secret" };
     const snap = snapshot(field);
     const before = readField(field);
+    // Whose the box was when this write began: a box already the user's (a
+    // panel write over their earlier pick) is still put back to what they
+    // had; only a change they make DURING the write is left alone (089 review).
+    const wasUsers = !!userEdited(field.el);
+    const startedAt = Date.now();
     // A State / County list right after its Country was chosen (087 T501):
     // its choices first (a page fills it only once the country is set).
     const level = placeLevel(field);
@@ -1007,7 +1012,8 @@ export function createSession(deps) {
       // is left changed without a record and an Undo. Never over what the
       // user put there meanwhile (089: their own pick and their typed
       // "Who referred you?" were taken back to what the box held before).
-      if (readField(field) !== before && !userEdited(field.el)) await restore(field, snap).catch(() => {});
+      const theirsNow = (!wasUsers && userEdited(field.el)) || !!deps.userTouchedSince?.(field.el, startedAt);
+      if (readField(field) !== before && !theirsNow) await restore(field, snap).catch(() => {});
       // A list Chrome's own clicks reached (071 B) that won't go back to what
       // it showed: never said to be put back — "check this" on the page.
       if (triedTrusted && readField(field) !== before) return { ...res, ok: false, reason: "not_restored" };
