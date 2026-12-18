@@ -125,6 +125,8 @@ export function draftAction(need: FillNeed): boolean {
 // agreement, the site's own reading, rows to add, files.
 const NO_AI = new Set(["secret", "sensitive", "consent", "essay", "check_entry", "add_entries", "choose_files", "not_added", "never_fill", "confirm_sensitive", "other_person"]);
 const NO_AI_KINDS = new Set(["file", "password", "unknown", "unknown_choice", "section"]);
+// 090 FR-209: a tick box is an agreement or a pick, never a draft.
+const NO_USE_AI_KINDS = new Set([...NO_AI_KINDS, "checkbox"]);
 
 /**
  * "Use AI" (087 US8): any question row but an essay's (that one has "Write a
@@ -134,8 +136,11 @@ const NO_AI_KINDS = new Set(["file", "password", "unknown", "unknown_choice", "s
  * health, secrets, contact details, signatures). The app refuses them too.
  */
 export function aiAction(need: FillNeed): boolean {
-  if (draftAction(need) || NO_AI.has(need.reason) || NO_AI_KINDS.has(need.kind)) return false;
+  if (draftAction(need) || NO_AI.has(need.reason) || NO_USE_AI_KINDS.has(need.kind)) return false;
   if (need.personal !== false || need.only_you || need.own_ok) return false;
+  // 090 FR-209: a row that already offers the user's own answer (saved, kept or near) needs no AI.
+  if (need.saved || need.hint?.answer || need.choices?.length) return false;
+  // How the user heard, an acknowledgement ("Please double-check…"), pay, work rights…: the app's own list (090 FR-205).
   return !refusedForAi(need.label, CHOICE_KINDS.has(need.kind) ? need.options || [] : []);
 }
 

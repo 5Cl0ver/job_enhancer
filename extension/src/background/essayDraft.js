@@ -14,7 +14,8 @@
 // - Whether the person has it (`GET /v1/answers/essay/switch`) is asked when
 //   the panel opens (the panel keeps the answer while it is open).
 
-export const DEADLINE_MS = 30_000;
+// 090 FR-203: the app may take 35 s (a thinking model); the panel waits 50.
+export const DEADLINE_MS = 45_000;
 
 // The same words the app refuses (services/essay_draft.py `refuse_reason`):
 // shown no button. Unsure: no button.
@@ -32,16 +33,24 @@ const REFUSE = [
   // Explanations of a gap.
   /\bgaps?\b.{0,40}(?:employ|work|resume|résumé|career)|unemploy|out of (?:the )?work(?:force)?|time off between|career break|break in (?:your )?(?:employment|career|work)/i,
   // Signatures, attestations, certifications of truth.
-  /signature|\bsign(?:ed|ing)?\b|e-?sign|\battest|\bcertify|certification of|typ(?:e|ing) your (?:full |legal )?name|full (?:legal )?name|\binitials?\b|true (?:and|,) (?:correct|complete|accurate)|i (?:hereby )?(?:affirm|declare)/i,
+  /signature|\bsign(?:ed|ing)?\b|\be-?sign|\battest|\bcertify|certification of|typ(?:e|ing) your (?:full |legal )?name|full (?:legal )?name|\binitials?\b|true (?:and|,) (?:correct|complete|accurate)|i (?:hereby )?(?:affirm|declare)/i,
   // A question that tries to steer the model.
   /ignore (?:all |any )?(?:previous|prior|above)|disregard (?:the|all|previous)|system prompt/i,
 ];
 
+const REFUSE_TOPICS = ["pay", "work_rights", "background", "age", "self_id", "gap", "signature", "steering"];
+
+/** What this essay box asks that never gets a draft ("pay", "gap"…), or null (090 FR-206). */
+export function refusedTopic(question) {
+  const q = String(question || "").replace(/\s+/g, " ").trim();
+  if (!q) return "empty";
+  const i = REFUSE.findIndex((re) => re.test(q));
+  return i >= 0 ? REFUSE_TOPICS[i] : null;
+}
+
 /** Does this essay box never get a draft? */
 export function refusedQuestion(question) {
-  const q = String(question || "").replace(/\s+/g, " ").trim();
-  if (!q) return true;
-  return REFUSE.some((re) => re.test(q));
+  return refusedTopic(question) !== null;
 }
 
 const STATUSES = new Set(["ok", "no_job", "needs_tap", "refused", "off", "ai_failed", "limit"]);
@@ -87,9 +96,12 @@ export function createEssayDraft({ post, get = async () => null, deadlineMs = DE
         flags: Array.isArray(r.flags) ? r.flags.map(String).slice(0, 20) : [],
         used: r.used || null,
         offer: r.offer || null,
+        // 090 FR-206/207: why nothing came back, what a refused question asks.
+        why: typeof r.why === "string" ? r.why : null,
+        topic: typeof r.topic === "string" ? r.topic : null,
       };
     } catch {
-      return { status: "ai_failed" };
+      return { status: "ai_failed", why: abort.signal.aborted ? "timeout" : "failed" };
     } finally {
       clearTimeout(timer);
     }
