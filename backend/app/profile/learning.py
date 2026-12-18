@@ -49,6 +49,9 @@ WEAK_SCORE = 0.50  # FR-8: a card under this likeness is a weak link
 SOFT_MIN_CHARS = 4  # "more than 3 characters"
 _YES_NO = frozenset({"yes", "no", "true", "false", "y", "n", "n/a", "na", "none"})
 _SPACE = re.compile(r"\s+")
+# A box nothing offered may be raised: #264's "rules" / "ai_off", or the
+# 087 rules engine's "no_match" (never its "skipped" or "empty").
+_OPEN = frozenset({"rules", "ai_off", "no_match"})
 
 
 def _norm(v: object) -> str:
@@ -343,8 +346,8 @@ async def raise_misses(db, user_id: uuid.UUID, page, picked: dict) -> None:
         got = picked.get(b.id)
         if got is not None and got[0] != "none":
             continue
-        if got is not None and got[1] != "rules" and got[1] != "ai_off":
-            continue  # vetoed or called sensitive: nothing
+        if got is not None and got[1] not in _OPEN:
+            continue  # vetoed, called sensitive or skipped: nothing
         open_boxes.append(b)
     if not open_boxes or not page.rows:
         return

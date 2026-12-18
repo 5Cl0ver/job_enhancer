@@ -843,6 +843,48 @@ async def _pairs(db, user_id: uuid.UUID) -> dict[tuple[str, str], tuple[str, str
     return {(r.cleaned_question, r.field_key): (r.verdict, r.by) for r in rows}
 
 
+async def _engine_links(
+    db, user_id: uuid.UUID, pairs: dict[tuple[str, str], tuple[str, str]]
+) -> dict[tuple[str, str], tuple[str, str]]:
+    """The pairs the rules engine reads (route (d) fills on ``same`` by
+    ``you``). 087 PR 4 keeps ``same`` by ``you`` on a weak pair waiting for
+    its second site and on one the user changed after a fill (card-only);
+    neither is a link. Only a wording the user's own tap linked to that very
+    field is, and a card-only pair never is."""
+    if not any(v == ("same", "you") for v in pairs.values()):
+        return pairs
+    linked = {
+        (c, f)
+        for c, f in (
+            await db.execute(
+                select(ProfileWording.cleaned, ProfileWording.field_key).where(
+                    ProfileWording.user_id == user_id,
+                    ProfileWording.linked_by == "you",
+                )
+            )
+        ).all()
+    }
+    card_only = {
+        (c, f)
+        for c, f in (
+            await db.execute(
+                select(
+                    ProfileMeaningPair.cleaned_question, ProfileMeaningPair.field_key
+                ).where(
+                    ProfileMeaningPair.user_id == user_id,
+                    ProfileMeaningPair.card_only.is_(True),
+                )
+            )
+        ).all()
+    }
+    weak = {
+        k
+        for k, v in pairs.items()
+        if v == ("same", "you") and (k not in linked or k in card_only)
+    }
+    return {k: ("same", "card") if k in weak else v for k, v in pairs.items()}
+
+
 def _display(answer: read.Answer) -> tuple[str, list[str] | None]:
     v = answer.value
     if isinstance(v, list):
@@ -924,7 +966,8 @@ async def _page(
         shorts[b.id] = s
     page = _Page(boxes, rows, pairs, shorts, early, companies, company_key, owned_job)
     if engine:
-        page.engine = _engine(entry, wide, boxes, page, company, now)
+        links = await _engine_links(db, user.id, pairs)
+        page.engine = _engine(entry, wide, boxes, page, company, now, links)
         for b_id, (d, _p) in page.engine.items():
             if (
                 d.outcome != "none"
@@ -941,6 +984,7 @@ def _engine(
     page: _Page,
     company: str | None,
     now: datetime | None,
+    links: dict[tuple[str, str], tuple[str, str]],
 ) -> dict[str, tuple[Any, Past]]:
     """The rules engine (087 PR 2) over every own past question that may be
     offered here; readings and the BM25 index kept with the user's cache
@@ -984,7 +1028,7 @@ def _engine(
         aa.Page(
             company=company or "",
             company_key=page.company_key,
-            links=page.pairs,
+            links=links,
             now=now,
         ),
         readings=readings,

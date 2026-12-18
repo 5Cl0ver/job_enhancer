@@ -621,7 +621,71 @@ async def test_the_fill_record_keeps_the_new_sources(client, db_session, source)
 
 
 async def test_a_card_says_its_likeness(client, on, db_session):
-    await teach(db_session, on, "Are you open to working weekends?", "Yes")
-    got = await rules(client, box("b1", "Are you open to working on weekends?"))
+    # A pair the rules card (087 PR 2's engine fills "working weekends" /
+    # "working on weekends" by the catalog now).
+    await teach(
+        db_session, on, "Are you comfortable with a team-based work environment?", "Yes"
+    )
+    got = await rules(
+        client, box("b1", "Are you comfortable in a team-based office environment?")
+    )
     assert got["b1"]["decision"] == "card"
     assert 0.6 <= got["b1"]["score"] <= 1.0
+
+
+# ── Rebase onto 087 PR 2: the rules engine's route (d) reads PR 4's links ──
+TEAM = "Are you comfortable with a team-based work environment?"
+TEAM_NEW = "Are you comfortable in a team-based office environment?"
+
+
+async def test_the_engine_never_fills_a_weak_link_before_its_second_site(
+    client, on, db_session
+):
+    key = await teach(db_session, on, TEAM, "Yes")
+    assert (await rules(client, box("b1", TEAM_NEW)))["b1"]["decision"] == "card"
+    body = dict(question=TEAM_NEW, field_key=key, verdict="same", by="you")
+    first = await say(client, site=SITE_B, from_ai=True, **body)
+    assert first["linked"] is False
+    # One tap on an AI card: still a card, never a fill (FR-8).
+    assert (await rules(client, box("b1", TEAM_NEW)))["b1"]["decision"] == "card"
+    second = await say(client, site=SITE_A, from_ai=True, **body)
+    assert second["linked"] is True
+    assert (await rules(client, box("b1", TEAM_NEW)))["b1"]["decision"] == "fill"
+
+
+async def test_the_engine_never_fills_a_link_the_user_edited(client, on, db_session):
+    key = await teach(db_session, on, TEAM, "Yes")
+    out = await say(
+        client, question=TEAM_NEW, field_key=key, verdict="same", by="you", score=0.9
+    )
+    assert out["linked"] is True
+    assert (await rules(client, box("b1", TEAM_NEW)))["b1"]["decision"] == "fill"
+    r = await client.post(EDITED, json={"question": TEAM_NEW})
+    assert r.json()["card_only"] == 1
+    # Changed after a fill: card-only from now on (US3).
+    got = (await rules(client, box("b1", TEAM_NEW)))["b1"]
+    assert got["decision"] == "card" and got["field_key"] == key
+
+
+@pytest.mark.parametrize("ctx", [{"hidden": True}, {"repeatable": True}])
+async def test_a_learned_link_never_raises_a_box_the_engine_skips(
+    client, on, db_session, ctx
+):
+    key = await teach(db_session, on, REMOTE, PLACES, kind="text", options=None)
+    assert (await typed(client, REMOTE_NEW, PLACES))["soft"] is True
+    assert (await pair(db_session, on.id, REMOTE_NEW, key)).soft is True
+    b = box("b1", REMOTE_NEW, kind="text", options=()) | {"ctx": ctx}
+    assert (await rules(client, b))["b1"]["decision"] == "none"
+
+
+@pytest.mark.parametrize("ctx", [{"hidden": True}, {"repeatable": True}])
+async def test_a_card_only_link_never_raises_a_box_the_engine_skips(
+    client, on, db_session, ctx
+):
+    key = await teach(db_session, on, RELOCATE, "Yes")
+    await say(client, question=MOVE, field_key=key, verdict="same", by="you", score=0.9)
+    await client.post(EDITED, json={"question": MOVE})
+    assert (await rules(client, box("b1", MOVE)))["b1"]["decision"] == "card"
+    assert (await rules(client, box("b1", MOVE) | {"ctx": ctx}))["b1"][
+        "decision"
+    ] == "none"
