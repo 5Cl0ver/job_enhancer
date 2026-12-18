@@ -675,6 +675,8 @@ const DROP_NAME = /drop(?![\s_-]?down)/i;
 const namedBy = (n, re) => re.test(n.getAttribute?.("data-automation-id") || "") || re.test(n.getAttribute?.("class") || "");
 const isZone = (n) => n.tagName === "LABEL" || namedBy(n, ZONE_NAME);
 const isDropZone = (n) => namedBy(n, DROP_NAME);
+// A component that draws the drop zone itself (SmartRecruiters' spl-dropzone, 089).
+const hostZone = (n) => !!n.tagName?.includes("-") && !!shadowOf(n) && ZONE_NAME.test(n.tagName);
 // Workable's résumé box (069 C) says only "Import resume from" (Dropbox,
 // Google Drive) and "or drag and drop here", its file input hidden inside.
 const UPLOAD_WORDS =
@@ -688,10 +690,21 @@ const UPLOAD_WORDS =
  * beside it in the upload card: either way the drop zone is the box.
  */
 export function uploadZone(el, visible = isVisible) {
-  let node = el.parentElement;
-  for (let depth = 0; node && depth < 4; depth++, node = node.parentElement) {
-    if (node.querySelectorAll("input[type=file]").length > 1) break;
-    if (isZone(node)) {
+  // Out of a component's shadow root to its host (089: SmartRecruiters draws
+  // each box inside its own drop-zone component, the input hidden in it).
+  const up = (n) => n.parentElement || n.parentNode?.host || null;
+  const inShadow = !!el.getRootNode && el.getRootNode() !== el.ownerDocument;
+  const files = (n) => {
+    if (!inShadow) return n.querySelectorAll("input[type=file]").length;
+    const all = allElements(n);
+    const own = shadowOf(n);
+    if (own) allElements(own, shadowOf, all);
+    return all.filter((x) => x.matches?.("input[type=file]")).length;
+  };
+  let node = up(el);
+  for (let depth = 0; node && depth < 4; depth++, node = up(node)) {
+    if (files(node) > 1) break;
+    if (isZone(node) || hostZone(node)) {
       // An upload card around the input: its own drop zone is the box.
       const drop = isDropZone(node) ? node : [...node.querySelectorAll("*")].find(isDropZone);
       return drop || node;
@@ -703,6 +716,12 @@ export function uploadZone(el, visible = isVisible) {
     );
     if (button) return node;
   }
+  // A box with no zone around it but its own label shown (089: a "Upload
+  // CV" label for a hidden input): the label is where a person clicks.
+  const id = el.id;
+  const root = el.getRootNode?.();
+  const label = id && root?.querySelector ? root.querySelector(`label[for="${esc(id)}"]`) : null;
+  if (label && visible(label)) return label;
   return null;
 }
 

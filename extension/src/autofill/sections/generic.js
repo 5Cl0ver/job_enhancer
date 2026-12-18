@@ -138,6 +138,14 @@ export function listAddOnly(doc, data, ctx) {
     if (countBlocks(list, kind, ctx.ways) > 0) continue;
     const btn = addOnlyControl(doc, kind);
     if (!btn) continue;
+    // Whose résumé this application uses isn't chosen yet (085 C, no tap):
+    // no résumé's jobs or schools here, but never silent about the section
+    // (089, Breezy's "Add Position"): the user is told how to have it filled.
+    if (!count && ctx.held && ctx.workOn) {
+      ctx.leave(sectionCard(btn, kind), "add_entries", `Choose whose résumé this application uses in the panel, then fill again: its ${kind === "job" ? "jobs" : "schools"} go in here.`);
+      n++;
+      continue;
+    }
     if (!count) {
       if (ctx.held || !addOnlyRequired(btn, kind)) continue;
       ctx.leave(sectionCard(btn, kind), "add_entries", `Your résumé lists no ${kind === "job" ? "job" : "school"}. Add yours with the site's Add button.`);

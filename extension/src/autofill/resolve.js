@@ -10,10 +10,11 @@ import { STANDING_KINDS, questionKind } from "./classify/kinds.js";
 import { isCatchAll } from "./profile/values.js";
 import { SECRET_NOTE, secretAnswer, secretField, withoutSecrets } from "./classify/secrets.js";
 import { isTiesQuestion, otherCountry } from "./classify/choiceSafety.js";
-import { HEARD_NOTE, OTHER_COUNTRY, followUpAnswer, gate } from "./classify/precedence.js";
-import { heardPick, statusPick } from "./classify/meaningLibrary.js";
+import { HEARD_NOTE, OTHER_COUNTRY, followUpAnswer, gate, isMoneyBox } from "./classify/precedence.js";
+import { askedCurrency, askedUnit, payAmount } from "./classify/pay.js";
+import { companySitePick, heardPick, statusPick } from "./classify/meaningLibrary.js";
 import { yesTick } from "./classify/question.js";
-import { isCompoundQuestion, isHealthQuestion, meaningKeyFor } from "./classify/learnMeaning.js";
+import { isCompoundQuestion, isHealthQuestion, meaningKeyFor, numbersIn } from "./classify/learnMeaning.js";
 
 const COMPOUND_NOTE = "It asks two things at once: yours to answer.";
 const HELP_CHOICES_NOTE = "Its choices ask about accommodation: yours to answer.";
@@ -321,6 +322,57 @@ function learnedAny(field, copy, profileKey) {
   return null;
 }
 
+// ---- The same question on another site, as a card (089) --------------------
+
+// Working from an office: "Are you able to commute 5 days a week to the
+// Woodbury office?", "willing to work from our New York Office 5 days a week",
+// "This role is hybrid, 3 days in office".
+const ON_SITE =
+  /\b(on-?site|in[- ]office|in[- ]person|hybrid|commut(e|able|ing))\b|\b(work|working|report|reporting|be) (from|in|at|to|into) (our|the|an?|its)?\s*([\w.'-]+\s+){0,4}office\b|\boffice\b[^?]{0,40}\bdays?\b|\bdays?\b[^?]{0,40}\boffice\b/i;
+
+// What they earn now, never what they ask for.
+const NOW_PAY = /\b(current(ly)?|present|last|previous|prior|most recent)\b/i;
+
+/**
+ * The user's answer to the same question on another site, OFFERED on this
+ * box's card (never filled): working from an office (the same number of days,
+ * when it says), or pay (the same unit and currency: never an hourly amount
+ * for a yearly box). Only one that this box can take. Null when none.
+ */
+function sameMeaningOffer(field, copy, key) {
+  const q = String(field.question || "");
+  const money = key === "desired_salary" || isMoneyBox(field);
+  const office = !money && ON_SITE.test(q) && !/\bremote\b/i.test(q);
+  if (!money && !office) return null;
+  const unit = askedUnit(q);
+  const cur = (c) => (c === "USD" ? "" : c);
+  const fits = (a) => {
+    const t = String(a.question_text || "");
+    if (!t) return false;
+    if (office) return ON_SITE.test(t) && !/\bremote\b/i.test(t) && numbersIn(t).join() === numbersIn(q).join();
+    if (!isMoneyBox({ question: t, kind: "text" })) return false;
+    if (askedUnit(t) !== unit || cur(askedCurrency(t)) !== cur(askedCurrency(q))) return false;
+    // What they earn now is not what they ask for.
+    if (NOW_PAY.test(t) !== NOW_PAY.test(q)) return false;
+    const n = payAmount(a.answer);
+    // A yearly box takes a yearly amount, an hourly one an hourly amount.
+    return n != null && (unit === "hourly" ? n < 1000 : unit === "" ? n >= 1000 : true);
+  };
+  const found = withoutSecrets(copy.answers)
+    .filter((a) => String(a?.answer ?? "").trim() && fits(a))
+    .sort((a, b) => String(b.last_used_at || b.updated_at || "").localeCompare(String(a.last_used_at || a.updated_at || "")))[0];
+  if (!found) return null;
+  const answer = String(found.answer).trim();
+  // A list must have the answer as one of its own choices.
+  const options = (field.options || []).filter((o) => o?.label);
+  if (CHOICE_KINDS.has(field.kind) && options.length) {
+    const i = matchOption(answer, options, { strict: true });
+    if (i < 0) return null;
+    return { offer: options[i].label, hint: { how: "near", answer: options[i].label, question: String(found.question_text || ""), same: false } };
+  }
+  return { offer: answer, hint: { how: "near", answer, question: String(found.question_text || ""), same: false } };
+}
+
 /**
  * A phone number without its country code, for a box beside a code picker:
  * "+1 (555) 010-2345" → "(555) 010-2345", "15550102345" → "5550102345".
@@ -504,16 +556,16 @@ function checked(field, copy, d) {
  * saved answer" put another job's board on a job found on the company's own site).
  */
 function heardAnswer(field, copy) {
-  if (copy.foundOn) return heardFill(field, copy.foundOn);
+  if (copy.foundOn) return heardFill(field, copy.foundOn, {}, copy.company);
   // Not known (spec 057): the profile's own "How did you hear" answer, as
   // "check this" — it may be another job's source.
   const mine = String((copy.values?.how_heard || [])[0] || "").trim();
-  if (mine) return heardFill(field, mine, { check: HEARD_CHECK });
+  if (mine) return heardFill(field, mine, { check: HEARD_CHECK }, copy.company);
   // The user's last answer to it, remembered everywhere (079 C7): never
   // filled (another job's source), but its card says "Asked before" with
   // that answer one tap away — never "New question" — when this box can take it.
   const kept = (copy.answers || []).find((a) => a?.question_key === "@how_heard" && String(a.answer || "").trim());
-  const again = kept ? keptHeard(field, String(kept.answer).trim()) : "";
+  const again = kept ? keptHeard(field, String(kept.answer).trim(), copy) : "";
   if (again) return { skip: "unknown", key: "how_heard", note: HEARD_NOTE, hint: { how: "kept", answer: again, question: String(kept.question_text || "") } };
   // None this box can take (or its list shows only when opened): still never
   // filled, but the earlier answer is said beside it (080 B3: signed out,
@@ -522,11 +574,16 @@ function heardAnswer(field, copy) {
 }
 
 /** The earlier "How did you hear" answer as this box would take it: a list's own choice for it, or "" (none fits). */
-function keptHeard(field, answer) {
+function keptHeard(field, answer, copy) {
   if (!CHOICE_KINDS.has(field.kind)) return answer;
   const options = (field.options || []).filter((o) => o?.label);
-  if (!options.length) return "";
-  const i = heardPick(answer, options, matchOption);
+  // A list drawn only when opened (Greenhouse's): the earlier answer is
+  // still offered on its card (089), and a tap looks for it in the list —
+  // never filled by itself.
+  if (!options.length) return field.kind === "combobox" ? answer : "";
+  let i = heardPick(answer, options, matchOption);
+  // "Company website" on a list that says "Weston website" (089).
+  if (i < 0) i = companySitePick(answer, options, copy?.company || "");
   return i >= 0 ? options[i].label : "";
 }
 
@@ -538,13 +595,14 @@ export const HEARD_CHECK = "Where you found this job isn't known here: this is y
  * (meaningLibrary.js heardPick); a drawn list picks it once shown. None
  * fits: the user's. `heard` marks the only answer the gate lets through.
  */
-function heardFill(field, source, extra = {}) {
+function heardFill(field, source, extra = {}, company = "") {
   const base = { source: "profile", key: "how_heard", heard: true, ...extra };
   if (!CHOICE_KINDS.has(field.kind)) return { values: [source], ...base };
   const options = (field.options || []).filter((o) => o?.label);
   // (A box you type in searches for the source itself: a chooser would stop the typing.)
   if (!options.length) return field.kind === "combobox" ? { values: [source], ...base, ...(typedBox(field) ? {} : { pick: (opts) => heardPick(source, opts, matchOption) }) } : { skip: "unknown", key: "how_heard", note: HEARD_NOTE };
-  const i = heardPick(source, options, matchOption);
+  let i = heardPick(source, options, matchOption);
+  if (i < 0) i = companySitePick(source, options, company || "");
   return i >= 0 ? { values: [options[i].label], ...base } : { skip: "unknown", key: "how_heard", note: HEARD_NOTE };
 }
 
@@ -813,6 +871,10 @@ function decide(field, copy) {
   if (kind === "education_level" && (copy.values?.degree || []).length) return { values: copy.values.degree, source: "profile", key: "degree" };
   // A near wording's answer is only offered — with the question it answered, for the quick card's hint (spec 060 B).
   const offer = learned?.tier === "offer" ? { offer: learned.answer, hint: { how: "near", answer: String(learned.answer), question: String(learned.question_text || ""), same: sameWords(String(field.key || "").split(" "), String(learned.question_key || "").split(" ")) } } : {};
+  // The same question asked on another site (089: in-office days, pay):
+  // offered on its card, never filled.
+  const same = offer.offer ? null : sameMeaningOffer(field, copy, key);
+  if (same) return { skip: key ? "no_data" : "unknown", ...(key ? { key } : {}), ...same };
   if (key) return { skip: "no_data", key, ...offer };
   // A phone extension the profile has no place for: an optional one is left
   // empty quietly, never "Needs you" (spec 053).

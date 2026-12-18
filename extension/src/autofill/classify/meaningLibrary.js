@@ -304,6 +304,35 @@ const BOARD_OPTION = /\b(job ?boards?|job (search )?(sites?|websites?|engines?)|
 const SOCIAL_OPTION = /\bsocial (media|network(ing)?)\b/i;
 const NOT_BOARD_OPTION = /\bcompany|\bour\b|\bcareers? (site|page|website)|\bemployee|\breferr|\bagency|\brecruiter/i;
 
+// The company's own site, however the user said it ("Company website",
+// "Company", "Careers page") and however a list words it ("Company Website",
+// "Our careers page", "Weston website": the company's own name).
+const COMPANY_SITE = /^\W*(the )?(company|employer|corporate|careers?)( ?'?s)?( own)?( (web ?site|site|careers?( page| site| website)?|page|portal))?\W*$/i;
+const COMPANY_SITE_OPTION = /\b(company|corporate|employer)('?s)?( own)? (web ?site|site|careers?|page|portal)\b|\bcareers? (page|site|website|portal|section)\b|\bour (web ?site|site|careers?)\b/i;
+const SITE_WORD = /\b(web ?site|site|careers?|page|portal)\b/i;
+
+/**
+ * The one choice that is the company's own site, for a source that means it
+ * (089: "Company website" on a list that says "Weston website"). -1 when the
+ * source isn't the company's site, or none or several choices fit.
+ * @param {string} source
+ * @param {Array<{label: string}>} options
+ * @param {string} [company] this application's company, when known
+ */
+export function companySitePick(source, options, company = "") {
+  if (!COMPANY_SITE.test(String(source ?? "").trim()) || !options?.length) return -1;
+  const words = (t) => String(t ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const name = words(company).split(" ").filter((w) => w.length >= 3 && !/^(inc|llc|ltd|corp|the|and|group|company)$/.test(w))[0] || "";
+  const hits = options
+    .map((o, k) => {
+      const l = String(o?.label ?? "");
+      if (COMPANY_SITE_OPTION.test(l)) return k;
+      return name && SITE_WORD.test(l) && ` ${words(l)} `.includes(` ${name} `) ? k : -1;
+    })
+    .filter((k) => k >= 0);
+  return hits.length === 1 ? hits[0] : -1;
+}
+
 /**
  * "How did you hear about us?" by meaning (spec 057): the source itself when
  * the list has it; else, for a job board, the list's one "Job Board" /
