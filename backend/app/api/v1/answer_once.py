@@ -19,6 +19,11 @@ page's list, and undo.
 
 GET / PUT /v1/answers/answer-once/switch — the switch (``off`` / ``pilot`` /
 ``on``, ``ai``); PUT is admin only.
+
+GET / PUT /v1/answers/answer-anywhere/switch — spec 087 PR 2's rules engine
+(``AppSetting`` ``answer_anywhere``, same shape; ``pilot`` by default: the
+owner only). With it on, phase 1 may FILL (``app.profile.answer_anywhere``);
+off, answer once gives #264's cards exactly as before. PUT is admin only.
 """
 
 import uuid
@@ -33,6 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.middleware.auth import get_current_user, get_user_or_pass, require_admin
 from app.models.user import User
+from app.profile import answer_anywhere as aa
 from app.profile import answer_once as svc
 from app.profile import answer_once_switch as sw
 from app.profile import switch as store_switch
@@ -42,6 +48,21 @@ router = APIRouter()
 _limiter = Limiter(key_func=rate_limit_key)
 
 
+class CtxIn(BaseModel):
+    """What the page says about a box (087 T209, Job Catcher's
+    ``boxContext.js``): words of the page, never a value."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    section: str = Field(default="", max_length=120)
+    row: int | None = Field(default=None, ge=0, le=50)
+    repeatable: bool = False
+    hidden: bool = False
+    autocomplete: str = Field(default="", max_length=60)
+    dial: bool = False
+    neighbours: list[str] = Field(default_factory=list, max_length=4)
+
+
 class BoxIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -49,6 +70,7 @@ class BoxIn(BaseModel):
     question: str = Field(min_length=1, max_length=svc.WORDING_CHARS)
     kind: str = Field(default="text", max_length=20)
     options: list[str] = Field(default_factory=list, max_length=40)
+    ctx: CtxIn | None = None
 
 
 class AnswerOnceIn(BaseModel):
@@ -81,18 +103,37 @@ async def answer_once_ai(
     return await _phase(db, user, body, svc.run)
 
 
+ENGINE_KEY = "answer_anywhere"
+
+
+def _ctx(c: CtxIn | None) -> aa.Ctx:
+    if c is None:
+        return aa.Ctx()
+    return aa.Ctx(
+        section=" ".join(c.section.split())[:120],
+        row=c.row,
+        repeatable=c.repeatable,
+        hidden=c.hidden,
+        autocomplete=c.autocomplete.strip().lower()[:60],
+        dial=c.dial,
+        neighbours=tuple(" ".join(n.split())[:80] for n in c.neighbours[:4]),
+    )
+
+
 async def _phase(db, user: User, body: AnswerOnceIn, run) -> dict:
     # Read at every call (087): admin's switch or the AI kill takes effect
     # between a page's two calls.
     state = await sw.state_for(db, user)
     if not state["on"] or not await store_switch.uses_store(db, user):
         return {"on": False, "ai": "off", "past": 0, "boxes": []}
+    engine = (await sw.state_for(db, user, key=ENGINE_KEY))["on"]
     boxes = [
         svc.Box(
             id=b.id,
             question=b.question,
             kind=b.kind,
             options=tuple(o[:120] for o in b.options if o and o.strip()),
+            ctx=_ctx(b.ctx),
         )
         for b in body.boxes
     ]
@@ -103,6 +144,7 @@ async def _phase(db, user: User, body: AnswerOnceIn, run) -> dict:
         saved_job_id=body.saved_job_id,
         company=body.company,
         ai_on=state["ai"],
+        engine=engine,
     )
     return {
         "on": True,
@@ -209,3 +251,49 @@ async def put_answer_once_switch(
     )
     await db.commit()
     return {"setting": setting}
+
+
+class EngineSwitchIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["off", "pilot", "on"] | None = None
+    pilot_users: list[uuid.UUID] | None = Field(None, max_length=sw.MAX_PILOT_USERS)
+
+
+@router.get("/answer-anywhere/switch")
+async def get_answer_anywhere_switch(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Is the 087 rules engine on for this user; the setting itself for admin."""
+    out = {"on": (await sw.state_for(db, user, key=ENGINE_KEY))["on"]}
+    if user.role == "admin":
+        full = await sw.setting(db, key=ENGINE_KEY)
+        out["setting"] = {"mode": full["mode"], "pilot_users": full["pilot_users"]}
+    return out
+
+
+@router.put("/answer-anywhere/switch")
+async def put_answer_anywhere_switch(
+    body: EngineSwitchIn,
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    pilot = None
+    if body.pilot_users is not None:
+        pilot = list(dict.fromkeys(body.pilot_users))
+        found = set(
+            await db.scalars(
+                select(User.id).where(User.id.in_(pilot), User.deleted_at.is_(None))
+            )
+        )
+        if len(found) != len(pilot):
+            raise HTTPException(status_code=422, detail={"code": "UNKNOWN_USER"})
+    full = await sw.set_setting(
+        db,
+        mode=body.mode,
+        pilot_users=[str(u) for u in pilot] if pilot is not None else None,
+        key=ENGINE_KEY,
+    )
+    await db.commit()
+    return {"setting": {"mode": full["mode"], "pilot_users": full["pilot_users"]}}

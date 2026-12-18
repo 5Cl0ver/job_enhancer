@@ -1,0 +1,926 @@
+{
+ "version": "087.1",
+ "lang": "en",
+ "note": "Spec 087 rules engine word knowledge (answer_anywhere.read). Adds to concepts_en.json (read only); a phrase here wins on a clash. Written from how hiring systems word questions; never built from users data or the eval set.",
+ "concepts": {
+  "first": [
+   "first name",
+   "given name",
+   "forename",
+   "first"
+  ],
+  "last": [
+   "last name",
+   "surname",
+   "family name",
+   "last"
+  ],
+  "middle": [
+   "middle name",
+   "middle initial",
+   "middle"
+  ],
+  "fullname": [
+   "full name",
+   "full legal name",
+   "your name",
+   "name as it appears"
+  ],
+  "preferredname": [
+   "preferred name",
+   "preferred first name",
+   "nickname",
+   "goes by",
+   "go by",
+   "like us to call you",
+   "like to be called",
+   "prefer to be called",
+   "name you prefer",
+   "name you d prefer",
+   "name youd prefer",
+   "call you"
+  ],
+  "email": [
+   "email address",
+   "e mail address",
+   "e mail",
+   "email",
+   "mail address"
+  ],
+  "phone": [
+   "phone number",
+   "telephone number",
+   "contact number",
+   "mobile number",
+   "cell phone number",
+   "cell number",
+   "mobile phone",
+   "cell phone",
+   "phone",
+   "telephone",
+   "mobile",
+   "cell",
+   "cellphone"
+  ],
+  "street": [
+   "street address",
+   "address line 1",
+   "address 1",
+   "address1",
+   "street",
+   "address"
+  ],
+  "line2": [
+   "address line 2",
+   "address 2",
+   "address2",
+   "apartment",
+   "suite",
+   "apt",
+   "unit"
+  ],
+  "city": [
+   "city",
+   "town",
+   "municipality",
+   "locality"
+  ],
+  "state": [
+   "state province",
+   "state or province",
+   "state",
+   "province",
+   "region"
+  ],
+  "postal": [
+   "postal",
+   "postal code",
+   "zip code",
+   "zip postal code",
+   "zip",
+   "postcode",
+   "post code"
+  ],
+  "country": [
+   "country of residence",
+   "country",
+   "nation"
+  ],
+  "countrycode": [
+   "country code",
+   "dial code",
+   "calling code"
+  ],
+  "location": [
+   "current location",
+   "location",
+   "where are you based",
+   "based",
+   "where do you live",
+   "where do you currently live",
+   "where are you located",
+   "where are you currently located",
+   "live in",
+   "currently live",
+   "reside",
+   "currently reside",
+   "city and state",
+   "city and country",
+   "city state"
+  ],
+  "linkedin": [
+   "linkedin profile url",
+   "linkedin profile",
+   "linkedin url",
+   "linkedin"
+  ],
+  "github": [
+   "github profile",
+   "github url",
+   "github"
+  ],
+  "website": [
+   "personal website",
+   "portfolio website",
+   "portfolio url",
+   "portfolio",
+   "website url",
+   "website",
+   "personal site",
+   "personal url",
+   "web site"
+  ],
+  "twitter": [
+   "twitter profile",
+   "twitter handle",
+   "twitter",
+   "x profile",
+   "x twitter",
+   "x com"
+  ],
+  "url": [
+   "url",
+   "link",
+   "profile",
+   "handle"
+  ],
+  "authorize": [
+   "legally authorized",
+   "legally authorised",
+   "authorized",
+   "authorised",
+   "authorization",
+   "authorisation",
+   "eligible",
+   "eligibility",
+   "legally permitted",
+   "permitted",
+   "right to work",
+   "legal right",
+   "legally entitled",
+   "entitled",
+   "allowed"
+  ],
+  "sponsor": [
+   "visa sponsorship",
+   "immigration sponsorship",
+   "employer sponsorship",
+   "sponsorship",
+   "sponsor",
+   "sponsored",
+   "visa support",
+   "h 1b",
+   "h1b",
+   "work visa",
+   "immigration support",
+   "immigration case",
+   "visa status"
+  ],
+  "citizen": [
+   "citizenship",
+   "citizen",
+   "national",
+   "nationality"
+  ],
+  "clearance": [
+   "security clearance",
+   "clearance"
+  ],
+  "pay": [
+   "hourly rate",
+   "pay rate",
+   "rate of pay",
+   "salary",
+   "compensation",
+   "pay",
+   "wage",
+   "wages",
+   "remuneration",
+   "base pay",
+   "ote",
+   "ctc"
+  ],
+  "expected": [
+   "expected",
+   "expectation",
+   "expectations",
+   "desired",
+   "target",
+   "requirement",
+   "requirements",
+   "looking for",
+   "asking"
+  ],
+  "start": [
+   "when are you available",
+   "earliest available start date",
+   "earliest start date",
+   "start date",
+   "date available",
+   "available start date",
+   "availability date",
+   "when can you start",
+   "when could you start",
+   "available to start",
+   "date of availability",
+   "able to start",
+   "start",
+   "availability",
+   "commence"
+  ],
+  "notice": [
+   "notice period",
+   "notice"
+  ],
+  "relocate": [
+   "relocate",
+   "relocation",
+   "relocating",
+   "move"
+  ],
+  "travel": [
+   "travel",
+   "travelling",
+   "traveling",
+   "travels"
+  ],
+  "commute": [
+   "commute",
+   "commuting",
+   "reliable transportation",
+   "transportation"
+  ],
+  "remote": [
+   "fully remote",
+   "remote",
+   "work from home",
+   "wfh",
+   "hybrid"
+  ],
+  "onsite": [
+   "on site",
+   "onsite",
+   "in office",
+   "in the office",
+   "in person",
+   "office"
+  ],
+  "shift": [
+   "shift",
+   "shifts",
+   "weekends",
+   "weekend",
+   "nights",
+   "overnight",
+   "overtime"
+  ],
+  "willing": [
+   "are you willing",
+   "willing",
+   "able",
+   "comfortable",
+   "open to",
+   "prepared to",
+   "be able",
+   "available for",
+   "available to work",
+   "available"
+  ],
+  "level": [
+   "level of proficiency",
+   "proficiency level",
+   "level",
+   "proficiency",
+   "rate your",
+   "assess",
+   "how well",
+   "skill level"
+  ],
+  "school": [
+   "college university",
+   "college or university",
+   "university",
+   "college",
+   "school",
+   "institution",
+   "school name"
+  ],
+  "major": [
+   "field of study",
+   "area of study",
+   "discipline",
+   "major",
+   "concentration",
+   "course of study",
+   "subject"
+  ],
+  "degree": [
+   "degree type",
+   "degree",
+   "qualification",
+   "diploma"
+  ],
+  "highest": [
+   "highest level",
+   "highest"
+  ],
+  "graduate": [
+   "graduation date",
+   "graduation year",
+   "graduated",
+   "graduation",
+   "graduate"
+  ],
+  "gpa": [
+   "gpa",
+   "grade point average"
+  ],
+  "title": [
+   "job title",
+   "position title",
+   "title",
+   "position",
+   "role"
+  ],
+  "company": [
+   "company name",
+   "employer name",
+   "company",
+   "employer",
+   "organization",
+   "organisation"
+  ],
+  "describe": [
+   "description",
+   "describe",
+   "summary",
+   "responsibilities",
+   "duties"
+  ],
+  "startdate": [
+   "start date",
+   "date started",
+   "started"
+  ],
+  "enddate": [
+   "end date",
+   "date ended",
+   "ended"
+  ],
+  "workphone": [
+   "work phone",
+   "business phone",
+   "office phone"
+  ],
+  "homephone": [
+   "home phone",
+   "home phone number"
+  ],
+  "currentjob": [
+   "i currently work here",
+   "currently work here",
+   "current job",
+   "current position",
+   "current role"
+  ],
+  "gender": [
+   "gender identity",
+   "gender",
+   "sex"
+  ],
+  "race": [
+   "race ethnicity",
+   "race and ethnicity",
+   "race",
+   "ethnicity",
+   "ethnic",
+   "racial"
+  ],
+  "hispanic": [
+   "hispanic or latino",
+   "hispanic latino",
+   "hispanic",
+   "latino",
+   "latina",
+   "latinx"
+  ],
+  "veteran": [
+   "protected veteran",
+   "veteran status",
+   "veteran",
+   "military service"
+  ],
+  "disability": [
+   "disability status",
+   "disability",
+   "disabled"
+  ],
+  "orientation": [
+   "sexual orientation",
+   "orientation"
+  ],
+  "pronoun": [
+   "pronouns",
+   "pronoun"
+  ],
+  "lgbtq": [
+   "lgbtq",
+   "lgbtqia",
+   "lgbt",
+   "transgender"
+  ],
+  "felony": [
+   "convicted",
+   "conviction",
+   "felony",
+   "criminal record",
+   "criminal"
+  ],
+  "background": [
+   "background check",
+   "background screening",
+   "background"
+  ],
+  "drugtest": [
+   "drug test",
+   "drug screen",
+   "drug screening"
+  ],
+  "license": [
+   "driver license",
+   "drivers license",
+   "driving licence",
+   "driving license",
+   "license",
+   "licence"
+  ],
+  "adult": [
+   "18 years of age or older",
+   "18 years or older",
+   "at least 18",
+   "over 18",
+   "18 or older",
+   "18 years",
+   "legal age",
+   "age of majority"
+  ],
+  "hear": [
+   "how did you hear",
+   "hear about",
+   "heard about",
+   "learn about",
+   "find out about",
+   "find this",
+   "source",
+   "referral source",
+   "how did you find"
+  ],
+  "refer": [
+   "referred",
+   "referral",
+   "refer",
+   "referrer",
+   "referred by"
+  ],
+  "additional": [
+   "anything else",
+   "additional information",
+   "additional info",
+   "other information",
+   "additional comments",
+   "comments",
+   "anything more"
+  ],
+  "coverletter": [
+   "cover letter",
+   "covering letter",
+   "motivation letter"
+  ],
+  "resume": [
+   "resume cv",
+   "resume",
+   "cv",
+   "curriculum vitae"
+  ],
+  "years": [
+   "years of experience",
+   "years experience",
+   "how many years",
+   "number of years",
+   "years",
+   "yrs",
+   "year"
+  ],
+  "language": [
+   "languages",
+   "language",
+   "speak",
+   "fluent",
+   "fluency"
+  ],
+  "sms": [
+   "text message",
+   "text messages",
+   "sms",
+   "texts",
+   "text"
+  ],
+  "whatsapp": [
+   "whatsapp"
+  ],
+  "privacy": [
+   "privacy policy",
+   "privacy notice",
+   "privacy",
+   "personal data",
+   "data protection"
+  ],
+  "consent": [
+   "consent",
+   "agree",
+   "acknowledge",
+   "accept"
+  ],
+  "today": [
+   "today date",
+   "todays date",
+   "today",
+   "date signed"
+  ],
+  "signature": [
+   "signature",
+   "sign",
+   "e signature",
+   "electronic signature"
+  ]
+ },
+ "qualifiers": [
+  "alternate",
+  "alternative",
+  "billing",
+  "business",
+  "emergency",
+  "home",
+  "maiden",
+  "permanent",
+  "secondary"
+ ],
+ "pay_qualifiers": [
+  "bonus",
+  "commission",
+  "daily",
+  "equity",
+  "hourly",
+  "max",
+  "maximum",
+  "min",
+  "minimum",
+  "monthly",
+  "percent",
+  "percentage",
+  "range",
+  "total",
+  "weekly"
+ ],
+ "time_words": {
+  "current": "now",
+  "currently": "now",
+  "desired": "want",
+  "expectation": "want",
+  "expected": "want",
+  "former": "past",
+  "latest": "past",
+  "past": "past",
+  "present": "now",
+  "previous": "past",
+  "prior": "past",
+  "recent": "past",
+  "target": "want"
+ },
+ "whole_labels": {
+  "from": "#startdate",
+  "to": "#enddate",
+  "x": "#twitter",
+  "title": "#title",
+  "position": "#title",
+  "role": "#title",
+  "company": "#company",
+  "employer": "#company",
+  "level": "#level",
+  "website": "#website"
+ },
+ "aliases": [
+  [
+   "\\bamazon web services\\b",
+   "AWS"
+  ],
+  [
+   "\\bgoogle cloud platform\\b",
+   "GCP"
+  ],
+  [
+   "\\bmicrosoft azure\\b",
+   "Azure"
+  ],
+  [
+   "\\bjava\\s*script\\b",
+   "JavaScript"
+  ],
+  [
+   "\\btype\\s*script\\b",
+   "TypeScript"
+  ],
+  [
+   "\\bnode\\.?js\\b",
+   "Node"
+  ],
+  [
+   "\\breact\\.?js\\b",
+   "React"
+  ],
+  [
+   "\\bsoftware engineering\\b",
+   "software development"
+  ],
+  [
+   "\\bunited states of america\\b",
+   "United States"
+  ],
+  [
+   "\\bfamily name\\b",
+   "last name"
+  ],
+  [
+   "\\bgiven name\\b",
+   "first name"
+  ],
+  [
+   "\\(s\\)",
+   ""
+  ],
+  [
+   "\\bat least\\b|\\ba minimum of\\b|\\bor more\\b|\\+(?=\\s|$)",
+   " at least "
+  ],
+  [
+   "\\be-mail\\b",
+   "email"
+  ],
+  [
+   "\\bexcluding\\b|\\bnot counting\\b",
+   "not including"
+  ]
+ ],
+ "us_country": "\\bU\\.\\s?S\\.\\s?A\\.?|\\bUSA\\b|\\bU\\.\\s?S\\.(?=\\s|$|\\?|,)|\\bU\\.S\\b|\\bUS\\b(?! Bank)",
+ "flip": [
+  "cannot",
+  "fewer",
+  "less",
+  "unable",
+  "under",
+  "without",
+  "younger"
+ ],
+ "stop": [
+  "a",
+  "about",
+  "above",
+  "also",
+  "am",
+  "an",
+  "and",
+  "answer",
+  "any",
+  "applicable",
+  "apply",
+  "are",
+  "as",
+  "at",
+  "be",
+  "been",
+  "being",
+  "below",
+  "best",
+  "by",
+  "can",
+  "choose",
+  "could",
+  "currently",
+  "describes",
+  "did",
+  "do",
+  "does",
+  "e",
+  "eg",
+  "enter",
+  "etc",
+  "ever",
+  "field",
+  "following",
+  "for",
+  "from",
+  "g",
+  "had",
+  "has",
+  "have",
+  "he",
+  "her",
+  "here",
+  "his",
+  "how",
+  "i",
+  "if",
+  "in",
+  "indicate",
+  "into",
+  "is",
+  "it",
+  "its",
+  "just",
+  "kindly",
+  "know",
+  "let",
+  "like",
+  "may",
+  "me",
+  "might",
+  "mine",
+  "more",
+  "must",
+  "my",
+  "n",
+  "na",
+  "no",
+  "of",
+  "on",
+  "optional",
+  "or",
+  "our",
+  "ours",
+  "please",
+  "presently",
+  "provide",
+  "question",
+  "required",
+  "select",
+  "shall",
+  "she",
+  "should",
+  "so",
+  "specify",
+  "such",
+  "tell",
+  "than",
+  "that",
+  "the",
+  "their",
+  "them",
+  "then",
+  "there",
+  "these",
+  "they",
+  "this",
+  "those",
+  "to",
+  "us",
+  "want",
+  "was",
+  "we",
+  "were",
+  "what",
+  "when",
+  "where",
+  "which",
+  "who",
+  "whom",
+  "whose",
+  "why",
+  "will",
+  "with",
+  "would",
+  "yes",
+  "you",
+  "your",
+  "yours",
+  "yourself"
+ ],
+ "frame": [
+  "address",
+  "annual",
+  "annually",
+  "base",
+  "cotoken",
+  "detail",
+  "details",
+  "give",
+  "gross",
+  "information",
+  "job",
+  "legal",
+  "legally",
+  "name",
+  "number",
+  "opportunity",
+  "own",
+  "personal",
+  "please",
+  "position",
+  "role",
+  "share",
+  "status",
+  "type",
+  "url",
+  "us",
+  "yearly"
+ ],
+ "topics": [
+  "additional",
+  "adult",
+  "authorize",
+  "background",
+  "citizen",
+  "city",
+  "clearance",
+  "commute",
+  "company",
+  "country",
+  "countrycode",
+  "coverletter",
+  "degree",
+  "disability",
+  "drugtest",
+  "email",
+  "enddate",
+  "felony",
+  "first",
+  "fromdate",
+  "fullname",
+  "gender",
+  "github",
+  "gpa",
+  "graduate",
+  "hear",
+  "hispanic",
+  "homephone",
+  "language",
+  "last",
+  "lgbtq",
+  "license",
+  "line2",
+  "linkedin",
+  "major",
+  "middle",
+  "notice",
+  "onsite",
+  "orientation",
+  "pay",
+  "phone",
+  "postal",
+  "preferredname",
+  "privacy",
+  "pronoun",
+  "race",
+  "refer",
+  "relocate",
+  "remote",
+  "resume",
+  "school",
+  "shift",
+  "signature",
+  "sms",
+  "sponsor",
+  "start",
+  "startdate",
+  "state",
+  "street",
+  "title",
+  "todate",
+  "today",
+  "travel",
+  "twitter",
+  "veteran",
+  "website",
+  "whatsapp",
+  "workphone"
+ ]
+}

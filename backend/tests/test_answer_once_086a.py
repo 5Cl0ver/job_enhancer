@@ -116,6 +116,11 @@ def brain(engine, monkeypatch) -> Brain:
 @pytest.fixture
 async def on(db_session, test_user):
     await switch.set_mode(db_session, "on")
+    # Spec 087 PR 2: these tests are about #264's path (its cards and the AI
+    # step), which everyone outside the rules engine's pilot keeps. The test
+    # user is the owner, so the engine (pilot by default) is turned off here;
+    # the engine's own tests are test_answer_anywhere_*.py.
+    await answer_once_switch.set_setting(db_session, mode="off", key="answer_anywhere")
     test_user.profile_store_since = datetime.now(UTC)
     test_user.smart_boost = True
     await db_session.commit()
@@ -356,7 +361,9 @@ async def test_a_sensitive_custom_field_is_never_a_candidate(db_session, on):
         options=["Yes", "No"],
     )
     rows = await svc.past(db_session, on.id)
-    assert [p.wording for p in rows] == ["Are you open to remote roles?"]
+    # 087 T207: past() holds every own answer, marked; #264's list (the only
+    # one the AI path reads) is ai_rows.
+    assert [p.wording for p in svc.ai_rows(rows)] == ["Are you open to remote roles?"]
 
 
 async def test_the_ai_calling_a_topic_sensitive_drops_the_box(

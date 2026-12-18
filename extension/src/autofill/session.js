@@ -2030,7 +2030,8 @@ export function createSession(deps) {
     onceFilled.clear();
     const run = ++onceRun;
     const rows = [];
-    for (const f of leftovers || []) {
+    const list = leftovers || [];
+    for (const [at, f] of list.entries()) {
       if (rows.length >= 50) break;
       if (filled.has(f.id) || hasValue(f) || !onPage(f) || userEdited(f.el) || busy?.has(String(f.id))) continue;
       // Never a personal, legal, health, pay or secret box (the app checks
@@ -2038,7 +2039,9 @@ export function createSession(deps) {
       // own company (086 A, R4), so it isn't left out here.
       const q = String(f.question || "");
       if (secretField(f) || fieldGuard(f) || ownQuestionKey(f) || LEGAL_KEYS.has(profileKeyFor(f)) || isMoneyBox(f) || PRIVATE.test(q) || LEGAL_QUESTION.test(q) || isLegalQuestion(q, f.kind) || isHealthQuestion(q)) continue;
-      const row = onceRow(f, realOptions(f));
+      // The labels around it (087 T209): the page's words, sanitized in boxContext.js.
+      const near = [list[at - 1], list[at + 1]].filter(Boolean).map((x) => x.question);
+      const row = onceRow(f, realOptions(f), near);
       if (row) rows.push({ f, row });
     }
     if (!rows.length) return { asked: 0, filled: 0, carded: 0 };

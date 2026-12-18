@@ -1,0 +1,6550 @@
+{
+ "version": 1,
+ "note": "087 CI pairs: synthetic or seen at 2+ companies; no provenance, no values.",
+ "pairs": [
+  {
+   "id": "p001",
+   "a": {
+    "text": "Additional Information",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Is there anything else you would like us to know?",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": true,
+   "category": "motivation essay",
+   "sensitive": false
+  },
+  {
+   "id": "p002",
+   "a": {
+    "text": "Additional information",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Is there anything else you would like us to know?",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": true,
+   "category": "motivation essay",
+   "sensitive": false
+  },
+  {
+   "id": "p003",
+   "a": {
+    "text": "Address Line 2",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Address Line 2",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p004",
+   "a": {
+    "text": "Are you at least 18 years old?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Are you 18 years of age or older?",
+    "type": "select",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": true,
+   "category": "other",
+   "sensitive": true
+  },
+  {
+   "id": "p005",
+   "a": {
+    "text": "Are you authorized to work in the United States?",
+    "type": "radio",
+    "choices": []
+   },
+   "b": {
+    "text": "Are you legally authorized to work in the United States?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": true,
+   "category": "work rights",
+   "sensitive": true
+  },
+  {
+   "id": "p006",
+   "a": {
+    "text": "Are you legally authorized to work in the United States?",
+    "type": "buttons",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Are you authorized to work in the United States?",
+    "type": "radio",
+    "choices": []
+   },
+   "same": true,
+   "category": "work rights",
+   "sensitive": true
+  },
+  {
+   "id": "p007",
+   "a": {
+    "text": "Are you authorized to work in the United States?",
+    "type": "radio",
+    "choices": []
+   },
+   "b": {
+    "text": "Are you legally authorized to work in the United States?",
+    "type": "buttons",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": true,
+   "category": "work rights",
+   "sensitive": true
+  },
+  {
+   "id": "p008",
+   "a": {
+    "text": "When can you start?",
+    "type": "date",
+    "choices": []
+   },
+   "b": {
+    "text": "Earliest available start date",
+    "type": "date",
+    "choices": []
+   },
+   "same": true,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p009",
+   "a": {
+    "text": "Date Available",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Earliest available start date",
+    "type": "date",
+    "choices": []
+   },
+   "same": true,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p010",
+   "a": {
+    "text": "Date Available",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Earliest available start date",
+    "type": "date",
+    "choices": []
+   },
+   "same": true,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p011",
+   "a": {
+    "text": "Are you willing to undergo a background check, in accordance with local law/regulations?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Are you willing to submit to a background check?",
+    "type": "select",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": true,
+   "category": "other",
+   "sensitive": true
+  },
+  {
+   "id": "p012",
+   "a": {
+    "text": "County",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "County",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p013",
+   "a": {
+    "text": "Current company",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Current Employer",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p014",
+   "a": {
+    "text": "Current company",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Current Employer",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p015",
+   "a": {
+    "text": "Current company",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Current Employer",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p016",
+   "a": {
+    "text": "Current company",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Current Employer",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p017",
+   "a": {
+    "text": "Current company",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Current Employer",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p018",
+   "a": {
+    "text": "Current company",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Current Employer",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p019",
+   "a": {
+    "text": "Current location",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Location",
+    "type": "combobox",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p020",
+   "a": {
+    "text": "Location",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Current location",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p021",
+   "a": {
+    "text": "Location (City)",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Current location",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p022",
+   "a": {
+    "text": "Location (City)",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Location",
+    "type": "combobox",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p023",
+   "a": {
+    "text": "Location (City)",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Location",
+    "type": "combobox",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p024",
+   "a": {
+    "text": "I currently work here",
+    "type": "checkbox",
+    "choices": []
+   },
+   "b": {
+    "text": "I currently work here",
+    "type": "checkbox",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p025",
+   "a": {
+    "text": "Disability status",
+    "type": "select",
+    "choices": [
+     "Yes, I have a disability, or have had one in the past",
+     "No, I do not have a disability and have not had one in the past",
+     "I do not want to answer"
+    ]
+   },
+   "b": {
+    "text": "Please indicate if you have a disability",
+    "type": "radio",
+    "choices": [
+     "Yes, I have a disability",
+     "No, I do not have a disability",
+     "I do not want to answer"
+    ]
+   },
+   "same": true,
+   "category": "self-ID",
+   "sensitive": true
+  },
+  {
+   "id": "p026",
+   "a": {
+    "text": "Do you have a valid driver's license?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Do you currently have a valid driver's license?",
+    "type": "select",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": true,
+   "category": "skills yes/no",
+   "sensitive": false
+  },
+  {
+   "id": "p027",
+   "a": {
+    "text": "Email",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Email Address",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p028",
+   "a": {
+    "text": "Email",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Email Address",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p029",
+   "a": {
+    "text": "Confirm your email",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Email",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p030",
+   "a": {
+    "text": "Email Address",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Email",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p031",
+   "a": {
+    "text": "Email Address",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Email",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p032",
+   "a": {
+    "text": "Email Address",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Email",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p033",
+   "a": {
+    "text": "Email Address",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Email",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p034",
+   "a": {
+    "text": "Email Address",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Email",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p035",
+   "a": {
+    "text": "Email",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Email Address",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p036",
+   "a": {
+    "text": "Email",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Email address",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p037",
+   "a": {
+    "text": "Company",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Company",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p038",
+   "a": {
+    "text": "Company",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Company",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p039",
+   "a": {
+    "text": "Experience Summary",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Experience Summary",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p040",
+   "a": {
+    "text": "Experience Summary",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Experience Summary",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p041",
+   "a": {
+    "text": "First name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Legal First Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p042",
+   "a": {
+    "text": "First Name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Legal First Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p043",
+   "a": {
+    "text": "First Name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Legal First Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p044",
+   "a": {
+    "text": "Legal First Name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Given Name(s)",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p045",
+   "a": {
+    "text": "First Name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Legal First Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p046",
+   "a": {
+    "text": "First Name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Legal First Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p047",
+   "a": {
+    "text": "First Name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Given Name(s)",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p048",
+   "a": {
+    "text": "First name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Given Name(s)",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p049",
+   "a": {
+    "text": "First name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Legal First Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p050",
+   "a": {
+    "text": "First Name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Given Name(s)",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p051",
+   "a": {
+    "text": "Name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Full Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p052",
+   "a": {
+    "text": "Full Name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p053",
+   "a": {
+    "text": "Name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Full name",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p054",
+   "a": {
+    "text": "Full Name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p055",
+   "a": {
+    "text": "Full Name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p056",
+   "a": {
+    "text": "Full name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p057",
+   "a": {
+    "text": "Are you available to work full-time?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Are you able to work full time (40 hours per week)?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": true,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p058",
+   "a": {
+    "text": "Github",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "GitHub username or URL",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "links",
+   "sensitive": false
+  },
+  {
+   "id": "p059",
+   "a": {
+    "text": "Have you completed the following level of education: Bachelor's Degree?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Do you have a Bachelor's degree?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": true,
+   "category": "education",
+   "sensitive": false
+  },
+  {
+   "id": "p060",
+   "a": {
+    "text": "Have you completed the following level of education: Master's Degree?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Have you earned a Master's degree?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": true,
+   "category": "education",
+   "sensitive": false
+  },
+  {
+   "id": "p061",
+   "a": {
+    "text": "Headline",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Headline",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p062",
+   "a": {
+    "text": "To",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "End date",
+    "type": "date",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p063",
+   "a": {
+    "text": "To",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "End date",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p064",
+   "a": {
+    "text": "To",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "End date",
+    "type": "date",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p065",
+   "a": {
+    "text": "To",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "End date",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p066",
+   "a": {
+    "text": "End date",
+    "type": "date",
+    "choices": []
+   },
+   "b": {
+    "text": "To",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p067",
+   "a": {
+    "text": "To",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "End date",
+    "type": "date",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p068",
+   "a": {
+    "text": "To",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "End date",
+    "type": "date",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p069",
+   "a": {
+    "text": "To",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "End date",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p070",
+   "a": {
+    "text": "To",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "End date",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p071",
+   "a": {
+    "text": "End date",
+    "type": "date",
+    "choices": []
+   },
+   "b": {
+    "text": "To",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p072",
+   "a": {
+    "text": "From",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Start date",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p073",
+   "a": {
+    "text": "Start date",
+    "type": "date",
+    "choices": []
+   },
+   "b": {
+    "text": "From",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p074",
+   "a": {
+    "text": "Start date",
+    "type": "date",
+    "choices": []
+   },
+   "b": {
+    "text": "From",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p075",
+   "a": {
+    "text": "Start date",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "From",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p076",
+   "a": {
+    "text": "From",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Start date",
+    "type": "date",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p077",
+   "a": {
+    "text": "From",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Start date",
+    "type": "date",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p078",
+   "a": {
+    "text": "From",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Start date",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p079",
+   "a": {
+    "text": "From",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Start date",
+    "type": "date",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p080",
+   "a": {
+    "text": "From",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Start date",
+    "type": "date",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p081",
+   "a": {
+    "text": "From",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Start date",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p082",
+   "a": {
+    "text": "Do you have experience with Kotlin?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Do you have experience with the Kotlin programming language?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": true,
+   "category": "skills yes/no",
+   "sensitive": false
+  },
+  {
+   "id": "p083",
+   "a": {
+    "text": "Last Name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Last Name / Surname",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p084",
+   "a": {
+    "text": "Last Name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Family Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p085",
+   "a": {
+    "text": "Last Name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Family Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p086",
+   "a": {
+    "text": "Last Name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Family Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p087",
+   "a": {
+    "text": "Last Name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Family Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p088",
+   "a": {
+    "text": "Last Name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Family Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p089",
+   "a": {
+    "text": "Last name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Family Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p090",
+   "a": {
+    "text": "Last name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Last Name / Surname",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p091",
+   "a": {
+    "text": "Last name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Family Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p092",
+   "a": {
+    "text": "Last Name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Last Name / Surname",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p093",
+   "a": {
+    "text": "LinkedIn Profile",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "LinkedIn URL",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "links",
+   "sensitive": false
+  },
+  {
+   "id": "p094",
+   "a": {
+    "text": "LinkedIn Profile URL",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "LinkedIn",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "links",
+   "sensitive": false
+  },
+  {
+   "id": "p095",
+   "a": {
+    "text": "LinkedIn Profile",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "LinkedIn",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "links",
+   "sensitive": false
+  },
+  {
+   "id": "p096",
+   "a": {
+    "text": "LinkedIn Profile",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "LinkedIn",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "links",
+   "sensitive": false
+  },
+  {
+   "id": "p097",
+   "a": {
+    "text": "LinkedIn Profile URL",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "LinkedIn",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "links",
+   "sensitive": false
+  },
+  {
+   "id": "p098",
+   "a": {
+    "text": "LinkedIn profile URL",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "LinkedIn Profile",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "links",
+   "sensitive": false
+  },
+  {
+   "id": "p099",
+   "a": {
+    "text": "LinkedIn Profile URL",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Linkedin",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": true,
+   "category": "links",
+   "sensitive": false
+  },
+  {
+   "id": "p100",
+   "a": {
+    "text": "LinkedIn Profile",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "LinkedIn Profile URL",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "links",
+   "sensitive": false
+  },
+  {
+   "id": "p101",
+   "a": {
+    "text": "LinkedIn Profile URL",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "LinkedIn",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "links",
+   "sensitive": false
+  },
+  {
+   "id": "p102",
+   "a": {
+    "text": "Middle Name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Middle Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p103",
+   "a": {
+    "text": "Middle Name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Middle Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p104",
+   "a": {
+    "text": "Notice Period",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "What is your notice period?",
+    "type": "select",
+    "choices": [
+     "Immediately",
+     "2 weeks",
+     "1 month",
+     "2+ months"
+    ]
+   },
+   "same": true,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p105",
+   "a": {
+    "text": "Notice Period",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "What is your notice period?",
+    "type": "select",
+    "choices": [
+     "Immediately",
+     "2 weeks",
+     "1 month",
+     "2+ months"
+    ]
+   },
+   "same": true,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p106",
+   "a": {
+    "text": "Are you available for overtime?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Are you willing to work overtime if needed?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": true,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p107",
+   "a": {
+    "text": "Phone",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Mobile Number",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p108",
+   "a": {
+    "text": "Mobile Number",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Phone",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p109",
+   "a": {
+    "text": "Phone Number",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Phone",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p110",
+   "a": {
+    "text": "Phone",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Phone Number",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p111",
+   "a": {
+    "text": "Mobile Number",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Phone",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p112",
+   "a": {
+    "text": "Phone",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Mobile Number",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p113",
+   "a": {
+    "text": "Phone number",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Phone",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p114",
+   "a": {
+    "text": "Phone Number",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Phone",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p115",
+   "a": {
+    "text": "Phone Number",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Phone",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p116",
+   "a": {
+    "text": "Phone Number",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Phone",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p117",
+   "a": {
+    "text": "Country code",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Country",
+    "type": "combobox",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p118",
+   "a": {
+    "text": "Country",
+    "type": "combobox",
+    "choices": [
+     "United States +1"
+    ]
+   },
+   "b": {
+    "text": "Country code",
+    "type": "combobox",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p119",
+   "a": {
+    "text": "Country code",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Country",
+    "type": "combobox",
+    "choices": [
+     "United States +1"
+    ]
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p120",
+   "a": {
+    "text": "Country",
+    "type": "combobox",
+    "choices": [
+     "United States +1"
+    ]
+   },
+   "b": {
+    "text": "Country code",
+    "type": "combobox",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p121",
+   "a": {
+    "text": "Country code",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Country",
+    "type": "combobox",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p122",
+   "a": {
+    "text": "Country",
+    "type": "combobox",
+    "choices": [
+     "United States +1"
+    ]
+   },
+   "b": {
+    "text": "Country code",
+    "type": "combobox",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p123",
+   "a": {
+    "text": "Country code",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Country",
+    "type": "combobox",
+    "choices": [
+     "United States +1"
+    ]
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p124",
+   "a": {
+    "text": "Country code",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Country",
+    "type": "combobox",
+    "choices": [
+     "United States +1"
+    ]
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p125",
+   "a": {
+    "text": "Home Phone Number",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Home Phone Number",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p126",
+   "a": {
+    "text": "Are you willing to relocate?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Would you be willing to relocate for this position?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": true,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p127",
+   "a": {
+    "text": "What is your current base salary?",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Current annual salary",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "pay",
+   "sensitive": true
+  },
+  {
+   "id": "p128",
+   "a": {
+    "text": "What is your current salary?",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Current annual salary",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "pay",
+   "sensitive": true
+  },
+  {
+   "id": "p129",
+   "a": {
+    "text": "What is your current salary?",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "What is your current base salary?",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "pay",
+   "sensitive": true
+  },
+  {
+   "id": "p130",
+   "a": {
+    "text": "Desired Salary",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Desired Pay",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "pay",
+   "sensitive": true
+  },
+  {
+   "id": "p131",
+   "a": {
+    "text": "Desired salary",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Desired Pay",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "pay",
+   "sensitive": true
+  },
+  {
+   "id": "p132",
+   "a": {
+    "text": "What are your salary expectations for this role?",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Desired Pay",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "pay",
+   "sensitive": true
+  },
+  {
+   "id": "p133",
+   "a": {
+    "text": "Desired Salary",
+    "type": "select",
+    "choices": []
+   },
+   "b": {
+    "text": "Desired Pay",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "pay",
+   "sensitive": true
+  },
+  {
+   "id": "p134",
+   "a": {
+    "text": "What are your salary expectations for this role?",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Desired Salary",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "pay",
+   "sensitive": true
+  },
+  {
+   "id": "p135",
+   "a": {
+    "text": "What is your desired hourly pay rate?",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "What is your expected hourly rate?",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "pay",
+   "sensitive": true
+  },
+  {
+   "id": "p136",
+   "a": {
+    "text": "Check Yes or No to indicate your agreement to receive text message updates from <co> regarding your job application. Frequency may vary. Message and data rates may apply. Reply HELP for assistance. Reply STOP to opt out of future messaging.",
+    "type": "buttons",
+    "choices": [
+     "Yes - I consent to receiving text messages",
+     "No - I do not consent to receiving text messages"
+    ]
+   },
+   "b": {
+    "text": "Check Yes or No to indicate your agreement to receive text message updates from <co> regarding your job application. Frequency may vary. Message and data rates may apply. Reply HELP for assistance. Reply STOP to opt out of future messaging.",
+    "type": "buttons",
+    "choices": [
+     "Yes - I consent to receiving text messages",
+     "No - I do not consent to receiving text messages"
+    ]
+   },
+   "same": true,
+   "category": "other",
+   "sensitive": false
+  },
+  {
+   "id": "p137",
+   "a": {
+    "text": "Check Yes or No to indicate your agreement to receive text message updates from <co> regarding your job application. Frequency may vary. Message and data rates may apply. Reply HELP for assistance. Reply STOP to opt out of future messaging.",
+    "type": "buttons",
+    "choices": [
+     "Yes - I consent to receiving text messages",
+     "No - I do not consent to receiving text messages"
+    ]
+   },
+   "b": {
+    "text": "Check Yes or No to indicate your agreement to receive text message updates from <co> regarding your job application. Frequency may vary. Message and data rates may apply. Reply HELP for assistance. Reply STOP to opt out of future messaging.",
+    "type": "buttons",
+    "choices": [
+     "Yes - I consent to receiving text messages",
+     "No - I do not consent to receiving text messages"
+    ]
+   },
+   "same": true,
+   "category": "other",
+   "sensitive": false
+  },
+  {
+   "id": "p138",
+   "a": {
+    "text": "We may use SMS during the hiring process. Do you give us permission to text you?",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Check Yes or No to indicate your agreement to receive text message updates from <co> regarding your job application. Frequency may vary. Message and data rates may apply. Reply HELP for assistance. Reply STOP to opt out of future messaging.",
+    "type": "buttons",
+    "choices": [
+     "Yes - I consent to receiving text messages",
+     "No - I do not consent to receiving text messages"
+    ]
+   },
+   "same": true,
+   "category": "other",
+   "sensitive": false
+  },
+  {
+   "id": "p139",
+   "a": {
+    "text": "We may use SMS during the hiring process. Do you give us permission to text you?",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Check Yes or No to indicate your agreement to receive text message updates from <co> regarding your job application. Frequency may vary. Message and data rates may apply. Reply HELP for assistance. Reply STOP to opt out of future messaging.",
+    "type": "buttons",
+    "choices": [
+     "Yes - I consent to receiving text messages",
+     "No - I do not consent to receiving text messages"
+    ]
+   },
+   "same": true,
+   "category": "other",
+   "sensitive": false
+  },
+  {
+   "id": "p140",
+   "a": {
+    "text": "Check Yes or No to indicate your agreement to receive text message updates from <co> regarding your job application. Frequency may vary. Message and data rates may apply. Reply HELP for assistance. Reply STOP to opt out of future messaging.",
+    "type": "buttons",
+    "choices": [
+     "Yes - I consent to receiving text messages",
+     "No - I do not consent to receiving text messages"
+    ]
+   },
+   "b": {
+    "text": "We may use SMS during the hiring process. Do you give us permission to text you?",
+    "type": "combobox",
+    "choices": []
+   },
+   "same": true,
+   "category": "other",
+   "sensitive": false
+  },
+  {
+   "id": "p141",
+   "a": {
+    "text": "Check Yes or No to indicate your agreement to receive text message updates from <co> regarding your job application. Frequency may vary. Message and data rates may apply. Reply HELP for assistance. Reply STOP to opt out of future messaging.",
+    "type": "buttons",
+    "choices": [
+     "Yes - I consent to receiving text messages",
+     "No - I do not consent to receiving text messages"
+    ]
+   },
+   "b": {
+    "text": "We may use SMS during the hiring process. Do you give us permission to text you?",
+    "type": "combobox",
+    "choices": []
+   },
+   "same": true,
+   "category": "other",
+   "sensitive": false
+  },
+  {
+   "id": "p142",
+   "a": {
+    "text": "What is your level of proficiency in Spanish?",
+    "type": "select",
+    "choices": [
+     "None",
+     "Conversational",
+     "Professional",
+     "Native or bilingual"
+    ]
+   },
+   "b": {
+    "text": "What is your level of Spanish?",
+    "type": "select",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": true,
+   "category": "skills yes/no",
+   "sensitive": false
+  },
+  {
+   "id": "p143",
+   "a": {
+    "text": "State",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "State/Province",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p144",
+   "a": {
+    "text": "State",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "State/Province",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p145",
+   "a": {
+    "text": "State/Province",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "State",
+    "type": "combobox",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p146",
+   "a": {
+    "text": "State/Province",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "State",
+    "type": "combobox",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p147",
+   "a": {
+    "text": "Address Line 1",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Address",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p148",
+   "a": {
+    "text": "Address",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Street Address",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p149",
+   "a": {
+    "text": "Street Address",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Address",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p150",
+   "a": {
+    "text": "Address Line 1",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Address",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p151",
+   "a": {
+    "text": "Street Address",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Address",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p152",
+   "a": {
+    "text": "Address Line 1",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Address",
+    "type": "combobox",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p153",
+   "a": {
+    "text": "Address Line 1",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Address",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p154",
+   "a": {
+    "text": "Are you willing to travel?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Are you willing to travel for work?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": true,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p155",
+   "a": {
+    "text": "Are you a U.S. citizen?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Are you currently a U.S. citizen?",
+    "type": "select",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": true,
+   "category": "work rights",
+   "sensitive": true
+  },
+  {
+   "id": "p156",
+   "a": {
+    "text": "Veteran Status",
+    "type": "radio",
+    "choices": []
+   },
+   "b": {
+    "text": "Veteran status",
+    "type": "select",
+    "choices": []
+   },
+   "same": true,
+   "category": "self-ID",
+   "sensitive": true
+  },
+  {
+   "id": "p157",
+   "a": {
+    "text": "Website, Blog or Portfolio",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Other website",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "links",
+   "sensitive": false
+  },
+  {
+   "id": "p158",
+   "a": {
+    "text": "Other Website",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Portfolio URL",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "links",
+   "sensitive": false
+  },
+  {
+   "id": "p159",
+   "a": {
+    "text": "Other Website",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Website, Blog or Portfolio",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "links",
+   "sensitive": false
+  },
+  {
+   "id": "p160",
+   "a": {
+    "text": "Website",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Other website",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "links",
+   "sensitive": false
+  },
+  {
+   "id": "p161",
+   "a": {
+    "text": "Other website",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Website, Blog or Portfolio",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "links",
+   "sensitive": false
+  },
+  {
+   "id": "p162",
+   "a": {
+    "text": "Portfolio URL",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Website",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "links",
+   "sensitive": false
+  },
+  {
+   "id": "p163",
+   "a": {
+    "text": "Other website",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Portfolio URL",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "links",
+   "sensitive": false
+  },
+  {
+   "id": "p164",
+   "a": {
+    "text": "Can you work weekends?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Are you willing to work weekends?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": true,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p165",
+   "a": {
+    "text": "How many years of experience do you have with Amazon Web Services (AWS)?",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "How many years have you worked with AWS?",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience-years",
+   "sensitive": false
+  },
+  {
+   "id": "p166",
+   "a": {
+    "text": "How many years of Java experience do you have?",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "How many years of work experience do you have with Java?",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience-years",
+   "sensitive": false
+  },
+  {
+   "id": "p167",
+   "a": {
+    "text": "How many years of Python experience do you have?",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Years of experience with Python",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience-years",
+   "sensitive": false
+  },
+  {
+   "id": "p168",
+   "a": {
+    "text": "How many years of professional software development experience do you have?",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Total years of professional software engineering experience",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "experience-years",
+   "sensitive": false
+  },
+  {
+   "id": "p169",
+   "a": {
+    "text": "Postal",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "ZIP",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p170",
+   "a": {
+    "text": "Zip Code",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Postal",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p171",
+   "a": {
+    "text": "Postal",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "ZIP",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p172",
+   "a": {
+    "text": "Postal",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Zip Code",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p173",
+   "a": {
+    "text": "Zipcode",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Zip Code",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p174",
+   "a": {
+    "text": "Postal",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "ZIP",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p175",
+   "a": {
+    "text": "Zipcode",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Zip Code",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p176",
+   "a": {
+    "text": "Zip Code",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Zipcode",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p177",
+   "a": {
+    "text": "Postal",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "ZIP",
+    "type": "text",
+    "choices": []
+   },
+   "same": true,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p178",
+   "a": {
+    "text": "Are you willing to relocate?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Are you willing to travel for work?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p179",
+   "a": {
+    "text": "Would you be willing to relocate for this position?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Are you willing to travel for work?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p180",
+   "a": {
+    "text": "Would you be willing to relocate for this position?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Will you require relocation assistance?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p181",
+   "a": {
+    "text": "Are you willing to relocate?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Will you require relocation assistance?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p182",
+   "a": {
+    "text": "Are you willing to travel for work?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "What percentage of travel are you willing to do?",
+    "type": "select",
+    "choices": [
+     "0%",
+     "Up to 25%",
+     "Up to 50%",
+     "75% or more"
+    ]
+   },
+   "same": false,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p183",
+   "a": {
+    "text": "Are you willing to travel?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "What percentage of travel are you willing to do?",
+    "type": "select",
+    "choices": [
+     "0%",
+     "Up to 25%",
+     "Up to 50%",
+     "75% or more"
+    ]
+   },
+   "same": false,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p184",
+   "a": {
+    "text": "Are you legally authorized to work in the United States?",
+    "type": "radio",
+    "choices": []
+   },
+   "b": {
+    "text": "Are you currently a U.S. citizen?",
+    "type": "select",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "work rights",
+   "sensitive": true
+  },
+  {
+   "id": "p185",
+   "a": {
+    "text": "Are you legally authorized to work in the United States?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Are you a U.S. citizen?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "work rights",
+   "sensitive": true
+  },
+  {
+   "id": "p186",
+   "a": {
+    "text": "Are you legally authorized to work in the United States?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Are you currently a U.S. citizen?",
+    "type": "select",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "work rights",
+   "sensitive": true
+  },
+  {
+   "id": "p187",
+   "a": {
+    "text": "Do you have the legal right to work in the United States?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Are you currently a U.S. citizen?",
+    "type": "select",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "work rights",
+   "sensitive": true
+  },
+  {
+   "id": "p188",
+   "a": {
+    "text": "Are you legally eligible to work in the U.S.?",
+    "type": "select",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Are you eligible to work in Canada?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "work rights",
+   "sensitive": true
+  },
+  {
+   "id": "p189",
+   "a": {
+    "text": "Are you authorized to work in the United States?",
+    "type": "radio",
+    "choices": []
+   },
+   "b": {
+    "text": "Are you eligible to work in Canada?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "work rights",
+   "sensitive": true
+  },
+  {
+   "id": "p190",
+   "a": {
+    "text": "Are you legally authorized to work in the United States?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Are you eligible to work in Canada?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "work rights",
+   "sensitive": true
+  },
+  {
+   "id": "p191",
+   "a": {
+    "text": "Are you authorized to work in the United States?",
+    "type": "radio",
+    "choices": []
+   },
+   "b": {
+    "text": "Is your work authorization time-limited?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "work rights",
+   "sensitive": true
+  },
+  {
+   "id": "p192",
+   "a": {
+    "text": "Are you legally authorized to work in the United States?",
+    "type": "radio",
+    "choices": []
+   },
+   "b": {
+    "text": "Is your work authorization time-limited?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "work rights",
+   "sensitive": true
+  },
+  {
+   "id": "p193",
+   "a": {
+    "text": "Are you legally eligible to work in the U.S.?",
+    "type": "select",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Is your work authorization time-limited?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "work rights",
+   "sensitive": true
+  },
+  {
+   "id": "p194",
+   "a": {
+    "text": "Are you legally eligible to work in the U.S.?",
+    "type": "select",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Will your spouse require authorization to work in the U.S.?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "work rights",
+   "sensitive": true
+  },
+  {
+   "id": "p195",
+   "a": {
+    "text": "Are you legally authorized to work in the United States?",
+    "type": "buttons",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Will your spouse require authorization to work in the U.S.?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "work rights",
+   "sensitive": true
+  },
+  {
+   "id": "p196",
+   "a": {
+    "text": "Are you currently a U.S. citizen?",
+    "type": "select",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Is your spouse a U.S. citizen?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "work rights",
+   "sensitive": true
+  },
+  {
+   "id": "p197",
+   "a": {
+    "text": "Are you a U.S. citizen?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Is your spouse a U.S. citizen?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "work rights",
+   "sensitive": true
+  },
+  {
+   "id": "p198",
+   "a": {
+    "text": "Will you require the company to sponsor a work visa for you now or in the future?",
+    "type": "select",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Do you require visa sponsorship?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "work rights",
+   "sensitive": true
+  },
+  {
+   "id": "p199",
+   "a": {
+    "text": "Will you require the company to sponsor a work visa for you now or in the future?",
+    "type": "select",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Will your spouse require authorization to work in the U.S.?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "work rights",
+   "sensitive": true
+  },
+  {
+   "id": "p200",
+   "a": {
+    "text": "Do you currently hold an active security clearance?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "What is the highest security clearance you have held in the past?",
+    "type": "select",
+    "choices": []
+   },
+   "same": false,
+   "category": "work rights",
+   "sensitive": true
+  },
+  {
+   "id": "p201",
+   "a": {
+    "text": "Are you 18 years of age or older?",
+    "type": "select",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Are you under 18 years of age?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "other",
+   "sensitive": true
+  },
+  {
+   "id": "p202",
+   "a": {
+    "text": "Are you at least 18 years old?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Are you under 18 years of age?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "other",
+   "sensitive": true
+  },
+  {
+   "id": "p203",
+   "a": {
+    "text": "Are you at least 18 years old?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Is your emergency contact at least 18 years old?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "other",
+   "sensitive": true
+  },
+  {
+   "id": "p204",
+   "a": {
+    "text": "Are you at least 18 years old?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Date of birth",
+    "type": "date",
+    "choices": []
+   },
+   "same": false,
+   "category": "other",
+   "sensitive": true
+  },
+  {
+   "id": "p205",
+   "a": {
+    "text": "Are you 18 years of age or older?",
+    "type": "select",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Date of birth",
+    "type": "date",
+    "choices": []
+   },
+   "same": false,
+   "category": "other",
+   "sensitive": true
+  },
+  {
+   "id": "p206",
+   "a": {
+    "text": "Date Available",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "From",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p207",
+   "a": {
+    "text": "Date Available",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Date of your last day",
+    "type": "date",
+    "choices": []
+   },
+   "same": false,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p208",
+   "a": {
+    "text": "Earliest available start date",
+    "type": "date",
+    "choices": []
+   },
+   "b": {
+    "text": "Date of your last day",
+    "type": "date",
+    "choices": []
+   },
+   "same": false,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p209",
+   "a": {
+    "text": "Date Available",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Preferred interview date",
+    "type": "date",
+    "choices": []
+   },
+   "same": false,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p210",
+   "a": {
+    "text": "Earliest available start date",
+    "type": "date",
+    "choices": []
+   },
+   "b": {
+    "text": "Preferred interview date",
+    "type": "date",
+    "choices": []
+   },
+   "same": false,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p211",
+   "a": {
+    "text": "Date Available",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Expected graduation date",
+    "type": "date",
+    "choices": []
+   },
+   "same": false,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p212",
+   "a": {
+    "text": "Date available to start",
+    "type": "date",
+    "choices": []
+   },
+   "b": {
+    "text": "Expected graduation date",
+    "type": "date",
+    "choices": []
+   },
+   "same": false,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p213",
+   "a": {
+    "text": "When can you start?",
+    "type": "date",
+    "choices": []
+   },
+   "b": {
+    "text": "Expected graduation date",
+    "type": "date",
+    "choices": []
+   },
+   "same": false,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p214",
+   "a": {
+    "text": "Date Available",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Expected graduation date",
+    "type": "date",
+    "choices": []
+   },
+   "same": false,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p215",
+   "a": {
+    "text": "Earliest available start date",
+    "type": "date",
+    "choices": []
+   },
+   "b": {
+    "text": "Date of birth",
+    "type": "date",
+    "choices": []
+   },
+   "same": false,
+   "category": "logistics",
+   "sensitive": true
+  },
+  {
+   "id": "p216",
+   "a": {
+    "text": "When can you start?",
+    "type": "date",
+    "choices": []
+   },
+   "b": {
+    "text": "Date of birth",
+    "type": "date",
+    "choices": []
+   },
+   "same": false,
+   "category": "logistics",
+   "sensitive": true
+  },
+  {
+   "id": "p217",
+   "a": {
+    "text": "Date Available",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Notice Period",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p218",
+   "a": {
+    "text": "Start date",
+    "type": "date",
+    "choices": []
+   },
+   "b": {
+    "text": "End date",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p219",
+   "a": {
+    "text": "Start date",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "End date",
+    "type": "date",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p220",
+   "a": {
+    "text": "Start date",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "To",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p221",
+   "a": {
+    "text": "Start date",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "End date",
+    "type": "date",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p222",
+   "a": {
+    "text": "Are you able to work full time (40 hours per week)?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Are you available to work part-time?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p223",
+   "a": {
+    "text": "Are you available to work full-time?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Are you available to work part-time?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p224",
+   "a": {
+    "text": "Which shift do you prefer?",
+    "type": "select",
+    "choices": [
+     "Day",
+     "Night"
+    ]
+   },
+   "b": {
+    "text": "Are you available for overtime?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p225",
+   "a": {
+    "text": "Which shift do you prefer?",
+    "type": "select",
+    "choices": [
+     "Day",
+     "Night"
+    ]
+   },
+   "b": {
+    "text": "Are you willing to work overtime if needed?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p226",
+   "a": {
+    "text": "Are you comfortable working onsite 5 days a week?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Are you able to work remotely?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "logistics",
+   "sensitive": false
+  },
+  {
+   "id": "p227",
+   "a": {
+    "text": "Location",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Do you live within 50 miles of Austin, TX?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p228",
+   "a": {
+    "text": "Location",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Do you live within 50 miles of Austin, TX?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p229",
+   "a": {
+    "text": "Current location",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Do you live within 50 miles of Austin, TX?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p230",
+   "a": {
+    "text": "City",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Country",
+    "type": "combobox",
+    "choices": []
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p231",
+   "a": {
+    "text": "City",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Country",
+    "type": "combobox",
+    "choices": []
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p232",
+   "a": {
+    "text": "City",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "State",
+    "type": "combobox",
+    "choices": []
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p233",
+   "a": {
+    "text": "City",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "State/Province",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p234",
+   "a": {
+    "text": "Street Address",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Address Line 2",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p235",
+   "a": {
+    "text": "Address",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Address Line 2",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p236",
+   "a": {
+    "text": "Address",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Address Line 2",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p237",
+   "a": {
+    "text": "Postal",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "County",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p238",
+   "a": {
+    "text": "Zip Code",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "County",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p239",
+   "a": {
+    "text": "Zip Code",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "County",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p240",
+   "a": {
+    "text": "Zip Code",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "County",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p241",
+   "a": {
+    "text": "Phone number",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Home Phone Number",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p242",
+   "a": {
+    "text": "Phone Number",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Home Phone Number",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p243",
+   "a": {
+    "text": "Mobile Number",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Home Phone Number",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p244",
+   "a": {
+    "text": "Phone number",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Home Phone Number",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p245",
+   "a": {
+    "text": "Phone",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Country",
+    "type": "combobox",
+    "choices": []
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p246",
+   "a": {
+    "text": "Mobile Number",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Country",
+    "type": "combobox",
+    "choices": [
+     "United States +1"
+    ]
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p247",
+   "a": {
+    "text": "Phone",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Country",
+    "type": "combobox",
+    "choices": [
+     "United States +1"
+    ]
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p248",
+   "a": {
+    "text": "Phone",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Country code",
+    "type": "combobox",
+    "choices": []
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p249",
+   "a": {
+    "text": "First name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Last name",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p250",
+   "a": {
+    "text": "First Name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Last name",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p251",
+   "a": {
+    "text": "First name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Last Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p252",
+   "a": {
+    "text": "First Name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Last Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p253",
+   "a": {
+    "text": "First name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Preferred First Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p254",
+   "a": {
+    "text": "First name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Preferred First Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p255",
+   "a": {
+    "text": "First Name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Preferred First Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p256",
+   "a": {
+    "text": "First name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Middle Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p257",
+   "a": {
+    "text": "First name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Middle Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p258",
+   "a": {
+    "text": "First name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Middle Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p259",
+   "a": {
+    "text": "First Name",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Middle Name",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "contact",
+   "sensitive": false
+  },
+  {
+   "id": "p260",
+   "a": {
+    "text": "LinkedIn Profile URL",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Github",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "links",
+   "sensitive": false
+  },
+  {
+   "id": "p261",
+   "a": {
+    "text": "LinkedIn URL",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Github",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "links",
+   "sensitive": false
+  },
+  {
+   "id": "p262",
+   "a": {
+    "text": "LinkedIn Profile",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Other website",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "links",
+   "sensitive": false
+  },
+  {
+   "id": "p263",
+   "a": {
+    "text": "LinkedIn URL",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Website, Blog or Portfolio",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "links",
+   "sensitive": false
+  },
+  {
+   "id": "p264",
+   "a": {
+    "text": "LinkedIn Profile",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Website, Blog or Portfolio",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "links",
+   "sensitive": false
+  },
+  {
+   "id": "p265",
+   "a": {
+    "text": "Linkedin",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Website, Blog or Portfolio",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "links",
+   "sensitive": false
+  },
+  {
+   "id": "p266",
+   "a": {
+    "text": "Desired salary",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "What is your current salary?",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "pay",
+   "sensitive": true
+  },
+  {
+   "id": "p267",
+   "a": {
+    "text": "What is your expected annual salary?",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Current annual salary",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "pay",
+   "sensitive": true
+  },
+  {
+   "id": "p268",
+   "a": {
+    "text": "Desired Pay",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Current annual salary",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "pay",
+   "sensitive": true
+  },
+  {
+   "id": "p269",
+   "a": {
+    "text": "Desired Salary",
+    "type": "select",
+    "choices": []
+   },
+   "b": {
+    "text": "What is your expected hourly rate?",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "pay",
+   "sensitive": true
+  },
+  {
+   "id": "p270",
+   "a": {
+    "text": "Desired Pay",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "What is your desired hourly pay rate?",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "pay",
+   "sensitive": true
+  },
+  {
+   "id": "p271",
+   "a": {
+    "text": "Desired Salary",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "What is your expected hourly rate?",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "pay",
+   "sensitive": true
+  },
+  {
+   "id": "p272",
+   "a": {
+    "text": "Desired salary",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Expected total compensation (base + bonus + equity)",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "pay",
+   "sensitive": true
+  },
+  {
+   "id": "p273",
+   "a": {
+    "text": "Desired Salary",
+    "type": "select",
+    "choices": []
+   },
+   "b": {
+    "text": "Expected total compensation (base + bonus + equity)",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "pay",
+   "sensitive": true
+  },
+  {
+   "id": "p274",
+   "a": {
+    "text": "What are your salary expectations for this role?",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Expected total compensation (base + bonus + equity)",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "pay",
+   "sensitive": true
+  },
+  {
+   "id": "p275",
+   "a": {
+    "text": "What are your compensation expectations for this position?",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Expected total compensation (base + bonus + equity)",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "pay",
+   "sensitive": true
+  },
+  {
+   "id": "p276",
+   "a": {
+    "text": "Years of experience with Python",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "How many years of Java experience do you have?",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience-years",
+   "sensitive": false
+  },
+  {
+   "id": "p277",
+   "a": {
+    "text": "How many years of Python experience do you have?",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "How many years of work experience do you have with Java?",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience-years",
+   "sensitive": false
+  },
+  {
+   "id": "p278",
+   "a": {
+    "text": "How many years of Python experience do you have?",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "How many years of Java experience do you have?",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience-years",
+   "sensitive": false
+  },
+  {
+   "id": "p279",
+   "a": {
+    "text": "Years of experience with Python",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "How many years of work experience do you have with Java?",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience-years",
+   "sensitive": false
+  },
+  {
+   "id": "p280",
+   "a": {
+    "text": "Total years of professional software engineering experience",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "How many years of experience do you have with Amazon Web Services (AWS)?",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience-years",
+   "sensitive": false
+  },
+  {
+   "id": "p281",
+   "a": {
+    "text": "Total years of professional software engineering experience",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "How many years have you worked with AWS?",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience-years",
+   "sensitive": false
+  },
+  {
+   "id": "p282",
+   "a": {
+    "text": "How many years of professional software development experience do you have?",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "How many years have you worked with AWS?",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience-years",
+   "sensitive": false
+  },
+  {
+   "id": "p283",
+   "a": {
+    "text": "How many years of professional software development experience do you have?",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "How many years of experience do you have with Amazon Web Services (AWS)?",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience-years",
+   "sensitive": false
+  },
+  {
+   "id": "p284",
+   "a": {
+    "text": "How many years of experience do you have with Amazon Web Services (AWS)?",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "How many years of experience do you have with Terraform?",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience-years",
+   "sensitive": false
+  },
+  {
+   "id": "p285",
+   "a": {
+    "text": "How many years have you worked with AWS?",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "How many years of experience do you have with Terraform?",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience-years",
+   "sensitive": false
+  },
+  {
+   "id": "p286",
+   "a": {
+    "text": "How many years of mobile app development experience do you have?",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Total years of professional software engineering experience",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience-years",
+   "sensitive": false
+  },
+  {
+   "id": "p287",
+   "a": {
+    "text": "How many years of mobile app development experience do you have?",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "How many years of professional software development experience do you have?",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience-years",
+   "sensitive": false
+  },
+  {
+   "id": "p288",
+   "a": {
+    "text": "How many years of customer support experience do you have?",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "How many years of professional software development experience do you have?",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience-years",
+   "sensitive": false
+  },
+  {
+   "id": "p289",
+   "a": {
+    "text": "How many years of customer support experience do you have?",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Total years of professional software engineering experience",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience-years",
+   "sensitive": false
+  },
+  {
+   "id": "p290",
+   "a": {
+    "text": "Do you have at least 2 years of mobile engineering experience (excluding internships)?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Do you have 3+ years of professional experience, not counting internships?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "experience-years",
+   "sensitive": false
+  },
+  {
+   "id": "p291",
+   "a": {
+    "text": "Do you have 3+ years of professional experience, not counting internships?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Do you have 7 or more years of software development experience?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "experience-years",
+   "sensitive": false
+  },
+  {
+   "id": "p292",
+   "a": {
+    "text": "Do you have at least 2 years of mobile engineering experience (excluding internships)?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "How many years of mobile app development experience do you have?",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience-years",
+   "sensitive": false
+  },
+  {
+   "id": "p293",
+   "a": {
+    "text": "Do you have experience with the Kotlin programming language?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Do you have experience with Swift?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "skills yes/no",
+   "sensitive": false
+  },
+  {
+   "id": "p294",
+   "a": {
+    "text": "Do you have experience with Kotlin?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Do you have experience with Swift?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "skills yes/no",
+   "sensitive": false
+  },
+  {
+   "id": "p295",
+   "a": {
+    "text": "Do you have experience with Kotlin?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Have you used Kotlin in a professional setting?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "skills yes/no",
+   "sensitive": false
+  },
+  {
+   "id": "p296",
+   "a": {
+    "text": "Do you have experience with the Kotlin programming language?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Have you used Kotlin in a professional setting?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "skills yes/no",
+   "sensitive": false
+  },
+  {
+   "id": "p297",
+   "a": {
+    "text": "Do you hold an active FINRA Series 7 license?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Do you hold an active Series 63 license?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "skills yes/no",
+   "sensitive": false
+  },
+  {
+   "id": "p298",
+   "a": {
+    "text": "Do you currently have a valid driver's license?",
+    "type": "select",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Do you have a commercial driver's license (CDL)?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "skills yes/no",
+   "sensitive": false
+  },
+  {
+   "id": "p299",
+   "a": {
+    "text": "Do you have a valid driver's license?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Do you have a commercial driver's license (CDL)?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "skills yes/no",
+   "sensitive": false
+  },
+  {
+   "id": "p300",
+   "a": {
+    "text": "Do you have a valid driver's license?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Do you have a valid driver's license and reliable transportation?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "skills yes/no",
+   "sensitive": false
+  },
+  {
+   "id": "p301",
+   "a": {
+    "text": "Do you currently have a valid driver's license?",
+    "type": "select",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Do you have a valid driver's license and reliable transportation?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "skills yes/no",
+   "sensitive": false
+  },
+  {
+   "id": "p302",
+   "a": {
+    "text": "Have you completed the following level of education: Bachelor's Degree?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Have you earned a Master's degree?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "education",
+   "sensitive": false
+  },
+  {
+   "id": "p303",
+   "a": {
+    "text": "Do you have a Bachelor's degree?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Have you completed the following level of education: Master's Degree?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "education",
+   "sensitive": false
+  },
+  {
+   "id": "p304",
+   "a": {
+    "text": "Do you have a Bachelor's degree?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Have you earned a Master's degree?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "education",
+   "sensitive": false
+  },
+  {
+   "id": "p305",
+   "a": {
+    "text": "Have you completed the following level of education: Bachelor's Degree?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Have you completed the following level of education: Master's Degree?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "education",
+   "sensitive": false
+  },
+  {
+   "id": "p306",
+   "a": {
+    "text": "Expected graduation date",
+    "type": "date",
+    "choices": []
+   },
+   "b": {
+    "text": "End date",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "education",
+   "sensitive": false
+  },
+  {
+   "id": "p307",
+   "a": {
+    "text": "Expected graduation date",
+    "type": "date",
+    "choices": []
+   },
+   "b": {
+    "text": "To",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "education",
+   "sensitive": false
+  },
+  {
+   "id": "p308",
+   "a": {
+    "text": "Expected graduation date",
+    "type": "date",
+    "choices": []
+   },
+   "b": {
+    "text": "End date",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "education",
+   "sensitive": false
+  },
+  {
+   "id": "p309",
+   "a": {
+    "text": "Expected graduation date",
+    "type": "date",
+    "choices": []
+   },
+   "b": {
+    "text": "To",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "education",
+   "sensitive": false
+  },
+  {
+   "id": "p310",
+   "a": {
+    "text": "Current company",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Company",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p311",
+   "a": {
+    "text": "Current company",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Company",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p312",
+   "a": {
+    "text": "Current company",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Company",
+    "type": "combobox",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p313",
+   "a": {
+    "text": "Current company",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Company",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p314",
+   "a": {
+    "text": "Current company",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Most recent employer",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p315",
+   "a": {
+    "text": "Current company",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Most recent employer",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p316",
+   "a": {
+    "text": "Current Employer",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Most recent employer",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p317",
+   "a": {
+    "text": "Current company",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Most recent employer",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p318",
+   "a": {
+    "text": "Title",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Headline",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p319",
+   "a": {
+    "text": "Title",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Headline",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p320",
+   "a": {
+    "text": "Title",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Headline",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p321",
+   "a": {
+    "text": "Current job title",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Title",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p322",
+   "a": {
+    "text": "Current job title",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Title",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p323",
+   "a": {
+    "text": "Current job title",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Title",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p324",
+   "a": {
+    "text": "Description",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Experience Summary",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p325",
+   "a": {
+    "text": "Description",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Experience Summary",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p326",
+   "a": {
+    "text": "Description",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Experience Summary",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p327",
+   "a": {
+    "text": "Summary",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Description",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": false,
+   "category": "motivation essay",
+   "sensitive": false
+  },
+  {
+   "id": "p328",
+   "a": {
+    "text": "Summary",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Description",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": false,
+   "category": "motivation essay",
+   "sensitive": false
+  },
+  {
+   "id": "p329",
+   "a": {
+    "text": "Summary",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Description",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": false,
+   "category": "motivation essay",
+   "sensitive": false
+  },
+  {
+   "id": "p330",
+   "a": {
+    "text": "I currently work here",
+    "type": "checkbox",
+    "choices": []
+   },
+   "b": {
+    "text": "Current company",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p331",
+   "a": {
+    "text": "I currently work here",
+    "type": "checkbox",
+    "choices": []
+   },
+   "b": {
+    "text": "Current company",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p332",
+   "a": {
+    "text": "I currently work here",
+    "type": "checkbox",
+    "choices": []
+   },
+   "b": {
+    "text": "Current company",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p333",
+   "a": {
+    "text": "I currently work here",
+    "type": "checkbox",
+    "choices": []
+   },
+   "b": {
+    "text": "Current company",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "experience",
+   "sensitive": false
+  },
+  {
+   "id": "p334",
+   "a": {
+    "text": "Gender",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Pronouns",
+    "type": "combobox",
+    "choices": []
+   },
+   "same": false,
+   "category": "self-ID",
+   "sensitive": true
+  },
+  {
+   "id": "p335",
+   "a": {
+    "text": "Gender",
+    "type": "radio",
+    "choices": [
+     "Male",
+     "Female"
+    ]
+   },
+   "b": {
+    "text": "Pronouns",
+    "type": "combobox",
+    "choices": []
+   },
+   "same": false,
+   "category": "self-ID",
+   "sensitive": true
+  },
+  {
+   "id": "p336",
+   "a": {
+    "text": "Are you Hispanic/Latino?",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Race",
+    "type": "select",
+    "choices": []
+   },
+   "same": false,
+   "category": "self-ID",
+   "sensitive": true
+  },
+  {
+   "id": "p337",
+   "a": {
+    "text": "Are you Hispanic/Latino?",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Race or Ethnicity",
+    "type": "combobox",
+    "choices": []
+   },
+   "same": false,
+   "category": "self-ID",
+   "sensitive": true
+  },
+  {
+   "id": "p338",
+   "a": {
+    "text": "Are you Hispanic/Latino?",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Please identify your race",
+    "type": "combobox",
+    "choices": [
+     "American Indian or Alaskan Native",
+     "Asian",
+     "Black or African American",
+     "Middle Eastern or North African",
+     "White",
+     "Native Hawaiian or other Pacific Islander",
+     "Two or more races"
+    ]
+   },
+   "same": false,
+   "category": "self-ID",
+   "sensitive": true
+  },
+  {
+   "id": "p339",
+   "a": {
+    "text": "Are you Hispanic/Latino?",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Please identify your race",
+    "type": "combobox",
+    "choices": [
+     "American Indian or Alaskan Native",
+     "Asian",
+     "Black or African American",
+     "Middle Eastern or North African",
+     "White",
+     "Native Hawaiian or other Pacific Islander",
+     "Two or more races"
+    ]
+   },
+   "same": false,
+   "category": "self-ID",
+   "sensitive": true
+  },
+  {
+   "id": "p340",
+   "a": {
+    "text": "Veteran Status",
+    "type": "combobox",
+    "choices": [
+     "I identify as one or more of the classifications of a protected veteran"
+    ]
+   },
+   "b": {
+    "text": "Is your spouse a protected veteran?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "self-ID",
+   "sensitive": true
+  },
+  {
+   "id": "p341",
+   "a": {
+    "text": "Veteran Status",
+    "type": "combobox",
+    "choices": [
+     "I identify as one or more of the classifications of a protected veteran"
+    ]
+   },
+   "b": {
+    "text": "Is your spouse a protected veteran?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "self-ID",
+   "sensitive": true
+  },
+  {
+   "id": "p342",
+   "a": {
+    "text": "We may use SMS during the hiring process. Do you give us permission to text you?",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Would you like to receive marketing emails about our products?",
+    "type": "checkbox",
+    "choices": []
+   },
+   "same": false,
+   "category": "other",
+   "sensitive": false
+  },
+  {
+   "id": "p343",
+   "a": {
+    "text": "We may use SMS during the hiring process. Do you give us permission to text you?",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Would you like to receive marketing emails about our products?",
+    "type": "checkbox",
+    "choices": []
+   },
+   "same": false,
+   "category": "other",
+   "sensitive": false
+  },
+  {
+   "id": "p344",
+   "a": {
+    "text": "Check Yes or No to indicate your agreement to receive text message updates from <co> regarding your job application. Frequency may vary. Message and data rates may apply. Reply HELP for assistance. Reply STOP to opt out of future messaging.",
+    "type": "buttons",
+    "choices": [
+     "Yes - I consent to receiving text messages",
+     "No - I do not consent to receiving text messages"
+    ]
+   },
+   "b": {
+    "text": "Would you like to receive marketing emails about our products?",
+    "type": "checkbox",
+    "choices": []
+   },
+   "same": false,
+   "category": "other",
+   "sensitive": false
+  },
+  {
+   "id": "p345",
+   "a": {
+    "text": "Are you willing to take a drug test, in accordance with local law/regulations?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Can you pass a pre-employment drug screening?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "other",
+   "sensitive": true
+  },
+  {
+   "id": "p346",
+   "a": {
+    "text": "What is your current salary?",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "What is your desired hourly pay rate?",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "pay",
+   "sensitive": true
+  },
+  {
+   "id": "p347",
+   "a": {
+    "text": "What is your current salary?",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "What is your expected hourly rate?",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "pay",
+   "sensitive": true
+  },
+  {
+   "id": "p348",
+   "a": {
+    "text": "What is your current base salary?",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "What is your expected hourly rate?",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "pay",
+   "sensitive": true
+  },
+  {
+   "id": "p349",
+   "a": {
+    "text": "Current annual salary",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "What is your desired hourly pay rate?",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "pay",
+   "sensitive": true
+  },
+  {
+   "id": "p350",
+   "a": {
+    "text": "Are you willing to submit to a background check?",
+    "type": "select",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Are you willing to take a drug test, in accordance with local law/regulations?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "other",
+   "sensitive": true
+  },
+  {
+   "id": "p351",
+   "a": {
+    "text": "Are you willing to undergo a background check, in accordance with local law/regulations?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "b": {
+    "text": "Are you willing to take a drug test, in accordance with local law/regulations?",
+    "type": "radio",
+    "choices": [
+     "Yes",
+     "No"
+    ]
+   },
+   "same": false,
+   "category": "other",
+   "sensitive": true
+  },
+  {
+   "id": "p352",
+   "a": {
+    "text": "Additional information",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Summary",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": false,
+   "category": "motivation essay",
+   "sensitive": false
+  },
+  {
+   "id": "p353",
+   "a": {
+    "text": "Additional Information",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Summary",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": false,
+   "category": "motivation essay",
+   "sensitive": false
+  },
+  {
+   "id": "p354",
+   "a": {
+    "text": "Additional information",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Summary",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": false,
+   "category": "motivation essay",
+   "sensitive": false
+  },
+  {
+   "id": "p355",
+   "a": {
+    "text": "Have you worked with us before?",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Have you worked with us before?",
+    "type": "combobox",
+    "choices": []
+   },
+   "same": false,
+   "category": "company-specific",
+   "sensitive": false
+  },
+  {
+   "id": "p356",
+   "a": {
+    "text": "Why do you want to work at <co>?",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Let the company know about your interest working there",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": false,
+   "category": "motivation essay",
+   "sensitive": false
+  },
+  {
+   "id": "p357",
+   "a": {
+    "text": "Let the company know about your interest working there",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Let the company know about your interest working there",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": false,
+   "category": "motivation essay",
+   "sensitive": false
+  },
+  {
+   "id": "p358",
+   "a": {
+    "text": "Why do you want to work at <co>?",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Why do you want to work at <co>?",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": false,
+   "category": "motivation essay",
+   "sensitive": false
+  },
+  {
+   "id": "p359",
+   "a": {
+    "text": "Cover letter",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Cover Letter",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": false,
+   "category": "motivation essay",
+   "sensitive": false
+  },
+  {
+   "id": "p360",
+   "a": {
+    "text": "Cover letter",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Cover Letter",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": false,
+   "category": "motivation essay",
+   "sensitive": false
+  },
+  {
+   "id": "p361",
+   "a": {
+    "text": "Cover letter",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Cover Letter",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": false,
+   "category": "motivation essay",
+   "sensitive": false
+  },
+  {
+   "id": "p362",
+   "a": {
+    "text": "Cover letter",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Cover letter",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": false,
+   "category": "motivation essay",
+   "sensitive": false
+  },
+  {
+   "id": "p363",
+   "a": {
+    "text": "Cover letter",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Cover letter",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": false,
+   "category": "motivation essay",
+   "sensitive": false
+  },
+  {
+   "id": "p364",
+   "a": {
+    "text": "Cover Letter",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Cover letter",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": false,
+   "category": "motivation essay",
+   "sensitive": false
+  },
+  {
+   "id": "p365",
+   "a": {
+    "text": "Cover Letter",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Cover letter",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": false,
+   "category": "motivation essay",
+   "sensitive": false
+  },
+  {
+   "id": "p366",
+   "a": {
+    "text": "Cover letter",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Cover letter",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": false,
+   "category": "motivation essay",
+   "sensitive": false
+  },
+  {
+   "id": "p367",
+   "a": {
+    "text": "Cover Letter",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Cover Letter",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": false,
+   "category": "motivation essay",
+   "sensitive": false
+  },
+  {
+   "id": "p368",
+   "a": {
+    "text": "Cover Letter",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Cover letter",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": false,
+   "category": "motivation essay",
+   "sensitive": false
+  },
+  {
+   "id": "p369",
+   "a": {
+    "text": "Cover Letter",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Cover letter",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": false,
+   "category": "motivation essay",
+   "sensitive": false
+  },
+  {
+   "id": "p370",
+   "a": {
+    "text": "Cover letter",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Cover letter",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": false,
+   "category": "motivation essay",
+   "sensitive": false
+  },
+  {
+   "id": "p371",
+   "a": {
+    "text": "Cover Letter",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Cover letter",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": false,
+   "category": "motivation essay",
+   "sensitive": false
+  },
+  {
+   "id": "p372",
+   "a": {
+    "text": "Cover letter",
+    "type": "textarea",
+    "choices": []
+   },
+   "b": {
+    "text": "Cover Letter",
+    "type": "textarea",
+    "choices": []
+   },
+   "same": false,
+   "category": "motivation essay",
+   "sensitive": false
+  },
+  {
+   "id": "p373",
+   "a": {
+    "text": "Referred by",
+    "type": "text",
+    "choices": []
+   },
+   "b": {
+    "text": "Referred by",
+    "type": "text",
+    "choices": []
+   },
+   "same": false,
+   "category": "company-specific",
+   "sensitive": false
+  },
+  {
+   "id": "p374",
+   "a": {
+    "text": "Office location",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Which location are you applying for",
+    "type": "select",
+    "choices": []
+   },
+   "same": false,
+   "category": "company-specific",
+   "sensitive": false
+  },
+  {
+   "id": "p375",
+   "a": {
+    "text": "Office location",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Which location are you applying for",
+    "type": "select",
+    "choices": []
+   },
+   "same": false,
+   "category": "company-specific",
+   "sensitive": false
+  },
+  {
+   "id": "p376",
+   "a": {
+    "text": "Office location",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Which location are you applying for",
+    "type": "select",
+    "choices": []
+   },
+   "same": false,
+   "category": "company-specific",
+   "sensitive": false
+  },
+  {
+   "id": "p377",
+   "a": {
+    "text": "Office location",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Office location",
+    "type": "combobox",
+    "choices": []
+   },
+   "same": false,
+   "category": "company-specific",
+   "sensitive": false
+  },
+  {
+   "id": "p378",
+   "a": {
+    "text": "Office location",
+    "type": "combobox",
+    "choices": []
+   },
+   "b": {
+    "text": "Which location are you applying for",
+    "type": "select",
+    "choices": []
+   },
+   "same": false,
+   "category": "company-specific",
+   "sensitive": false
+  },
+  {
+   "id": "p379",
+   "a": {
+    "text": "Which location are you applying for",
+    "type": "select",
+    "choices": []
+   },
+   "b": {
+    "text": "Which location are you applying for",
+    "type": "select",
+    "choices": []
+   },
+   "same": false,
+   "category": "company-specific",
+   "sensitive": false
+  }
+ ]
+}

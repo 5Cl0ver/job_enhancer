@@ -48,7 +48,7 @@ export function createAnswerOnce({ post, postAi = null, now = () => Date.now(), 
         }, ms);
       });
       const body = {
-        boxes: boxes.map((b) => ({ id: String(b.id), question: String(b.question), kind: String(b.kind || "text"), options: (b.options || []).map(String) })),
+        boxes: boxes.map((b) => ({ id: String(b.id), question: String(b.question), kind: String(b.kind || "text"), options: (b.options || []).map(String), ...(b.ctx && typeof b.ctx === "object" ? { ctx: b.ctx } : {}) })),
         ...(about.saved_job_id ? { saved_job_id: String(about.saved_job_id) } : {}),
         ...(about.company ? { company: String(about.company).slice(0, 255) } : {}),
       };
