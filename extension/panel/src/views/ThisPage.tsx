@@ -4,7 +4,7 @@ import * as React from "react";
 import { ExternalLink, FileText, MousePointerClick, RefreshCw, Save } from "lucide-react";
 import { Alert, Badge, Button, Card, Field, Input, Label, Muted, SectionTitle, Select, Textarea } from "@/ui";
 import { filesLabel, findDuplicate, samePosting, type SavedJob } from "@/lib/context";
-import { appUrl, send, type Reply } from "@/lib/chrome";
+import { appUrl, send, targetTab, type Reply } from "@/lib/chrome";
 import { pressSays } from "@/lib/press";
 import { usePageJob } from "@/lib/pageJob";
 import { jobName, useJobSuggestion } from "@/lib/suggestion";
@@ -51,7 +51,8 @@ export function ThisPage({ onWrite }: { onWrite: (jobListingId: string | null, o
     !!p?.status;
   const applying = ctx.kind === "application" || !!p?.app || working;
   const apply = (applying || p?.form) && (
-    <Apply site={ctx.site} isApplication={applying} autoTracked={ctx.kind === "application" && ctx.autoTracked} match={match} onNotThis={notThisJob} onWrite={onWrite} />
+    // Its own per tab (089): a press or a note from another tab never shows here.
+    <Apply key={`apply:${tab.id}`} site={ctx.site} isApplication={applying} autoTracked={ctx.kind === "application" && ctx.autoTracked} match={match} onNotThis={notThisJob} onWrite={onWrite} />
   );
   // A Workday job or application that isn't saved yet (spec 034): the panel
   // reads it by itself and offers Save / Save & apply / Save & track.
@@ -164,10 +165,13 @@ function WhichJob({
   onYes: (id: string) => Promise<{ ok: boolean }>;
   onNo: (id: string) => Promise<void>;
 }) {
-  const { tab, saved, reloadSaved } = usePanel();
+  const { tab, saved, reloadSaved, refreshTab } = usePanel();
   const [busy, setBusy] = React.useState(false);
   const [note, setNote] = React.useState("");
   const [other, setOther] = React.useState("");
+  // The list as the page shows it (089): a pick that reached the list but
+  // not its change event still counts.
+  const list = React.useRef<HTMLSelectElement>(null);
   // A résumé already chosen for this page (Change, or "use my usual"): no question.
   const [chosen, setChosen] = React.useState<boolean | null>(null);
   React.useEffect(() => {
@@ -188,7 +192,14 @@ function WhichJob({
   if (tab.id == null || chosen !== false) return null;
   const others = saved.jobs.filter((j) => !choices.some((c) => c.id === j.id));
   const yes = async (id: string) => {
-    if (!id) return;
+    // Never a silent press (089): nothing picked says so.
+    if (!id) return setNote("Pick the job in the list first.");
+    // Only for the page in front: a panel behind a tab switch asks again.
+    const now = await targetTab();
+    if (now?.id != null && now.id !== tab.id) {
+      refreshTab();
+      return setNote("The page changed. Choose again for this page.");
+    }
     setBusy(true);
     setNote("");
     const r = await onYes(id);
@@ -248,7 +259,18 @@ function WhichJob({
         // Picking in the list only selects (arrow keys change it on Windows);
         // "It's this one" says so.
         <div className="flex flex-wrap items-center gap-2">
-          <Select aria-label="Another saved job" className="min-w-0 flex-1" value={other} disabled={busy} onChange={(e) => setOther(e.target.value)}>
+          <Select
+            ref={list}
+            aria-label="Another saved job"
+            className="min-w-0 flex-1"
+            value={other}
+            disabled={busy}
+            onChange={(e) => {
+              setOther(e.target.value);
+              setNote("");
+            }}
+            onInput={(e) => setOther((e.target as HTMLSelectElement).value)}
+          >
             <option value="">{choices.length ? "Another saved job…" : "Pick the saved job…"}</option>
             {others.map((j) => (
               <option key={j.id} value={j.id}>
@@ -256,7 +278,7 @@ function WhichJob({
               </option>
             ))}
           </Select>
-          <Button size="sm" variant="outline" disabled={busy || !other} onClick={() => yes(other)}>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => yes(other || list.current?.value || "")}>
             It&apos;s this one
           </Button>
         </div>

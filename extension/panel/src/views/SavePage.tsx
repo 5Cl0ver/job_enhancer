@@ -6,7 +6,8 @@ import * as React from "react";
 import { ChevronDown, ChevronUp, FlaskConical, Send, X } from "lucide-react";
 import { Alert, Button, InfoBubble, Muted } from "@/ui";
 import { HELP } from "@/lib/help";
-import { send } from "@/lib/chrome";
+import { send, targetTab } from "@/lib/chrome";
+import { usePanel } from "@/lib/store";
 
 type Preview = { replaced: number; kinds: string[]; frames: number; boxes: number; kb: number };
 type SentPage = { url: string; html: string; boxes: string[] };
@@ -52,33 +53,64 @@ function WhatIsSent({ pages }: { pages: SentPage[] }) {
   );
 }
 
+// Each page's save, kept outside the card (089): the panel redraws the card
+// as the page's form is read (the fill card one moment, "Something not
+// filled?" the next), and a press must never be lost with it — the preview
+// lands where the user is looking. Per tab and address: a preview is for the
+// page it was made on, never another one.
+const saves = new Map<string, State>();
+const watchers = new Set<() => void>();
+const pageKey = (tabId: number, url: string) => `${tabId}|${url}`;
+function putSave(key: string, state: State) {
+  if (state.at === "idle") saves.delete(key);
+  else saves.set(key, state);
+  watchers.forEach((w) => w());
+}
+function useSave(key: string): State {
+  const [, redraw] = React.useReducer((n: number) => n + 1, 0);
+  React.useEffect(() => {
+    watchers.add(redraw);
+    return () => {
+      watchers.delete(redraw);
+    };
+  }, []);
+  return saves.get(key) || { at: "idle" };
+}
+
 export function SavePage({ tabId }: { tabId: number }) {
-  const [state, setState] = React.useState<State>({ at: "idle" });
+  const { tab, refreshTab } = usePanel();
+  const url = tab.id === tabId ? tab.url : "";
+  const key = pageKey(tabId, url);
+  const state = useSave(key);
   const [open, setOpen] = React.useState(false);
   // A new page (another tab) starts over: a preview is for the page it was made on.
-  React.useEffect(() => {
-    setState({ at: "idle" });
-    setOpen(false);
-  }, [tabId]);
+  React.useEffect(() => setOpen(false), [key]);
 
   async function prepare() {
-    setState({ at: "reading" });
+    // The page in front now (089): never a tab the panel hasn't caught up with.
+    const now = await targetTab();
+    if (now?.id != null && now.id !== tabId) {
+      refreshTab();
+      putSave(key, { at: "failed", error: "The page changed. Press Save this page again." });
+      return;
+    }
     setOpen(false);
+    putSave(key, { at: "reading" });
     const res = await send({ type: "recordPage", tabId });
-    if (res?.ok && res.preview) setState({ at: "ready", preview: res.preview, sent: res.sent || [] });
-    else setState({ at: "failed", error: res?.error || "Couldn't save this page. Try again." });
+    if (res?.ok && res.preview) putSave(key, { at: "ready", preview: res.preview, sent: res.sent || [] });
+    else putSave(key, { at: "failed", error: res?.error || "Couldn't save this page. Try again." });
   }
 
   async function sendIt(ready: Ready) {
-    setState({ at: "sending", ...ready });
+    putSave(key, { at: "sending", ...ready });
     const res = await send({ type: "sendRecording", tabId });
-    if (res?.ok) setState({ at: "sent" });
-    else setState({ at: "failed", error: res?.error || "Couldn't send it. Try again.", ...ready });
+    if (res?.ok) putSave(key, { at: "sent" });
+    else putSave(key, { at: "failed", error: res?.error || "Couldn't send it. Try again.", ...ready });
   }
 
   async function cancel() {
     await send({ type: "cancelRecording", tabId });
-    setState({ at: "idle" });
+    putSave(key, { at: "idle" });
   }
 
   const ready: Ready | null =
