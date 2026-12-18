@@ -2,8 +2,8 @@
 
 The ``AppSetting`` row ``answer_once`` holds ``{"mode": "off" | "pilot" |
 "on", "pilot_users": [user ids], "ai": "on" | "off"}``. A missing row (or a
-broken value) reads as ``pilot`` with ``ai: on``: the owner gets answer
-once without flipping anything, everyone else is off.
+broken value) reads as ``on`` with ``ai: on`` (spec 088: on for everyone;
+it was ``pilot``). Admin can still turn it off or back to a pilot.
 
 ``pilot`` is on for the owner (``settings.admin_email``, when set, equal to
 the account's email, case and spaces aside) and for the users listed;
@@ -23,7 +23,7 @@ SETTING_KEY = "answer_once"
 MODES = ("off", "pilot", "on")
 AI_MODES = ("off", "on")
 MAX_PILOT_USERS = 50
-DEFAULT = {"mode": "pilot", "pilot_users": [], "ai": "on"}
+DEFAULT = {"mode": "on", "pilot_users": [], "ai": "on"}  # spec 088
 
 
 def clean(value) -> dict:

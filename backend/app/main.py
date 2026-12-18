@@ -50,6 +50,17 @@ async def _scheduler_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         id="purge_deleted_users",
         replace_existing=True,
     )
+    from app.profile.migrate import apply_pending
+
+    # Spec 088: accounts not yet on the career profile store move onto it once,
+    # a minute after start (the import only reads the old rows).
+    scheduler.add_job(
+        apply_pending,
+        trigger="date",
+        run_date=datetime.now(UTC) + timedelta(seconds=60),
+        id="profile_store_apply_pending",
+        replace_existing=True,
+    )
     from app.services import keep_warm
 
     if keep_warm.public_url():

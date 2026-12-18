@@ -17,8 +17,8 @@ needs the user's own "Allow typing", so it is never a starting point.
 
 A hint is served only when:
 
-- the owner turned the switch on (``AppSetting`` ``fill_know_how``, OFF by
-  default),
+- the switch is on (``AppSetting`` ``fill_know_how``; ON with no row since
+  spec 088, the owner can turn it off),
 - at least ``MIN_PEOPLE`` (3) different people had a box of that kind held
   by typing in the last ``DAYS`` (30) days, counting only accounts at least
   ``MIN_AGE_DAYS`` (7) old and not deleted (as shared meaning votes),
@@ -76,7 +76,11 @@ def hint_key(system: str, widget: str, driver: str | None) -> str:
 
 
 def _clean_setting(value: object) -> dict:
-    """OFF unless the owner turned it on; blocked keys that aren't keys dropped."""
+    """ON with no row (spec 088: on for everyone; it was off until the owner
+    turned it on); a stored row is on only when it says so. Blocked keys that
+    aren't keys dropped."""
+    if value is None:
+        value = {"enabled": True}
     v = value if isinstance(value, dict) else {}
     blocked = v.get("blocked")
     keys = blocked if isinstance(blocked, list) else []

@@ -1,7 +1,9 @@
 """Who the profile store serves (spec 083, research D18).
 
 The ``AppSetting`` row ``profile_store`` holds ``{"mode": "off" | "shadow" |
-"on"}``; a missing row means ``off``. A user is served by the store only
+"on"}``; a missing row means ``on`` (spec 088: on for everyone; admin can
+still turn it off, and a stored value that isn't a mode reads as ``off``).
+A user is served by the store only
 when the mode is ``on`` AND ``users.profile_store_since`` is set (the import's
 apply sets it, its rollback clears it). ``shadow`` serves everyone from the
 legacy code and compares the store's answer in the background (T015).
@@ -21,7 +23,9 @@ MODES = ("off", "shadow", "on")
 
 async def mode(db) -> str:
     row = await db.get(AppSetting, SETTING_KEY)
-    value = (row.value or {}).get("mode") if row is not None else None
+    if row is None:
+        return "on"  # spec 088: on for everyone unless admin turned it off
+    value = (row.value or {}).get("mode") if isinstance(row.value, dict) else None
     return value if value in MODES else "off"
 
 

@@ -1,8 +1,9 @@
 """Who gets Job Catcher's work-experience handling (spec 085 part C).
 
 The ``AppSetting`` row ``work_experience`` holds ``{"mode": "off" | "pilot"
-| "on", "pilot_users": [user ids]}``. A missing row (or a broken value)
-means ``off``: Job Catcher fills past jobs exactly as before 085.
+| "on", "pilot_users": [user ids]}``. A missing row means ``on`` for
+everyone (spec 088); a broken value means ``off``: Job Catcher fills past
+jobs exactly as before 085.
 
 With a user's mode ``on``, Job Catcher asks once per application which
 job's résumé fills it (the tied job pre-selected, one tap), never fills a
@@ -22,7 +23,10 @@ MAX_PILOT_USERS = 50
 
 
 def _clean(value) -> dict:
-    """The stored value with defaults; anything unexpected reads as off."""
+    """The stored value with defaults: no row is ``on`` (spec 088), anything
+    unexpected reads as off."""
+    if value is None:
+        return {"mode": "on", "pilot_users": []}
     value = value if isinstance(value, dict) else {}
     mode = value.get("mode")
     pilot = value.get("pilot_users")

@@ -3,7 +3,10 @@
 
 The ``AppSetting`` row ``profile_matcher`` holds ``{"mode": "off" | "shadow"
 | "pilot" | "on", "pilot_users": [user ids], "ai": "off" | "on"}``. A
-missing row (or a broken value) means mode ``off`` and AI ``off``.
+missing row means mode ``on`` (spec 088: on for everyone) with AI ``off``;
+a broken value means mode ``off`` and AI ``off``. The AI part stays off
+until admin turns it on: unlike the 086/087 AI it asks with the app's key
+without the person's own Smart boost.
 
 A user's own mode (``mode_for``) is ``off`` whenever 083's store doesn't
 serve them (``switch.uses_store``). Otherwise ``pilot`` gives ``on`` to the
@@ -26,7 +29,10 @@ UserMode = Literal["off", "shadow", "on"]
 
 
 def _clean(value) -> dict:
-    """The stored value with defaults; anything unexpected reads as off."""
+    """The stored value with defaults: no row is ``on`` (spec 088), anything
+    unexpected reads as off."""
+    if value is None:
+        return {"mode": "on", "pilot_users": [], "ai": "off"}
     value = value if isinstance(value, dict) else {}
     mode = value.get("mode")
     ai = value.get("ai")
