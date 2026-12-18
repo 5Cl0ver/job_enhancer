@@ -83,6 +83,21 @@ _CONTACT = re.compile(
 )
 
 
+# What a box shows that may hold the person's own values: a file name (a
+# dropdown's button text naming the uploaded résumé), an email, a link. Such a
+# box never goes to the AI (hard rule; 087 research).
+_VALUE_BEARING = re.compile(
+    r"[\w.-]+\.(?:pdf|docx?|rtf|odt|txt|pages|png|jpe?g)\b|"
+    r"[\w.+-]+@[\w-]+\.[\w.-]+|https?://|www\.|"
+    r"\b[\w-]+\.(?:com|org|net|io|dev|co|edu|gov)\b",
+    re.I,
+)
+
+
+def value_bearing(text: object) -> bool:
+    return bool(_VALUE_BEARING.search(str(text or "")))
+
+
 # "Rate your Excel skills" is a verb, never pay: read as "assess" before the
 # pay words are looked for (a pay rate still says "rate" as a noun).
 _RATE_VERB = re.compile(r"\brate (?=your(?:self)?\b)", re.I)
@@ -97,6 +112,8 @@ def refuse_reason(question: str | None, options: Sequence[str] = ()) -> str | No
     if _CONTACT.search(q):
         return "contact"
     opts = [" ".join(str(o or "").split()) for o in options or ()]
+    if value_bearing(q) or any(value_bearing(o) for o in opts):
+        return "private"
     if never_sent(q, opts):
         return "private"
     if any(ed.refuse_reason(o) == "private" for o in opts if o):

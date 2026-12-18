@@ -290,3 +290,26 @@ describe("the panel", () => {
     expect(host.querySelector('[data-testid="history-help"]')).toBeNull();
   });
 });
+
+// Review: a file name, an email or a link in a box's words or choices never
+// goes to the AI (hard rule; 087 research found a résumé file-name fragment in
+// a dropdown's text).
+describe("value-bearing boxes never go to the AI", () => {
+  const CASES = [
+    ["Which résumé would you like to use?", ["Resume_Final_v3.pdf", "cv-2024.docx"]],
+    ["Resume_Final_v3.pdf", []],
+    ["Select One Resume Final v3.PDF", []],
+    ["Who referred you?", ["someone@example.org", "Other"]],
+    ["Where did you see us?", ["https://jobs.example.org/a", "Other"]],
+  ];
+  it.each(CASES)("refused: %s", (q, opts) => {
+    expect(refusedForAi(q, opts)).toBe(true);
+  });
+  it("not in the résumé help's outline", async () => {
+    for (const label of ["Employer Resume_Final_v3.pdf", "Company someone@example.org", "Company www.example.org"]) expect(outlineBox({ id: "x", label, kind: "text" })).toBeNull();
+    const post = vi.fn();
+    const a = createAiAnswer({ post });
+    expect((await a.answer(JOB, { question: "Which résumé?", options: ["Resume_Final_v3.pdf"] })).status).toBe("refused");
+    expect(post).not.toHaveBeenCalled();
+  });
+});

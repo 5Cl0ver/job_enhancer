@@ -26,16 +26,21 @@ const SECRET = /pass\s?word|passwd|\bpin\b|social security|\bssn\b|\bsin\b|tax i
 // A choice list that says who you are.
 const PERSONAL_CHOICES = /\b(?:male|female|non-?binary|transgender|hispanic|latino|white|black|asian|pacific islander|native american|veteran|disabilit|heterosexual|gay|lesbian|bisexual)\b|[$€£¥₹]/i;
 
+// What a box shows that may hold the person's own values: a file name (a
+// dropdown's button text naming the uploaded résumé), an email, a link. Never
+// sent to the AI (hard rule; 087 research). The app checks again.
+const VALUE_BEARING = /[\w.-]+\.(?:pdf|docx?|rtf|odt|txt|pages|png|jpe?g)\b|[\w.+-]+@[\w-]+\.[\w.-]+|https?:\/\/|www\.|\b[\w-]+\.(?:com|org|net|io|dev|co|edu|gov)\b/i;
+
 // "Rate your Excel skills" is a verb, never pay (a pay rate says "rate" as a noun).
 const RATE_VERB = /\brate (?=your(?:self)?\b)/gi;
 
 /** Does this box never get "Use AI"? Unsure: yes. */
 export function refusedForAi(question, options = []) {
   const q = String(question || "").replace(/\s+/g, " ").trim();
-  if (refusedQuestion(q.replace(RATE_VERB, "assess ")) || CONTACT.test(q) || SECRET.test(q)) return true;
+  if (refusedQuestion(q.replace(RATE_VERB, "assess ")) || CONTACT.test(q) || SECRET.test(q) || VALUE_BEARING.test(q)) return true;
   return (options || []).some((o) => {
     const t = String(o || "");
-    return PERSONAL_CHOICES.test(t) || SECRET.test(t) || (t.trim() && refusedQuestion(t));
+    return PERSONAL_CHOICES.test(t) || SECRET.test(t) || VALUE_BEARING.test(t) || (t.trim() && refusedQuestion(t));
   });
 }
 
@@ -49,7 +54,7 @@ export function outlineBox(need) {
   if (!need?.id || NEVER_KINDS.has(need.kind)) return null;
   const label = String(need.label || "").replace(/\s+/g, " ").trim().slice(0, 300);
   // (Contact words aside: "Company name" and "School name" are what this help places.)
-  if (!label || refusedQuestion(label) || SECRET.test(label)) return null;
+  if (!label || refusedQuestion(label) || SECRET.test(label) || VALUE_BEARING.test(label)) return null;
   return {
     handle: String(need.id).slice(0, 80),
     label,

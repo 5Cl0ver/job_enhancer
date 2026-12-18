@@ -201,7 +201,7 @@ def placeable(box: Box) -> bool:
     if box.kind not in TEXT_KINDS and box.kind not in LIST_KINDS:
         return False
     label = " ".join(box.label.split())
-    if not label or ed.refuse_reason(label):
+    if not label or ed.refuse_reason(label) or ai_answer.value_bearing(label):
         return False
     from app.profile.read import private_question
 

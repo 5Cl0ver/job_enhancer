@@ -571,3 +571,44 @@ def test_fit_choice_months_and_exact():
     assert fit("03", ["January", "February", "March"]) == "March"
     assert fit("2015", ["2014", "2015"]) == "2015"
     assert fit("Associate", ["High school", "Bachelor's"]) is None
+
+
+# --------------------------------------------------------------------------- #
+# Review: a file name, an email or a link in a box's words or choices never
+# goes to the AI (hard rule; 087 research found a résumé file-name fragment
+# in a dropdown's text).
+# --------------------------------------------------------------------------- #
+VALUE_BEARING = [
+    ("Which résumé would you like to use?", ["Resume_Final_v3.pdf", "cv-2024.docx"]),
+    ("Resume_Final_v3.pdf", []),
+    ("Select One Resume Final v3.PDF", []),
+    ("Who referred you?", ["someone@example.org", "Other"]),
+    ("Referred by someone@example.org", []),
+    ("Where did you see us?", ["https://jobs.example.org/a", "Other"]),
+]
+
+
+@pytest.mark.parametrize(("question", "options"), VALUE_BEARING)
+def test_file_names_emails_links_are_refused(question, options):
+    assert ai_answer.refuse_reason(question, options), (question, options)
+
+
+def test_history_label_with_a_file_name_email_or_link_is_not_in_the_outline():
+    Box = history_help.Box
+    for label in (
+        "Employer Resume_Final_v3.pdf",
+        "Company someone@example.org",
+        "Company www.example.org",
+    ):
+        assert not history_help.placeable(Box(handle="x", label=label)), label
+
+
+async def test_file_name_choices_make_no_call(client, db_session, on, wire):
+    _main, _mine, job = await _setup(db_session, on)
+    for q, opts in VALUE_BEARING:
+        res = await client.post(
+            ASK, json={"saved_job_id": str(job.id), "question": q, "options": opts}
+        )
+        assert res.status_code == 200, res.text
+        assert res.json()["status"] == "refused", q
+    assert wire.calls == []
