@@ -98,8 +98,24 @@ export function isCompoundQuestion(question, kind = "") {
     const m = readMeaning(/^\W*(?:are|can|will|would|do|have|is)\b/i.test(p) ? p : `${ask} ${p}`, kind);
     if (m && TASKS.has(m.id)) ids.add(m.id);
   }
-  return ids.size >= 2;
+  if (ids.size >= 2) return true;
+  // Two asks joined by "and" (089: "Are you a commutable distance … AND able
+  // to commit to being in office 5 times per week?"): a one-part answer never
+  // answers both, even when both parts read as the same meaning. ("Willing
+  // and able to…" is one ask; a legal fact keeps its own careful reading.)
+  if (isLegalQuestion(q, kind)) return false;
+  if (SECOND_ASK.test(q)) return true;
+  const ands = q.split(/\s*,?\s*\band\b\s*/i).filter((p) => /\w{3}/.test(p));
+  if (ands.length < 2) return false;
+  const asked = ands.filter((p) => {
+    const m = readMeaning(/^\W*(?:are|can|will|would|do|have|is)\b/i.test(p) ? p : `${ask} ${p}`, kind);
+    return m && TASKS.has(m.id);
+  });
+  return asked.length >= 2;
 }
+
+// "… and (are you) able to …": a second ask after "and" — never "willing and able to".
+const SECOND_ASK = /(?<!\b(?:willing|able|ready|prepared|available|comfortable|open)\s)\band\s+(?:(?:are|can|will|would|do) you\s+)?(?:also\s+)?(?:able|willing|available|prepared|ready|comfortable|open) to\b/i;
 
 // What a user agrees to do (never a legal fact: sponsorship and authorization
 // in one question have their own careful reading, sponsorship.js).

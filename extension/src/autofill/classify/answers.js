@@ -2,6 +2,7 @@
 // PURE (no DOM, no chrome.*): unit-tested in test/fill-engine.spec.js.
 
 import { cleanQuestion } from "./question.js";
+import { degreeLevel } from "./degree.js";
 
 /**
  * Normalize a question into a stable match key (case/punctuation-insensitive).
@@ -209,7 +210,15 @@ export function matchOption(answer, options, { strict = false } = {}) {
   const want = clean(answer);
   if (!want || !options?.length) return -1;
   const labels = options.map((o) => clean(o.label));
-  const usable = (i) => !PLACEHOLDER.test(labels[i]);
+  // A degree answer never takes a choice naming another degree level (089:
+  // "Medical Doctor" for a Bachelor of Science): a blank, never a wrong level.
+  const level = degreeLevel(answer);
+  const otherLevel = (k) => {
+    if (!level) return false;
+    const l = degreeLevel(options[k]?.label);
+    return !!l && l !== level;
+  };
+  const usable = (i) => !PLACEHOLDER.test(labels[i]) && !otherLevel(i);
   // A bare dial code ("+1") names a country only where ONE option has it:
   // Canada and the United States share "+1" (spec 040 review). Never a strict
   // match, and only an option that is the code itself ("+1", or "US +1"):
@@ -323,9 +332,24 @@ const COMPANY_SPECIFIC =
 // Everyday answers even when worded about this job ("How did you hear about this opportunity?").
 const EVERYDAY = /\bhow did you (hear|find|learn)\b|\bwhere did you (hear|find|see)\b/i;
 
+// A question about getting to ONE place (089: Vertin's "within commuting
+// distance of Wahpeton, ND?" No filled SugarAI's "commute into Downtown
+// Denver 5 times a week"): its answer is for that job's site only, never
+// carried to another company's.
+const PLACE_BOUND =
+  /\bcommut(e|es|ed|ing|able)\b|\bwithin\s+(a\s+)?(\d+|reasonable|daily|commuting|driving|travel)\b[^?]{0,20}\b(miles?|mi|km|kilometers?|distance)\b|\b(driving|commuting|travel) distance\b|\b(in|into|to|at) (the |our |an? )?office\b[^?]{0,40}\b(\d+|one|two|three|four|five|six|seven)\s+(days?|times?)\b|\b(\d+|one|two|three|four|five|six|seven)\s+(days?|times?)\s+(a|per|each)\s+week\b[^?]{0,60}\b(office|on-?site|in[- ]person)\b/i;
+// "Willing to relocate to Austin?": the place is named (a capital letter after "to").
+const RELOCATE_TO = /\b[Rr]elocat\w*\s+(to|into|near)\s+(the\s+)?[A-Z][a-z]/;
+
+/** Does this question ask about getting to one place (a commute, a distance, days in its office)? */
+export function isPlaceBound(question) {
+  const q = String(question || "");
+  return PLACE_BOUND.test(q) || RELOCATE_TO.test(q);
+}
+
 export function isCompanySpecific(question) {
   const q = String(question || "");
-  return COMPANY_SPECIFIC.test(q) && !EVERYDAY.test(q);
+  return (COMPANY_SPECIFIC.test(q) || isPlaceBound(q)) && !EVERYDAY.test(q);
 }
 
 /**

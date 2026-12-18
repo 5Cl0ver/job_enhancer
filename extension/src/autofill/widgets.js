@@ -6,7 +6,7 @@
 // read(field), snapshot(field), restore(field, snap) (for Undo).
 // DOM only; happy-dom covers the simple kinds (test/fill-engine.spec.js), the
 // browser lab covers the rest (e2e/autofill-*.spec.js).
-import { placeLevel, shownChoice, fitChoice, twinChoices } from "./fitChoice.js";
+import { placeLevel, shownChoice, fitChoice, twinChoices, twinSelect } from "./fitChoice.js";
 import { isPlaceholderOption, matchOption } from "./classify/answers.js";
 import { countryForms, stateForms, untouchableChoice } from "./classify/profileKeys.js";
 import { PROMPT_BOX, allElements, comboBox, isListTrigger, textOf } from "./scan.js";
@@ -752,7 +752,7 @@ async function stillRect(el) {
 }
 
 /** A trusted click in the middle of an element, once it's in view, still, and really the one there. */
-async function trustedClick(el) {
+async function trustedClick(el, { says = "" } = {}) {
   const w = win(el);
   // Pinch-zoomed: the page's numbers and the screen's don't match.
   const vv = w.top?.visualViewport;
@@ -764,6 +764,8 @@ async function trustedClick(el) {
   }
   const r = await stillRect(el);
   if (!r || r.width < 1 || r.height < 1) return false;
+  // A list row redrawn while it scrolled into view now says another choice (089): never clicked.
+  if (says && !sameChoice(textOf(el), says)) return false;
   const lx = r.left + r.width / 2;
   const ly = r.top + r.height / 2;
   if (!hitsTarget(el, hitAt(el.ownerDocument, lx, ly))) return false;
@@ -834,7 +836,8 @@ const TRUSTED_IO = {
   },
   key: async (el, k) => focusOn(el) && (await drive([{ op: "key", key: k }])).ok,
   type: (el, text) => trustedType(el, text),
-  click: (el) => trustedClick(el),
+  // A row is clicked only while it still says the choice it said when picked (089).
+  click: (el) => trustedClick(el, { says: tidy(textOf(el)) }),
 };
 
 /**
@@ -2175,6 +2178,14 @@ async function writeComboNow(field, candidates, { wait = 2500, io = SCRIPT_IO } 
     return { ok: false, reason: "consent" };
   }
   opts[i].click.scrollIntoView?.({ block: "nearest" });
+  // The row still says this choice (089: a long list redrawn as it scrolled
+  // put "Medical Doctor" where the Bachelor's row had been): never a click
+  // on a row that now says something else.
+  const says = tidy((opts[i].el.getAttribute?.("data-automation-label") || textOf(opts[i].click)) ?? "");
+  if (!opts[i].click.isConnected || (says && !sameChoice(says, label))) {
+    await closeCombo(field, before);
+    return { ok: false, reason: "rejected" };
+  }
   if ((await io.click(opts[i].click)) === false) {
     await closeCombo(field, before);
     return { ok: false, reason: "rejected" };
@@ -2185,7 +2196,15 @@ async function writeComboNow(field, candidates, { wait = 2500, io = SCRIPT_IO } 
   const actual = readField(field);
   // The choices it offered: Fix in the panel shows them.
   field.options = opts.map((o) => ({ el: o.el, label: o.label }));
-  return { ok: same(actual, label) || shortFor(field, label) || dialShort(actual, label, opts.map((o) => o.label)), actual: actual || label, ...(closed ? {} : { left_open: true }) };
+  const ok = same(actual, label) || shortFor(field, label) || dialShort(actual, label, opts.map((o) => o.label));
+  // Another choice was taken (the page moved under the click, 089): a wrong
+  // answer is worse than none, so it is put back at once and said so.
+  const another = (t) => sameChoice(t, actual) && !sameChoice(t, label);
+  if (!ok && actual && actual !== current && (opts.some((o) => another(o.label)) || twinChoices(el).some(another))) {
+    await twinBack(field, current);
+    return { ok: false, reason: "wrong_pick", actual: readField(field) };
+  }
+  return { ok, actual: actual || label, ...(closed ? {} : { left_open: true }) };
 }
 
 const DIAL_END = /\S\s*\+\s?(\d{1,4})\s*$/;
@@ -2966,12 +2985,12 @@ async function restoreNow(field, snap) {
           pointerClick(clear);
           return true;
         }
-        if (field.el.tagName === "INPUT") return false;
+        if (field.el.tagName === "INPUT") return twinBack(field, "");
         // A list of its own (Workday's "Select One"): its no-choice row is
         // chosen again. Put back only when the box then shows no choice.
-        return chooseNoChoice(field);
+        return (await chooseNoChoice(field)) || (await twinBack(field, ""));
       }
-      return (await writeCombo(field, [snap.shown], { wait: 1500 })).ok;
+      return (await writeCombo(field, [snap.shown], { wait: 1500 })).ok || (await twinBack(field, snap.shown));
     }
     case "chips":
       return removeChips(el, snap.chips);
@@ -2983,6 +3002,27 @@ async function restoreNow(field, snap) {
       setNativeValue(el, snap.value || "");
       return true;
   }
+}
+
+/**
+ * A drawn list that keeps a <select> beside it (BambooHR's hidden one, 089):
+ * that <select> set back to the choice the box showed ("" = its no-choice
+ * one) and told, so the list draws it. True when the box then shows it.
+ */
+async function twinBack(field, shown) {
+  const sel = twinSelect(field.el);
+  if (!sel) return false;
+  const want = tidy(shown || "");
+  const opt = [...sel.options].find((o) => (want ? sameChoice(tidy(o.textContent), want) : o.value === "" || isPlaceholderOption(tidy(o.textContent))));
+  if (!opt) return false;
+  const setter = nativeSetter(sel);
+  if (setter) setter.call(sel, opt.value);
+  else sel.value = opt.value;
+  fire(sel, "Event", "input");
+  fire(sel, "Event", "change");
+  await sleep(80);
+  const now = readField(field);
+  return want ? sameChoice(now, want) : !now || isPlaceholderOption(now);
 }
 
 /**
