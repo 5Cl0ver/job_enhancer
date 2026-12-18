@@ -108,7 +108,7 @@ test("Filled means filled: re-written, flagged, cut and emptied boxes are never 
   await expect(need).toContainText("Phone");
   await expect(need).toContainText("The page emptied it after it was filled");
   await expect(need).toContainText("Postal code");
-  await expect(need).toContainText("The page didn't take it");
+  await expect(need).toContainText("This box didn't take the answer");
   // (c) cut to the site's maximum length, and the plain box: the only two filled.
   await expect(panel.getByRole("heading", { name: "Filled and checked (2)" })).toBeVisible();
   await openList(panel, /^Filled and checked/);

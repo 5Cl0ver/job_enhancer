@@ -44,7 +44,7 @@ export function MapCard({ need, tabId }: { need: Row & { map?: MapCardData; once
     const r = await send({ type: "fillAction", tabId, frameId: need.frameId, action: "useText", id: need.id, value: card!.value });
     setBusy(false);
     if (!r?.ok) {
-      setError("The page didn't take it. Answer it on the page.");
+      setError("This box didn't take it. Pick it on the page.");
       return;
     }
     await said("use");

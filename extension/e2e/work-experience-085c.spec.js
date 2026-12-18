@@ -114,7 +114,7 @@ test("on: nothing from any résumé until the one tap; then THAT job's rows, add
   expect(await page.evaluate(() => window.__sent())).toBe(0);
   expect(await fileName(page, "#resume")).toBe("kelso-tailored.pdf");
   // Never silent: the panel says whose résumé fills this application.
-  await expect(panel.getByTestId("work-choice-line")).toContainText("Operations Analyst's résumé");
+  await expect(panel.getByTestId("work-choice-line")).toContainText("Filling for Operations Analyst");
   await Promise.all([page.close(), panel.close()]);
 });
 
@@ -214,14 +214,13 @@ test("on, no strong tie: nothing from any résumé until the panel's 'which job'
   expect(await ext.bg({ type: "getWorkChoice", tabId })).toMatchObject({ on: true, tie: null, asking: true, confirmed: null });
   const card = panel.getByTestId("work-choice");
   await expect(card).toBeVisible({ timeout: 10_000 });
-  // Nothing pre-selected: the user says. A press before choosing is never
-  // silent (089): it says to choose first, and nothing goes in.
-  await card.getByTestId("work-choice-fill").click();
-  await expect(card).toContainText("Choose the job in the list first.");
+  // Nothing pre-selected: the user says (090 FR-501). "Fill this page"
+  // can't be pressed before a pick, and nothing goes in.
+  await expect(card.getByTestId("job-pick-go")).toBeDisabled();
   await expect(page.locator("#co-1")).toHaveValue("");
   expect(await fileName(page, "#resume")).toBe("");
-  await card.getByLabel("Job for this application").selectOption({ label: "None of these: my usual résumé" });
-  await card.getByRole("button", { name: "Fill with my usual résumé" }).click();
+  await card.getByLabel("Which job is this for?").selectOption({ label: "None of these: my usual résumé" });
+  await card.getByRole("button", { name: "Fill this page" }).click();
 
   await expect(page.locator("#co-1")).toHaveValue("Usual Cafe", { timeout: 15_000 });
   expect(await fileName(page, "#resume")).toBe("usual.pdf");
@@ -243,14 +242,14 @@ test("on, no strong tie: a saved job picked in the panel fills from THAT job's r
   expect(await ext.bg({ type: "confirmWorkChoice", tabId, jobId: "not-mine" })).toMatchObject({ ok: false });
   const card = panel.getByTestId("work-choice");
   await expect(card).toBeVisible({ timeout: 10_000 });
-  await card.getByLabel("Job for this application").selectOption({ label: "Data Steward · Brightfold" });
-  await card.getByRole("button", { name: "Fill with Data Steward's résumé" }).click();
+  await card.getByLabel("Which job is this for?").selectOption({ label: "Data Steward · Brightfold" });
+  await card.getByRole("button", { name: "Fill this page" }).click();
 
   await expect(page.locator("#co-2")).toHaveValue("Tidewell", { timeout: 15_000 });
   await expect(page.locator("#co-1")).toHaveValue("Quillstone");
   expect(await fileName(page, "#resume")).toBe("kelso-tailored.pdf");
   expect(await page.evaluate(() => window.__sent())).toBe(0);
-  await expect(panel.getByTestId("work-choice-line")).toContainText("Data Steward's résumé");
+  await expect(panel.getByTestId("work-choice-line")).toContainText("Filling for Data Steward");
   await Promise.all([page.close(), panel.close()]);
 });
 

@@ -124,7 +124,7 @@ export function UseAi({ need, tabId }: { need: FillNeed; tabId: number }) {
     const r = await send({ type: "fillAction", tabId, frameId: need.frameId, action: "useText", id: need.id, value, origin });
     setBusy(false);
     if (!r?.ok) {
-      setError("The page didn't take it. Put it in the box yourself.");
+      setError("This box didn't take it. Put it in the box on the page.");
       return;
     }
     setUsed(true);

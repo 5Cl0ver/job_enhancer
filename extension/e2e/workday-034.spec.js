@@ -111,13 +111,13 @@ test("previously employed: No from a job history without the company; Address an
   // "Not in your profile yet" → Add to profile → saved and filled.
   await openList(panel, /^Need you/);
   const row = panel.getByRole("listitem").filter({ hasText: "Postal Code" });
-  await expect(row.getByText("Not in your profile yet")).toBeVisible();
+  await expect(row.getByText("Answer once: saved to your profile.")).toBeVisible();
   await row.getByRole("button", { name: "Add to profile" }).click();
   await row.getByRole("textbox").fill("97201");
   await row.getByRole("button", { name: "Save" }).click();
   await expect(page.locator("#addressSection_postalCode")).toHaveValue("97201");
   expect(api.state.profile.postal_code).toBe("97201");
-  await expect(panel.getByRole("listitem").filter({ hasText: "Postal Code" }).getByText("Not in your profile yet")).toHaveCount(0);
+  await expect(panel.getByRole("listitem").filter({ hasText: "Postal Code" }).getByText("Answer once: saved to your profile.")).toHaveCount(0);
   await Promise.all([page.close(), panel.close()]);
 });
 
@@ -159,7 +159,7 @@ test("Application Questions: only the agreement and the required unknown boxes a
   await expect(next.locator("#attest")).not.toBeChecked();
   await openList(panel, /^Need you/);
   const board = panel.getByRole("listitem").filter({ hasText: "I serve on a board of directors" });
-  await board.getByRole("button", { name: "Use saved answer" }).click(); // the user's tap
+  await board.getByRole("button", { name: /^Use '/ }).click(); // the user's tap
   await expect(next.locator("#board")).toBeChecked();
   await expect(next.locator("#attest")).not.toBeChecked();
   await Promise.all([page.close(), next.close(), panel.close()]);

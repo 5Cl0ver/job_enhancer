@@ -97,7 +97,7 @@ export function EssayDraft({ need, tabId }: { need: FillNeed; tabId: number }) {
     const r = await send({ type: "fillAction", tabId, frameId: need.frameId, action: "useText", id: need.id, value: text, origin: edited ? "ai_draft_edited" : "ai_draft" });
     setBusy(false);
     if (!r?.ok) {
-      setSaid("The page didn't take it. Copy it into the box yourself.");
+      setSaid("This box didn't take the draft. Copy it into the box on the page.");
       return;
     }
     setUsed(true);

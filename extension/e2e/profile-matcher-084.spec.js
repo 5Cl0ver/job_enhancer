@@ -126,7 +126,7 @@ test("Which is this?: an unsure box is left with its two fields; a pick fills it
   const panel = await panelFor(page);
   await openList(panel, /^Need you/);
   const row = panel.getByRole("listitem").filter({ hasText: HOME });
-  await expect(row).toContainText("Not sure which answer this asks for", { timeout: 8000 });
+  await expect(row).toContainText("Which of your answers fits?", { timeout: 8000 });
   await row.getByRole("button", { name: "Which is this?" }).click();
   const chooser = row.getByTestId("which-is-this");
   await expect(chooser.getByRole("button", { name: "City" })).toBeVisible();

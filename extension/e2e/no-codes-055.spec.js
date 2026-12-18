@@ -106,7 +106,7 @@ test("a code learned by an older Job Catcher is never typed or offered: the box 
   await panel.goto(`chrome-extension://${ext.extensionId}/dist/panel/index.html?tab=${await ext.tabIdOf(page)}`);
   const row = panel.getByRole("listitem").filter({ hasText: "Verification Code" });
   await expect(row.getByText("A code the site sent you")).toBeVisible({ timeout: 8000 });
-  await expect(row.getByRole("button", { name: /Use saved answer|Answer/ })).toHaveCount(0);
+  await expect(row.getByRole("button", { name: /^Use '|Answer/ })).toHaveCount(0);
   await expect(panel.getByText(OLD_CODE)).toHaveCount(0);
   await Promise.all([page.close(), panel.close()]);
 });

@@ -22,7 +22,7 @@ import { HELP } from "@/lib/help";
 import { cn } from "@/lib/utils";
 import { NO_ANSWER, appUrl, noWriteSays, send, targetTab } from "@/lib/chrome";
 import { UPDATE_TO_FILL } from "@/lib/update";
-import { pressSays } from "@/lib/press";
+import { pressSays, retryOnce } from "@/lib/press";
 import { filesLabel, type SavedJob } from "@/lib/context";
 import { useJobSuggestion } from "@/lib/suggestion";
 import { openShortcuts, useShortcut } from "@/lib/shortcut";
@@ -53,25 +53,26 @@ const SOURCE: Record<string, { label: string; tone: string }> = {
 export const WHY: Record<string, string> = {
   // A code the site sent, a password, a PIN… (spec 055): its note says which.
   secret: "Only you type this, on the page",
-  sensitive: "Only you answer this",
+  // 090 US6: plain words, one next step.
+  sensitive: "Private question: you answer it on the page.",
   pay_range: "Your saved pay doesn't fit this job",
   consent: "An agreement only you can tick",
   // A marketing sign-up ("Receive updates from…", 073): never filled for you.
   marketing: "A sign-up for emails: only you choose to subscribe",
-  job_history: "From your job history: yours to fill",
-  not_on_resume: "Your résumé doesn't say: yours to fill",
+  job_history: "Not on your résumé: answer once.",
+  not_on_resume: "Not on your résumé: answer once.",
   check_entry: "The site added this from its own reading: check it",
   essay: "Written answer: yours to write",
-  no_data: "Not in your profile yet",
+  no_data: "Answer once: saved to your profile.",
   no_option: "None of its choices matched",
   // A kept answer, and no choice here that means it (spec 060): its note says which answer.
   no_option_match: "None of the choices matched your saved answer",
-  rejected: "The page didn't take it",
+  rejected: "This box didn't take the answer. Pick it on the page.",
   didnt_stick: "The page emptied it after it was filled",
-  unknown: "New question",
+  unknown: "New question: answer once, it's kept.",
   other_person: "About someone else",
   too_long: "Too long for this box",
-  not_restored: "Check this on the page: Job Catcher couldn't put it back as it was",
+  not_restored: "Undo didn't stick here. Check it.",
   not_added: "Not on the site's list",
   required: "Required, still empty",
   add_entries: "Press the site's Add button once per entry, then Fill again",
@@ -79,18 +80,18 @@ export const WHY: Record<string, string> = {
   choose_files: "Which job is this for? Its résumé goes here.",
   choose_job: "Which job is this for? Your past jobs go here.",
   // The answer matcher (084 contracts section 4, D43).
-  check_match: "Filled. Please check",
-  unsure_match: "Not sure which answer this asks for",
+  check_match: "Filled from your answers. Look right?",
+  unsure_match: "Which of your answers fits?",
   confirm_sensitive: "Confirm this answer once in your profile",
-  no_answer: "You haven't answered this yet",
+  no_answer: "New question: answer once, it's kept.",
   // A past job's "Reason for leaving", "Supervisor"… (085 C): kept for that job only.
   work_follow_up: "About one of your past jobs: answer once",
   never_fill: "You fill this one",
-  new_question: "New question",
+  new_question: "New question: answer once, it's kept.",
   // The AI's state is never the user's concern (D43): it reads as a new question.
-  ai_off: "New question",
+  ai_off: "New question: answer once, it's kept.",
   // A box no driver can work yet (085 B1): a read-only calendar, a drawn spin box, a slider.
-  unknown_widget: "Job Catcher can't work this kind of box yet: fill it on the page",
+  unknown_widget: "Fill this one on the page.",
 };
 
 const cutWords = (s: string, n = 28) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -298,6 +299,8 @@ export function Apply({
     let r = null as Pressed;
     try {
       r = (await send({ type: "pressAutofill", tabId: tab.id, ...(withJob ? { withJob } : {}) })) as Pressed;
+      // Didn't start (no answer, a failure, the page moved): once more by itself (090 US6).
+      if (retryOnce(r)) r = (await send({ type: "pressAutofill", tabId: tab.id, ...(withJob ? { withJob } : {}) })) as Pressed;
     } finally {
       // Never a button left on "Filling…" by a press that went wrong.
       ownFillAt.current = Date.now();
@@ -1561,7 +1564,7 @@ function CheckRow({ item }: { item: FillCheck }) {
           {/* Nothing in the profile for it (an old draft's extension, spec 056): why, and no "Use mine". */}
           <p className="break-words text-xs text-muted-foreground">{item.want ? `Your profile says ${item.want}` : item.note || "Not in your profile"}</p>
           {item.readonly && <p className="break-words text-xs text-muted-foreground">To change it, use Edit on the page.</p>}
-          {failed && <p className="text-xs text-destructive">The page didn't take it. Change it on the page.</p>}
+          {failed && <p className="text-xs text-destructive">This box didn't take it. Change it on the page.</p>}
         </div>
         {!item.readonly && (
           <>
