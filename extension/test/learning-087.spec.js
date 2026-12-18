@@ -176,7 +176,6 @@ describe("a card's verdict (T404)", () => {
       question: "Would you consider moving to another city?",
       field_key: "custom.k1",
       verdict: "same",
-      site: "jobs.alpha.example",
       from_ai: true,
       score: 0.42,
       past_wording: "Are you open to relocating?",
@@ -294,5 +293,49 @@ describe("fill record sources (T408)", () => {
       expect(sourceOf(s)).toBe(s);
     }
     expect(sourceOf("made_up")).toBe("none");
+  });
+});
+
+// ── review fixes: FR-8's "another site" is the page's site; an edit after
+// "Use it" is learned (card-only), so the old answer never fills again ──
+describe("review fixes (087 PR 4)", () => {
+  const d = { decision: "card", field_key: "custom.k1", value: "Yes", score: 0.42, source: "ai", from: { site: "jobs.alpha.example", wording: "Are you open to relocating?", answered_at: "2026-12-01T10:00:00Z" } };
+
+  it("Use it never names the past answer's site as the confirming site: the background reads the page's own", () => {
+    const body = onceVerdictBody(cardOf(d), "same", "Would you consider moving to another city?", 7);
+    expect(body.site).toBeUndefined();
+    expect(body.tabId).toBe(7);
+  });
+
+  it("a box filled by Use it that the user then changed is an edit (the pair goes card-only)", async () => {
+    const { Window } = await import("happy-dom");
+    const { createSession } = await import("../src/autofill/session.js");
+    const w = new Window({ url: "https://jobs.beta.example/apply" });
+    w.document.write('<form><label for="q1">Which kind of team culture suits you best?</label><input type="text" id="q1" name="q1"></form>');
+    let edited = false;
+    const s = createSession({
+      doc: w.document,
+      send: async (msg) => {
+        if (msg.type === "answerOnce") {
+          const decisions = {};
+          for (const row of msg.rows) decisions[row.id] = { box: row.id, decision: "card", why: "unsure", field_key: "custom.k1", value: "Small teams that ship often", score: 0.8, source: "rules", from: { site: "jobs.alpha.example", wording: "Where do you want to work?" } };
+          return { ok: true, on: true, decisions };
+        }
+        return { ok: true };
+      },
+      visible: () => true,
+      userEdited: () => edited,
+    });
+    const { leftovers } = await s.fillKnown({ values: {}, answers: [], taught: [] });
+    const once = await s.answerOnce(leftovers, {});
+    expect(once.asked).toBe(1);
+    const f = leftovers.find((x) => /culture/.test(x.question));
+    expect((await s.useText(f.id, "Small teams that ship often")).ok).toBe(true);
+    // The user changes the value "Use it" put in.
+    const el = w.document.getElementById("q1");
+    el.value = "Large teams with mentoring";
+    edited = true;
+    const learned = s.readBackNow();
+    expect(learned).toEqual([{ type: "edited", question: expect.stringContaining("culture") }]);
   });
 });

@@ -4310,7 +4310,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse({ ok: true });
       } else if (msg.type === "answerOnceVerdict") {
         // The card's own buttons ("Use it", "Not the same question"): the user's word.
-        const r = await sendOnceVerdict({ ...msg, by: "you" }, msg.site);
+        // The site is the tab's own (FR-8 counts where the user tapped),
+        // never the card's past site.
+        const r = await sendOnceVerdict({ ...msg, by: "you" }, msg.tabId != null ? await tabSite(msg.tabId) : "");
         sendResponse({ ok: !!r?.ok });
       } else if (msg.type === "getWorkHistory") {
         sendResponse({ ok: true, ...(await getWorkHistory(msg.resumeId || null)) });

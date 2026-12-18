@@ -491,6 +491,16 @@ async def test_a_deleted_accounts_votes_go_at_once(on, db_session):
     )
 
 
+async def test_a_wording_only_a_deleted_account_voted_on_goes_with_it(on, db_session):
+    """FR-22: a pair nobody else voted on is that account's data: its
+    wordings don't stay behind with no voter."""
+    (alone,) = await _people(db_session, 1)
+    assert await shared_pairs.vote(db_session, alone.id, SHARED_Q, SHARED_P, "same")
+    await db_session.commit()
+    await soft_delete_user(db_session, alone)
+    assert await db_session.scalar(select(SharedMeaningPair)) is None
+
+
 # ── T409: export and delete ───────────────────────────────────────────────
 async def test_export_has_every_new_row(client, on, db_session):
     key = await teach(db_session, on, SHARED_P, "Yes")

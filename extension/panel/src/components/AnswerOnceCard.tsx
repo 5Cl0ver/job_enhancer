@@ -47,7 +47,7 @@ export function AnswerOnceCard({ need, tabId }: { need: Row & { once?: OnceCard 
     );
   }
   const question = card.question || need.label;
-  const verdict = (v: "same" | "different") => send(onceVerdictBody(card, v, question));
+  const verdict = (v: "same" | "different") => send(onceVerdictBody(card, v, question, tabId ?? undefined));
   async function use() {
     if (tabId == null) return;
     setBusy(true);

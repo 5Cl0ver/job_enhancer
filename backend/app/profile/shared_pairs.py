@@ -198,10 +198,16 @@ async def forget_user(db, user_id: uuid.UUID) -> None:
     await db.execute(
         delete(SharedMeaningVote).where(SharedMeaningVote.user_id == user_id)
     )
-    for pair in await db.scalars(
-        select(SharedMeaningPair).where(SharedMeaningPair.id.in_(pair_ids))
+    for pair in list(
+        await db.scalars(
+            select(SharedMeaningPair).where(SharedMeaningPair.id.in_(pair_ids))
+        )
     ):
         await _recount(db, pair)
+        if not pair.users and not pair.rejects:
+            # Nobody else ever voted on it: its wordings were only this
+            # account's, so they go too (FR-22).
+            await db.delete(pair)
     await db.flush()
 
 

@@ -172,13 +172,16 @@ export function cardOf(d) {
  * = different): the user's word on the pair, never a value. The background
  * adds `by: "you"`.
  */
-export function onceVerdictBody(card, verdict, question) {
+export function onceVerdictBody(card, verdict, question, tabId) {
+  // The confirming site is the page's own (the background reads it from the
+  // tab), never the past answer's: FR-8's "a second Use it on another site"
+  // must count where the user tapped.
   return {
     type: "answerOnceVerdict",
     question: squash(question).slice(0, 500),
     field_key: String(card?.field_key || ""),
     verdict,
-    site: card?.site || "",
+    ...(Number.isInteger(tabId) ? { tabId } : {}),
     from_ai: card?.from_ai === true || card?.source === "ai",
     ...(Number.isFinite(card?.score) ? { score: card.score } : {}),
     ...(card?.wording ? { past_wording: String(card.wording).slice(0, 500) } : {}),

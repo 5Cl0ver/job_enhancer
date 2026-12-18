@@ -2152,7 +2152,9 @@ export function createSession(deps) {
     for (const { field: f, row } of onceAsked.values()) {
       if (!f?.el?.isConnected || onceFilled.has(f.id)) continue;
       const ours = filled.get(f.id)?.entry;
-      boxes.push({ id: String(f.id), question: row.question, kind: row.kind, options: row.options, now: read(f), atLoad: "", filled: ours ? String(ours.value ?? "") : null, touched: userEdited(f.el), hidden: !onPage(f), secret: !!secretField(f) });
+      // Filled after it was asked (the card's "Use it"): a change the user
+      // makes is an edit of that link, so the pair goes card-only (US3).
+      boxes.push({ id: String(f.id), question: row.question, kind: row.kind, options: row.options, now: read(f), atLoad: "", filled: ours ? String(ours.value ?? "") : null, touched: userEdited(f.el), hidden: !onPage(f), secret: !!secretField(f), link: !!ours });
     }
     for (const x of filled.values()) {
       const f = x.field;
