@@ -268,8 +268,21 @@ export function createResolveClient({ send, index, site = "", system = "", compa
     switch (decision) {
       case "never":
         return { skip: "never_fill", key, ...tag };
-      case "unknown":
+      case "unknown": {
+        // No catalog field asks it, but today's path may still know it
+        // (089: "How did you hear" answered before, in-office days, pay,
+        // listed as a new question): a profile answer through the kept gate
+        // as today, an answer from memory only offered on its card, and a
+        // card with the user's earlier answer kept as it is. Never more than
+        // today's path would do.
+        const l = legacyLayer(legacy);
+        if (l && !l.skip && l.source === "profile") return l;
+        if (l && !l.skip && typeof l.values?.[0] === "string") {
+          return { skip: "unknown", ...(l.key ? { key: l.key } : {}), offer: l.values[0], fieldKey: l.fieldKey, matchField: l.matchField, matchLayer: l.matchLayer, transform: l.transform };
+        }
+        if (l && l.skip && (l.offer || l.hint || l.earlier)) return l;
         return { skip: "new_question", ...tag, fieldKey: null, matchField: null };
+      }
       case "ask": {
         const choices = [key, m.runner_up]
           .filter((x, i, all) => typeof x === "string" && x && all.indexOf(x) === i)

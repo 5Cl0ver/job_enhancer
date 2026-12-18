@@ -17,7 +17,7 @@
 import { isPlaceholderOption, yesNo } from "./answers.js";
 import { countriesIn, otherCountry } from "./choiceSafety.js";
 import { cleanQuestion } from "./question.js";
-import { payDecision } from "./pay.js";
+import { askedCurrency, askedUnit, payAmount, payDecision } from "./pay.js";
 import { ownDial, pickerDial } from "./dial.js";
 import { HEARD_ABOUT, LEGAL_KEYS, LEGAL_QUESTION, isPhoneExtension, signatureNamed } from "./profileKeys.js";
 
@@ -303,13 +303,13 @@ export function gate(field, copy, d) {
       const want = d.source === "profile" ? d.values[0] : mine;
       const p = payDecision(want, copy.pay, field.question);
       // (Offered: the user's own answer here, else the profile's.)
-      return p.fill ? { values: [String(want)], source: "profile", key: d.key } : { skip: "pay_range", key: d.key, note: p.note, offer: String(d.values[0]) };
+      return p.fill ? { values: [String(want)], source: "profile", key: d.key } : { skip: "pay_range", key: d.key, note: p.note, ...(payOfferFits(field, copy, d) ? { offer: String(d.values[0]) } : {}) };
     }
     if (d.source === "profile" && d.key === "salary_period") {
       const p = payDecision((values.desired_salary || [])[0], copy.pay, "");
       return p.fill ? d : { skip: "pay_range", key: d.key, note: p.note };
     }
-    return { skip: "pay_range", ...(d.key ? { key: d.key } : {}), note: MONEY_NOTE, ...offer };
+    return { skip: "pay_range", ...(d.key ? { key: d.key } : {}), note: MONEY_NOTE, ...(payOfferFits(field, copy, d) ? offer : {}) };
   }
   // Work authorization and sponsorship.
   if (LEGAL_KEYS.has(d.key)) {
@@ -342,6 +342,24 @@ export function gate(field, copy, d) {
     return mine.length ? { values: mine, source: "profile", key: d.key } : { skip: "no_data", key: d.key };
   }
   return d;
+}
+
+/**
+ * May a remembered amount be offered for this pay box (089)? Only in the
+ * same unit and currency as the question it answered (never an hourly
+ * amount for a yearly box), and only an amount that reads as that unit.
+ */
+function payOfferFits(field, copy, d) {
+  const amount = payAmount(d.values?.[0]);
+  if (amount == null) return true; // words ("Negotiable"): nothing to convert
+  const q = String(field.question || "");
+  const unit = askedUnit(q);
+  const was = d.learnKey ? (copy.answers || []).find((a) => a?.question_key === d.learnKey)?.question_text : null;
+  if (was) {
+    const cur = (c) => (c === "USD" ? "" : c);
+    if (askedUnit(was) !== unit || cur(askedCurrency(was)) !== cur(askedCurrency(q))) return false;
+  }
+  return unit === "hourly" ? amount < 1000 : unit === "" ? amount >= 1000 : true;
 }
 
 const AUTH_KEYS = new Set(["authorized_to_work", "work_unrestricted"]);
