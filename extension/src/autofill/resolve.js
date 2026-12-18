@@ -26,7 +26,7 @@ const HELP_CHOICE = /\baccommodat\w*|\bdisab\w*|\bmedical\w*|\bassist\w*|\blimit
 function askingHelp(field) {
   return (field.options || []).some((o) => HELP_CHOICE.test(String(o?.label ?? "")));
 }
-import { yearsOption, yearsSubject, yearsValue } from "./classify/years.js";
+import { withoutThreshold, yearsOption, yearsSubject, yearsThreshold, yearsValue } from "./classify/years.js";
 import { degreeLevel, degreePick } from "./classify/degree.js";
 import { OFFER_AFTER_VETO, VETO_NOTES, fillVeto } from "./classify/carryVeto.js";
 
@@ -522,7 +522,11 @@ const short = (s) => (String(s).length > 60 ? `${String(s).slice(0, 59)}…` : S
  * résumé's degree wins; with none on the résumé the earlier answer stands.
  */
 function otherDegree(field, copy, d) {
-  if (d.source !== "learned" || !/\b(degree|diploma)\b/i.test(field.question || "") || /\b(year|date|major|field|school|institution|gpa)\b/i.test(field.question || "")) return false;
+  const q = field.question || "";
+  // 090 FR-405: every highest-education question, not only one worded
+  // "degree" or "diploma" (Anova's "Highest Education Obtained").
+  const asksLevel = /\b(degree|diploma)\b/i.test(q) || questionKind(q, field.kind) === "education_level";
+  if (d.source !== "learned" || !asksLevel || /\b(year|date|major|field|school|institution|gpa)\b/i.test(q)) return false;
   const mine = String(copy.values?.degree?.[0] || "").trim();
   const kept = String(d.values?.[0] ?? "").trim();
   if (!mine || !kept || !degreeLevel(mine) || !degreeLevel(kept)) return false;
@@ -666,6 +670,8 @@ function tiesAnswer(field, copy) {
 }
 
 const YEARS_BOXES = new Set(["text", "select", "radio", "buttons", "combobox"]);
+// A yes/no box a years threshold may be answered in (090 FR-107).
+const YES_NO_KINDS = new Set(["select", "radio", "buttons", "combobox"]);
 
 /**
  * "How many years of experience do you have?" (spec 052): the user's own
@@ -683,6 +689,14 @@ function yearsAnswer(field, copy) {
     return CHOICE_KINDS.has(field.kind) && !typedBox(field) ? keptChoice(field, learned) : { values: [learned.answer], source: "learned", learnKey: learned.question_key };
   }
   const total = yearsValue(copy.years);
+  // "Do you have 2+ years of experience?" (090 FR-107): Yes or No from the
+  // years in all, only for experience in all and a sure number.
+  const need = yearsThreshold(field.question);
+  if (need != null && total != null && YES_NO_KINDS.has(field.kind) && yearsSubject(withoutThreshold(field.question)) === "") {
+    const want = Number(total) >= need ? /^\s*yes\b/i : /^\s*no\b/i;
+    const hits = (field.options || []).filter((o) => want.test(String(o?.label || "")));
+    if (hits.length === 1 && (field.options || []).length <= 3) return { values: [hits[0].label], source: "profile", key: "years_experience", from: `your ${total} years` };
+  }
   if (!subject && total != null) {
     if (field.kind === "text") return { values: [total], source: "profile", key: "years_experience" };
     const i = field.options?.length ? yearsOption(Number(total), field.options) : -1;
