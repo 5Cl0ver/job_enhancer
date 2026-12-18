@@ -124,7 +124,7 @@ test("Filled means filled: re-written, flagged, cut and emptied boxes are never 
   const lines = await panel.evaluate(() => window.__lines);
   const done = lines.findIndex((l) => l.text.startsWith("Done"));
   expect(done).toBeGreaterThan(0);
-  expect(lines.slice(0, done).some((l) => /Checking what stuck/.test(l.text))).toBe(true);
+  expect(lines.slice(0, done).some((l) => /Double-checking/.test(l.text))).toBe(true);
   expect(lines[done].flagged).toBeGreaterThanOrEqual(2);
   if (SHOTS) await panel.screenshot({ path: `${SHOTS}/truth-060-panel.png`, fullPage: true });
   await Promise.all([page.close(), panel.close()]);

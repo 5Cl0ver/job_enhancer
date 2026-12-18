@@ -179,6 +179,10 @@ const MUST_HOLD = new Set(["combobox", "chips", "select", "text", "textarea", "e
 // Filled means filled (spec 060): how long the page gets to settle after a
 // fill before every box Job Catcher wrote is read again.
 export const SETTLE_MS = 450;
+/** The after-fill re-check's own limit (090 FR-303): never 25 s of "Checking what stuck…". */
+export const RETYPE_BUDGET_MS = 5000;
+/** Chrome's own keys type at most this much there (a long answer is listed to check instead). */
+export const RETYPE_TRUSTED_MAX = 40;
 const CHANGED_NOTE = "The site changed this after it was filled";
 const INVALID_NOTE = "The site says this isn't valid";
 // Left on purpose with nothing to say: never listed.
@@ -2390,8 +2394,9 @@ export function createSession(deps) {
    * by then an emptied box may be the page's change for the user (its ✕, a
    * calendar's correction, a country change clearing the state).
    */
-  async function verifySettled({ wait = SETTLE_MS, only = null, retype = false } = {}) {
+  async function verifySettled({ wait = SETTLE_MS, only = null, retype = false, budgetMs = RETYPE_BUDGET_MS, clock = () => Date.now() } = {}) {
     if (wait) await sleep(wait);
+    const until = clock() + budgetMs;
     let flagged = 0;
     const again = [];
     for (const x of current(filled)) {
@@ -2410,6 +2415,8 @@ export function createSession(deps) {
     for (const x of again) {
       x.retyped = true;
       const el = x.field.el;
+      // Past the re-check's limit (090 FR-303): judged as it is, listed to check.
+      if (clock() >= until) continue;
       // The user is in it, or touched it, since: theirs — judged as it is.
       const now = deepActive();
       const inIt = (n) => !!n && (n === el || !!el?.contains?.(n));
@@ -2419,7 +2426,8 @@ export function createSession(deps) {
       if (res.ok && !res.changed) x.method = "typed";
       else {
         // Still not kept: Chrome's own keys, once (071 B).
-        const t = climbsToTrusted(x.field, { reason: "rejected" }) ? await trustedRung(x.field, [x.entry.value], x.entry.source) : null;
+        const short = String(x.entry.value ?? "").length <= RETYPE_TRUSTED_MAX;
+        const t = short && clock() < until && climbsToTrusted(x.field, { reason: "rejected" }) ? await trustedRung(x.field, [x.entry.value], x.entry.source) : null;
         if (t && !t.changed) x.method = "trusted";
         // Typed but not taken (or only part of it): put back as it was before
         // the fill, as fillOne does — never half an answer left behind.
