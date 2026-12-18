@@ -20,7 +20,7 @@ import { Alert, Badge, Button, Card, ChoicePicker, ClampText, InfoBubble, Input,
 import { TAP_MAX, WONT_EMPTY, tapChoices } from "@/lib/choices";
 import { HELP } from "@/lib/help";
 import { cn } from "@/lib/utils";
-import { NO_ANSWER, appUrl, noWriteSays, send } from "@/lib/chrome";
+import { NO_ANSWER, appUrl, noWriteSays, send, targetTab } from "@/lib/chrome";
 import { UPDATE_TO_FILL } from "@/lib/update";
 import { pressSays } from "@/lib/press";
 import { filesLabel, type SavedJob } from "@/lib/context";
@@ -161,7 +161,7 @@ export function Apply({
   /** Open Write for a job; `ownLetter`: the user's own cover letter (spec 041). */
   onWrite: (id: string | null, ownLetter?: boolean) => void;
 }) {
-  const { tab, reloadSaved, fill, saved, auth } = usePanel();
+  const { tab, reloadSaved, fill, saved, auth, refreshTab } = usePanel();
   // Too old to fill (spec 060): the press is refused here and in the background.
   const mustUpdate = !!auth.mustUpdate;
   const [busy, setBusy] = React.useState(false);
@@ -219,7 +219,20 @@ export function Apply({
   const [pressNote, setPressNote] = React.useState("");
   React.useEffect(() => setPressNote(""), [tab.url]);
   async function autofill(withJob: string | null = null) {
-    if (!tab.id) return;
+    // The page in front now, as the shortcut fills it (089): a panel that
+    // hasn't caught up with a tab switch never presses a tab out of sight,
+    // and a press is never silent.
+    const now = await targetTab();
+    if (now?.id != null && now.id !== tab.id) {
+      refreshTab();
+      setPressNote("The page changed. Press Autofill again for this page.");
+      return;
+    }
+    if (tab.id == null) {
+      refreshTab();
+      setPressNote("Job Catcher can't see this page yet. Press Autofill again in a moment.");
+      return;
+    }
     setBusy(true);
     setMoved(false);
     setPressNote("");
@@ -267,6 +280,7 @@ export function Apply({
 
   // What Undo all couldn't put back (spec 052): said, never a silent no.
   const [undoNote, setUndoNote] = React.useState("");
+  React.useEffect(() => setUndoNote(""), [tab.url]);
   async function undoAll() {
     if (!tab.id) return;
     const failed: string[] = [];
@@ -429,7 +443,8 @@ export function Apply({
       {/* Quick answers (spec 060 B): the open questions one card at a time —
           the same rows as Need you below, answered with one tap. The hero
           of the panel (spec 061). */}
-      <QuickCards needs={[...needsFirst(needYou), ...flagged]} filling={filling} />
+      {/* Its own per page (089): what it said about the last site (Use all's list, a problem) never shows on this one. */}
+      <QuickCards key={`${tab.id}|${tab.url}`} needs={[...needsFirst(needYou), ...flagged]} filling={filling} />
 
       {/* Boxes only Chrome's own typing can fill (071 B): asks once, from a press. */}
       {!filling && <TypingCard tabId={tab.id} />}
@@ -476,7 +491,7 @@ export function Apply({
 
           {needYou.length > 0 && (
             <Section title="Need you" count={needYou.length} dot="bg-needs" open={isOpen("need")} onToggle={() => toggle("need")}>
-              <HistoryHelp needs={needYou} tabId={tab.id ?? undefined} />
+              <HistoryHelp key={`${tab.id}|${tab.url}`} needs={needYou} tabId={tab.id ?? undefined} />
               {needsFirst(needYou).map((n) => (
                 <NeedRow key={`${n.frameId}:${n.id}`} need={n} letterJob={fillJob} again={again} onLetter={fillJob ? () => onWrite(fillJob.job_listing_id, true) : undefined} />
               ))}
@@ -1209,6 +1224,14 @@ function Section({
 
 // Boxes holding a choice: Undo can only re-choose what was there before.
 const UNDO_CHOICE = new Set(["radio", "buttons", "combobox", "select"]);
+/**
+ * A phone's country code ("Country: United States +1", 089): a harmless
+ * choice the number needs, so no warning that Undo can't clear it (a tried
+ * Undo that failed is still said).
+ */
+function isDialCode(entry: FillEntry): boolean {
+  return /\+\s?\d{1,4}\b/.test(entry.value) && /country|code|dial|phone/i.test(entry.label);
+}
 
 function useAction() {
   const { tab } = usePanel();
@@ -1317,7 +1340,7 @@ function EntryRow({ entry }: { entry: FillEntry }) {
       </div>
       {/* A choice Undo can't take back (none was chosen before), or one it
           tried and couldn't: said, so the user changes it on the page (spec 052). */}
-      {(undoFailed || (!entry.can_undo && !entry.saved && UNDO_CHOICE.has(entry.kind))) && (
+      {(undoFailed || (!entry.can_undo && !entry.saved && UNDO_CHOICE.has(entry.kind) && !isDialCode(entry))) && (
         <p className="mt-1 text-[11px] text-needs" data-testid="cant-undo">
           {entry.locked ? WONT_EMPTY : `${undoFailed ? "Couldn't undo this one." : "Undo can't clear this choice."} Change it on the page if it's wrong.`}
         </p>

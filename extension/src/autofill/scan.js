@@ -339,6 +339,13 @@ function groupQuestion(members, optionLabels) {
   return own || legendText;
 }
 
+/** A site's notice, not a question (089): "This job has application limits…", with no "?". */
+const NOTICE = /\bapplication limits?\b/i;
+export function isNotice(text) {
+  const t = String(text || "");
+  return NOTICE.test(t) && !t.includes("?");
+}
+
 function groupQuestionNear(members, optionLabels) {
   const first = members[0];
   const outer = outerLegend(members);
@@ -1049,6 +1056,8 @@ export function collectFields(root, opts = {}) {
     }
     const kind = type === "radio" ? "radio" : "checkbox_list";
     const question = groupQuestion(members, options.map((o) => o.label));
+    // Choices named only by a site's notice are no question (089).
+    if (isNotice(question)) continue;
     let box = members[0].parentElement;
     while (box && !members.every((m) => box.contains(m))) box = box.parentElement;
     // Required when the group says so, not only its first choice (Workable's
@@ -1061,7 +1070,11 @@ export function collectFields(root, opts = {}) {
   for (const [set, buttons] of buttonSets) {
     if (buttons.length < 2) continue;
     const options = buttons.map((el) => ({ el, label: textOf(el) }));
-    add({ id: fieldId(buttons[0]), kind: "buttons", el: buttons[0], mark: set, options, question: groupQuestion(buttons, options.map((o) => o.label)), hints: {} });
+    const question = groupQuestion(buttons, options.map((o) => o.label));
+    // Pressable buttons named only by a site's notice (089: Ashby's "This
+    // job has application limits…") are no question: never a New question.
+    if (isNotice(question)) continue;
+    add({ id: fieldId(buttons[0]), kind: "buttons", el: buttons[0], mark: set, options, question, hints: {} });
   }
 
   // 085 B1: what no reading above took, read by its ARIA role; dates in parts joined.

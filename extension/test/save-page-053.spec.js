@@ -9,11 +9,19 @@ import { SavePage, replacedSays } from "../panel/src/views/SavePage.tsx";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
+// The panel's page in front (089): each test is its own page, so a save kept
+// for one page never shows on the next test's.
+const page = vi.hoisted(() => ({ n: 0 }));
+vi.mock("@/lib/store", () => ({
+  usePanel: () => ({ tab: { id: 4, url: `https://apply.example/job/${page.n}`, title: "" }, refreshTab: () => {} }),
+}));
+
 let root = null;
 let host = null;
 let sent = [];
 let replies = {};
 beforeEach(() => {
+  page.n += 1;
   sent = [];
   replies = {
     recordPage: { ok: true, preview: { replaced: 12, kinds: ["first name ×4", "email ×2"], frames: 2, boxes: 31, kb: 210 } },

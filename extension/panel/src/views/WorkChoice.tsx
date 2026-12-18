@@ -129,12 +129,17 @@ function PickChoice({ work, onFill, filling, disabled }: ChoiceProps) {
   const { tab, saved } = usePanel();
   const [pick, setPick] = React.useState("");
   const [note, setNote] = React.useState("");
+  // The list as the page shows it (089): a pick that reached the list but not its change event still counts.
+  const list = React.useRef<HTMLSelectElement>(null);
   React.useEffect(() => setPick(""), [tab.url]);
   const chosen = pick && pick !== USUAL ? saved.jobs.find((j) => j.id === pick) || null : null;
   const go = async () => {
-    if (tab.id == null || !pick) return;
+    const picked = pick || list.current?.value || "";
+    if (tab.id == null) return;
+    // Never a silent press (089): nothing picked says so.
+    if (!picked) return setNote("Choose the job in the list first.");
     setNote("");
-    const r = (await send({ type: "confirmWorkChoice", tabId: tab.id, jobId: pick === USUAL ? null : pick })) as { ok?: boolean } | null;
+    const r = (await send({ type: "confirmWorkChoice", tabId: tab.id, jobId: picked === USUAL ? null : picked })) as { ok?: boolean } | null;
     if (!r?.ok) return setNote("The page changed. Choose again.");
     work.refresh();
     onFill();
@@ -143,7 +148,16 @@ function PickChoice({ work, onFill, filling, disabled }: ChoiceProps) {
   return (
     <Card className="flex flex-col gap-2" data-testid="work-choice">
       <span className="text-[13px] text-quiet">Which job is this application for?</span>
-      <Select aria-label="Job for this application" value={pick} onChange={(e) => setPick(e.target.value)}>
+      <Select
+        ref={list}
+        aria-label="Job for this application"
+        value={pick}
+        onChange={(e) => {
+          setPick(e.target.value);
+          setNote("");
+        }}
+        onInput={(e) => setPick((e.target as HTMLSelectElement).value)}
+      >
         <option value="" disabled>
           Choose…
         </option>
@@ -155,7 +169,7 @@ function PickChoice({ work, onFill, filling, disabled }: ChoiceProps) {
         ))}
       </Select>
       <Muted>Its résumé and your past jobs go in for this application only. Nothing goes in until you press.</Muted>
-      <Button onClick={go} busy={filling} disabled={!pick || filling || disabled} className="h-auto w-full whitespace-normal py-2" data-testid="work-choice-fill">
+      <Button onClick={go} busy={filling} disabled={filling || disabled} className="h-auto w-full whitespace-normal py-2" data-testid="work-choice-fill">
         {!filling && <Zap />}
         {filling ? "Filling…" : label}
       </Button>
