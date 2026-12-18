@@ -1,7 +1,7 @@
 """AI page maps (spec 087 PR 6): one new table
 
 Revision ID: k087f6a1b2c3
-Revises: j086a1b2c3d4
+Revises: k087d4a5b6c7
 Create Date: 2026-12-17
 
 - fill_maps: what a box on a site asks for, as an AI page map read it, per
@@ -19,7 +19,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision = "k087f6a1b2c3"
-down_revision = "j086a1b2c3d4"
+down_revision = "k087d4a5b6c7"
 branch_labels = None
 depends_on = None
 
