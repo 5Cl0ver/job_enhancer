@@ -1993,6 +1993,8 @@ const aiJob = createAiJob({
   },
   linked: (tab) => linkedJob(tab),
   confirmed: async (tab) => (await workChoice.held(tab).catch(() => null))?.jobId || (await confirmedFor(tab).catch(() => undefined)) || null,
+  // The tab's job lasts as the tab job does (spec 054): never onto another company's page.
+  lasts: async (memo, tab) => !!tab?.url && (memo.url === tab.url || memoLasts({ url: memo.url, jobId: memo.saved_job_id, at: memo.at || 0 }, tab.url, await ownJob(tab))),
 });
 
 /** The job a panel's AI press on this tab writes for, or null (the panel asks). */
@@ -2039,7 +2041,7 @@ async function workChoiceMessage(msg) {
     const mine = !jobId || jobId === tieId || !!(await savedJobById(jobId));
     const ok = mine && (await workChoice.confirm(tab, tieId, jobId, { suggested }));
     // Use AI and the drafts write for it from now on (090 FR-208).
-    if (ok && jobId) await aiJob.remember(tab.id, { saved_job_id: jobId, job_confidence: "asked" });
+    if (ok && jobId) await aiJob.remember(tab.id, { saved_job_id: jobId, job_confidence: "asked" }, tab.url);
     changed(tab.id);
     return { ok, on: true };
   }
@@ -3330,7 +3332,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // Which saved job this fill is for, for its fill record (spec 060).
         if (tab?.id != null) fillJobs.set(tab.id, linked?.id ? { saved_job_id: linked.id, job_confidence: own ? "linked" : "asked" } : null);
         // Kept for the session too (090 FR-208): Use AI after a worker restart still knows it.
-        if (tab?.id != null && linked?.id) aiJob.remember(tab.id, { saved_job_id: linked.id, job_confidence: own ? "linked" : "asked" }).catch(() => {});
+        if (tab?.id != null && linked?.id) aiJob.remember(tab.id, { saved_job_id: linked.id, job_confidence: own ? "linked" : "asked" }, tab.url).catch(() => {});
         const coverLetterId = runLetter !== undefined ? runLetter : linked?.cover_letter_id || null;
         // The company this application is for (spec 034, "have you worked
         // here before?"): the saved job linked to the page; else the page
@@ -3808,7 +3810,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         await confirmPageJob(tab, typeof msg.jobId === "string" ? msg.jobId : null);
         // "It's this one": Use AI writes for it from now on (090 FR-208).
-        if (typeof msg.jobId === "string") await aiJob.remember(tab.id, { saved_job_id: msg.jobId, job_confidence: "asked" });
+        if (typeof msg.jobId === "string") await aiJob.remember(tab.id, { saved_job_id: msg.jobId, job_confidence: "asked" }, tab.url);
         // The job's application, remembered on the job (a page naming its
         // posting, of a job saved from a board): known at once next time,
         // and the app's Apply opens it.

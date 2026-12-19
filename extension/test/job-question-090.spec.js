@@ -83,6 +83,15 @@ describe("Use AI's job (FR-208)", () => {
     const a = createAiJob({ session: sess(), linked: async () => null, confirmed: async () => undefined });
     expect(await a.jobFor({ id: 7 })).toBe(null);
   });
+  it("another company's page in the same tab never inherits the last fill's job (090 review)", async () => {
+    const lasts = async (memo, tab) => new URL(memo.url).host === new URL(tab.url).host;
+    const a = createAiJob({ session: sess(), lasts });
+    await a.remember(7, { saved_job_id: "job-1" }, "https://jobs.lever.co/acme/1/apply");
+    expect((await a.jobFor({ id: 7, url: "https://jobs.lever.co/acme/1/apply?step=2" }))?.saved_job_id).toBe("job-1");
+    expect(await a.jobFor({ id: 7, url: "https://boards.greenhouse.io/globex/jobs/9" })).toBe(null);
+    // Gone for good: coming back asks again.
+    expect(await a.jobFor({ id: 7, url: "https://jobs.lever.co/acme/1/apply" })).toBe(null);
+  });
   it("a closed tab's job goes", async () => {
     const a = createAiJob({ session: sess() });
     await a.remember(7, { saved_job_id: "job-1" });

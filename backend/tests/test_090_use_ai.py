@@ -337,3 +337,42 @@ async def test_all_failing_still_skips_the_slow_one(db_session, two_models):
     await db_session.commit()
     ai_boost.mark_slow("vendor/one")
     assert (await ai_boost.models_to_try(db_session))[0] == "vendor/two"
+
+
+# ── 090 review: codes, IDs, logins and contact details still never go ────
+@pytest.mark.parametrize(
+    "q",
+    [
+        "Enter your employee ID",
+        "Account username",
+        "What is your phone number?",
+        "Badge number",
+        "Employee number at your last company",
+        "What package are you looking for?",
+        "Card details",
+        "Promo code",
+        "Referral code",
+        "Tax residency",
+    ],
+)
+def test_ids_and_codes_are_still_refused(q):
+    from app.services import ai_answer as aa
+    from app.services import essay_draft as ed
+
+    assert ed.refuse_topic(q)
+    assert aa.refuse_topic(q)
+
+
+@pytest.mark.parametrize(
+    "q",
+    [
+        "What does good code review look like to you?",
+        "Describe the scale of systems you have worked on (number of users, requests).",
+        "What is your email marketing experience?",
+        "What account management experience do you have?",
+    ],
+)
+def test_everyday_words_still_get_a_draft(q):
+    from app.services import essay_draft as ed
+
+    assert ed.refuse_topic(q) is None

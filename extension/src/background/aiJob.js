@@ -19,13 +19,13 @@ const key = (tabId) => `je_fill_job:${tabId}`;
  *   confirmed?: (tab: {id: number, url?: string}) => Promise<string|null|undefined>,
  * }} deps
  */
-export function createAiJob({ session, linked = async () => null, confirmed = async () => null }) {
+export function createAiJob({ session, linked = async () => null, confirmed = async () => null, lasts = async () => true }) {
   const memo = new Map();
 
   /** The job this tab's fill (or the user's pick) was for: kept for the session. */
-  async function remember(tabId, job) {
+  async function remember(tabId, job, url = "") {
     if (tabId == null) return;
-    const value = job?.saved_job_id ? { saved_job_id: String(job.saved_job_id), job_confidence: job.job_confidence || "asked" } : null;
+    const value = job?.saved_job_id ? { saved_job_id: String(job.saved_job_id), job_confidence: job.job_confidence || "asked", ...(url ? { url: String(url), at: Date.now() } : {}) } : null;
     memo.set(tabId, value);
     if (value) await session.set({ [key(tabId)]: value }).catch(() => {});
     else await session.remove(key(tabId)).catch(() => {});
@@ -45,7 +45,12 @@ export function createAiJob({ session, linked = async () => null, confirmed = as
   async function jobFor(tab) {
     if (tab?.id == null) return null;
     const last = await lastFill(tab.id);
-    if (last?.saved_job_id) return last;
+    // Only on the page it was for, or a step of it the carry allows (090
+    // review): another company's page in this tab never inherits that job.
+    if (last?.saved_job_id && (!last.url || (await Promise.resolve(lasts(last, tab)).catch(() => false)))) {
+      return { saved_job_id: last.saved_job_id, job_confidence: last.job_confidence };
+    }
+    if (last?.saved_job_id) await remember(tab.id, null);
     const own = await Promise.resolve(linked(tab)).catch(() => null);
     if (own?.id) return { saved_job_id: own.id, job_confidence: "linked" };
     const said = await Promise.resolve(confirmed(tab)).catch(() => null);

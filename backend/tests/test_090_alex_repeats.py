@@ -297,6 +297,11 @@ def test_carries(wording):
         "Have you applied to us in the last 12 months?",
         "Why do you want to join our team?",
         "Why are you interested in this role?",
+        # 090 review: where the job is stays tied (only office days carry).
+        "Are you able to commute to this location?",
+        "Do you live within 30 miles of our office?",
+        "Are you willing to work from our office in Austin?",
+        "Are you comfortable working at this office location?",
     ],
 )
 def test_does_not_carry(wording):
@@ -354,3 +359,42 @@ def test_a_place_still_vetoes_outside_office_days():
         "Are you willing to relocate to San Francisco?", "radio", ("Yes", "No")
     )
     assert decide.decide(a, b).outcome == "none"
+
+
+# ── 090 review: a commute / location answer never fills another company ──
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "wording",
+    [
+        "Are you able to commute to this location?",
+        "Do you live within 30 miles of our office?",
+        "Are you willing to work from our office in Austin?",
+    ],
+)
+async def test_location_answer_is_not_answer_once_filled_elsewhere(
+    client, db_session, test_user, wording
+):
+    await _moved(db_session, test_user)
+    o = ["Yes", "No"]
+    r = await client.post(
+        "/v1/profile/form-answers",
+        json={
+            "site": SITE_A,
+            "items": [
+                {"wording": wording, "kind": "radio", "options": o, "value": "Yes"}
+            ],
+        },
+    )
+    assert r.status_code == 200, r.text
+    once = (
+        await client.post(
+            ONCE,
+            json={
+                "company": "Globex",
+                "boxes": [
+                    {"id": "q", "question": wording, "kind": "radio", "options": o}
+                ],
+            },
+        )
+    ).json()
+    assert once["boxes"][0]["decision"] != "fill", once

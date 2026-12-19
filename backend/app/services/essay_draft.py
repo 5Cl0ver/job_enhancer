@@ -157,6 +157,36 @@ _REFUSE = (
 )
 
 
+# 090 review: the codes, IDs, logins and contact details ``never_sent`` used
+# to refuse before the single-word list was narrowed (FR-205). Phrases only,
+# so "code review", "number of users" and "customer base" still get a draft.
+_SECRET_IDS = re.compile(
+    r"\b(?:employee|badge|student|member(?:ship)?|national|government|tax|"
+    r"personal|candidate|applicant|staff|worker|insurance|driver'?s?)\s+"
+    r"(?:id|identification|number|no\.?|#)(?:\W|$)|"
+    r"\bid (?:number|no\.?|card)\b|^\W*(?:your |enter (?:your )?)?id\W*$|"
+    r"\buser ?names?\b|\blog ?in (?:name|id|details)\b|\bpassword\b|"
+    r"\bpasscode\b|\bpin\b|\botp\b|\bone[- ]time (?:code|password)\b|"
+    r"\b(?:verification|security|access|promo(?:tional)?|referral|discount|"
+    r"coupon|voucher|invit(?:e|ation)|confirmation) code\b|\bcode (?:we )?sent\b|"
+    r"\b(?:credit|debit|bank) card\b|\bcard (?:details|number|no\.?)\b|"
+    r"\bbank\b|\brouting\b|\biban\b|\bswift\b|\baccount (?:number|no\.?|details)\b|"
+    r"\btax (?:id|residency|resident|number|status|code|file|identification)\b|"
+    r"\b(?:tin|ein|itin)\b",
+    re.I,
+)
+_CONTACT_ESSAY = re.compile(
+    r"\b(?:phone|mobile|cell|telephone) (?:number|no\.?)\b|"
+    r"\byour (?:phone|mobile|cell|telephone|e-?mail)\b(?!\s+\w)|\be-?mail address\b|"
+    r"\b(?:home|street|mailing|postal) address\b|\bpostcode\b|\bzip(?: code)?\b",
+    re.I,
+)
+_PAY_PACKAGE = re.compile(
+    r"\b(?:compensation|salary|pay|remuneration) package\b|\bwhat package\b|"
+    r"\bpackage (?:are|do) you (?:looking|expect)",
+    re.I,
+)
+
 _REFUSE_TOPICS = (
     "pay",
     "work_rights",
@@ -191,6 +221,12 @@ def refuse_topic(question: str | None) -> str | None:
     hit = ai_never.topic(q)
     if hit:
         return hit
+    if _SECRET_IDS.search(q):
+        return "secret"
+    if _PAY_PACKAGE.search(q):
+        return "pay"
+    if _CONTACT_ESSAY.search(q):
+        return "contact"
     kind = boost_rules.private_kind(q)
     # "Consent" by single words ("conditions", "terms") is ``ai_never``'s
     # acknowledgement phrases now (090 FR-205).

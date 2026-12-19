@@ -66,8 +66,12 @@ def sensitive(text: str | None) -> bool:
 # source and in-office days are the user's own answers on every job; "why
 # this company", "who referred you" and "worked here before" stay tied.
 _HERE = re.compile(
-    r"\bhere\b|\bthis (?:company|role|position|job|team|opportunity|"
-    r"organi[sz]ation|employer|posting|vacancy)\b|"
+    r"\bhere\b|\bthis (?:company|role|position|job|team|opportunity|office|"
+    r"location|site|campus|facility|organi[sz]ation|employer|posting|vacancy)\b|"
+    # 090 review: where this job is ("commute to this location", "within 30
+    # miles of our office") stays tied; only office DAYS carry (as a card).
+    r"\bour (?:offices?|locations?|sites?|campus|facility|facilities|"
+    r"headquarters|hq|store|warehouse|plant|clinic|hospital|branch)\b|"
     r"\bour (?:company|organi[sz]ation|firm|team|mission|values?|culture|"
     r"products?|services?|clients?|customers?|business|brand|platform|vision|"
     r"people|employees?|staff|work)\b|"
