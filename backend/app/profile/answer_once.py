@@ -320,6 +320,9 @@ def score(a: str, b: str) -> float:
     return round(max(jac, cos), 4)
 
 
+_DATE_ONLY = re.compile(r"^\d{4}-\d{1,2}-\d{1,2}$|^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$")
+
+
 # ── detectors over a wording (R1, R14) ────────────────────────────────────
 def private_wording(text: str | None, choices: Sequence[str] = ()) -> bool:
     """Any detector calls this question private. The question's own words
@@ -540,8 +543,13 @@ async def _load_past(db, user_id: uuid.UUID) -> list[Past]:
         label = read.label_of(key, custom)
         text = str(a.value_text if a.value_text is not None else a.value)
         short = " ".join(text.split())
+        # A plain date ("2027-01-18") is no age: its 18 or 21 is a day (a
+        # start date on the 18th was a card, CI on 2026-12-19). A birth date
+        # stays private by its wording.
         if read.private_answer(short) or (
-            len(short) <= read.SHORT_ANSWER and guard.sensitive(short)
+            len(short) <= read.SHORT_ANSWER
+            and not _DATE_ONLY.match(short)
+            and guard.sensitive(short)
         ):
             sensitive = True
         essay = ftype in _ESSAY_TYPES or key.startswith("essay")
