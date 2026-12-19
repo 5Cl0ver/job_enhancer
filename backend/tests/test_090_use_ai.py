@@ -304,3 +304,36 @@ async def test_model_starved_by_the_deadline_is_tried_first_next_time(
     out, why = await go()
     assert fake.models[0] == "vendor/two"
     assert out is not None and why == "ok"
+
+
+# ── The local real-key run: the health check and a thinking model ────────
+@pytest.mark.asyncio
+async def test_health_probe_counts_a_thinking_model_as_alive(two_models, monkeypatch):
+    """ "Say OK." in 16 tokens: a reasoning model spends them all thinking
+    (empty, cut for length). It answered, so it is ok, never "failing"
+    (which left the one working model skipped every day)."""
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        choice = {"message": {"content": ""}, "finish_reason": "length"}
+        return httpx.Response(200, json={"choices": [choice]})
+
+    monkeypatch.setattr(ai_boost, "_transport", httpx.MockTransport(handler))
+    state, _detail = await ai_boost.probe("vendor/two")
+    assert state == ai_boost.OK
+
+
+@pytest.mark.asyncio
+async def test_all_failing_still_skips_the_slow_one(db_session, two_models):
+    """Every model failing by the daily check: still never the one that
+    just timed out first."""
+    db_session.add(
+        AppSetting(
+            key=ai_boost.HEALTH_KEY,
+            value={
+                m: {"state": ai_boost.FAILING} for m in ("vendor/one", "vendor/two")
+            },
+        )
+    )
+    await db_session.commit()
+    ai_boost.mark_slow("vendor/one")
+    assert (await ai_boost.models_to_try(db_session))[0] == "vendor/two"

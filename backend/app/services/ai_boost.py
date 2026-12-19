@@ -840,7 +840,10 @@ async def models_to_try(db: AsyncSession) -> list[str]:
     not_gone = [m for m in models if state[m] != EOL]
     working = [m for m in not_gone if state[m] != FAILING]
     fast = [m for m in working if not _is_slow(m)]
-    return fast or working or not_gone or models
+    # Every one failing by the daily check: still never the one that just
+    # timed out first (the local real-key run asked the dead one first).
+    not_slow = [m for m in not_gone if not _is_slow(m)]
+    return fast or working or not_slow or not_gone or models
 
 
 async def models_in_order() -> list[str]:
@@ -935,6 +938,11 @@ async def probe(model: str) -> tuple[str, str]:
     try:
         await post_chat(model, [{"role": "user", "content": "Say OK."}], 16)
     except _NextModel as exc:
+        # A reasoning model spends 16 tokens thinking and is cut for length
+        # with nothing said: it answered, so it is alive (the local real-key
+        # run: it was marked failing every day, the one working model).
+        if exc.why == "cut off thinking":
+            return OK, "Answered (thinking)"
         return (EOL if exc.gone else FAILING), exc.why
     except _Stop as exc:
         return FAILING, str(exc)
