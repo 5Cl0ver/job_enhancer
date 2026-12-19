@@ -39,8 +39,8 @@ export const TOPIC_WORDS: Record<string, string> = {
   gap: "employment-gap",
 };
 
-/** The waiting line while the AI writes (090 FR-203). */
-export const AI_WAIT = "Writing… this can take up to 30 s.";
+/** The waiting line while the AI writes (090 FR-203; the app gives an essay 42 s). */
+export const AI_WAIT = "Writing… this can take up to 45 s.";
 
 /** The one line and button for an outcome that isn't an answer. */
 export function aiSaid(r: AiOutcome): { text: string; button: AiButton; label?: string } {
