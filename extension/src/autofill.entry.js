@@ -1117,7 +1117,9 @@ function shadowAfter(copy) {
 
 /** The settle re-check, said on the panel's line so "Done" never shows before it (spec 060). */
 async function settled() {
-  status({ phase: "filling", done: 0, total: 0, note: "Checking what stuck…" }, { now: true });
+  // 090 FR-303: how many went in, and a short double-check (at most ~5 s).
+  const n = session.filledCount || 0;
+  status({ phase: "filling", done: 0, total: 0, note: n ? `Filled ${n}. Double-checking…` : "Double-checking…" }, { now: true });
   // Right after the press: a box the page emptied once it was left is typed again, once (071 A).
   await session.verifySettled({ retype: true });
 }

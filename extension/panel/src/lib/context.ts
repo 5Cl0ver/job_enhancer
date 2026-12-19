@@ -1,7 +1,7 @@
 // What the user is doing in the tab the panel is beside. Pure (URL + title in,
 // a context out) so it's unit-tested: test/panel-context.spec.js.
 import { applicantHost, postingKey, siteKey } from "../../../src/autofill/hosts.js";
-import { postingLevelId, sameApplication } from "../../../src/tabJob.js";
+import { pageOf, postingLevelId, sameApplication } from "../../../src/tabJob.js";
 import { workdayAddress } from "../../../src/autofill/track.js";
 import { refIds, reqIdsOf, shareRef, urlRefIds } from "../../../src/jobRefs.js";
 
@@ -682,4 +682,23 @@ export function memoLasts(memo: TabJobMemory | null | undefined, url: string, di
   if (!memo?.jobId) return false;
   if (direct) return true;
   return !!carriedJob(memo, url, [{ id: memo.jobId } as SavedJob], [], now);
+}
+
+/**
+ * Where "this page is <job>" is kept and looked up (090 FR-505): a page whose
+ * address names one posting keeps it under the posting (`pageId`), so a step
+ * whose query changes (SmartRecruiters' oneclick `?step=2`, Jobvite's apply
+ * steps) still knows it; the full page address is read too (older answers).
+ */
+export function confirmKeys(url: string): string[] {
+  const page = pageOf(url);
+  if (!answerLasts(url)) return [page];
+  const posting = postingKey(url)?.key || "";
+  return posting && posting !== page ? [posting, page] : [page];
+}
+
+/** The job the user said this page is, from the kept answers (090 FR-505). */
+export function confirmedJob(held: Record<string, string>, url: string): string | undefined {
+  for (const k of confirmKeys(url)) if (held?.[k]) return held[k];
+  return undefined;
 }

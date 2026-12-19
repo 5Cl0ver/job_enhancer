@@ -154,5 +154,7 @@ def test_one_head():
     from alembic.config import Config
     from alembic.script import ScriptDirectory
 
-    heads = ScriptDirectory.from_config(Config("alembic.ini")).get_heads()
-    assert heads == [HEAD]
+    script = ScriptDirectory.from_config(Config("alembic.ini"))
+    # Exactly one head; a later migration (090's m090a1b2c3d4) sits on top.
+    assert len(script.get_heads()) == 1
+    assert HEAD in {r.revision for r in script.walk_revisions()}

@@ -116,15 +116,13 @@ test("Save this page for testing is there before any fill, with the same preview
   await Promise.all([page.close(), panel.close()]);
 });
 
-test("a press whose page moved on mid-fill is never silent: the panel says to press again for this step", async () => {
+test("a press whose page moved on mid-fill is never silent: pressed again once by itself for the step now on show (090)", async () => {
   const { page, panel, errors } = await open(lab.url("/lab/step-moves-071.html"));
   await expect(panel.getByTestId("fill-status")).toHaveText("Form found: ready to fill.", { timeout: 10000 });
   await panel.getByRole("button", { name: "Autofill this page" }).click();
   // The fill ran (the page holds the name), and the panel says what happened.
   await expect(page.locator("#first")).toHaveValue("Wren", { timeout: 15000 });
-  await expect(panel.getByTestId("press-note")).toHaveText("The page moved to its next step while filling. Press Autofill again for this step.", { timeout: 15000 });
-  // Pressed again on the step now on show: a normal fill and its result.
-  await panel.getByRole("button", { name: /Autofill this page|Fill again/ }).click();
+  // 090 US6: the panel pressed again once by itself on the step now on show: a normal fill and its result.
   await expect(panel.getByTestId("fill-status")).toHaveText(/Done|Your details were already in/, { timeout: 15000 });
   await expect(panel.getByTestId("press-note")).toHaveCount(0);
   expect(errors).toEqual([]);

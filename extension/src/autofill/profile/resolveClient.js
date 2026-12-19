@@ -57,6 +57,25 @@ export function legacyContradicts(legacyKey, matchLegacyKey) {
 }
 
 /** Today's profile key for a box, or null (never throws: a box mid-redraw has none). */
+// The matcher's layers that come from the user's own earlier answer to a
+// wording (090 FR-101): a fill from them says where it was answered.
+const OWN_LAYERS = new Set(["user_wording", "catalog_example", "pattern", "shared_wording"]);
+const OWN_SOURCES = new Set(["you", "form"]);
+
+/**
+ * "Your answer on <site>" (090 FR-101): a matcher fill from an answer the
+ * user typed on another site. Null: the profile's own (no site to name).
+ * @param {{layer?: string|null, sites_seen?: string[], answer?: {source?: string, updated_at?: string}|null}} m
+ * @param {string} here this page's host
+ */
+export function matchOrigin(m, here = "") {
+  if (!m || !OWN_LAYERS.has(String(m.layer || "")) || !OWN_SOURCES.has(String(m.answer?.source || ""))) return null;
+  const host = String(here || "").toLowerCase().replace(/^www\./, "");
+  const site = (Array.isArray(m.sites_seen) ? m.sites_seen : []).map((s) => String(s || "").toLowerCase().replace(/^www\./, "")).find((s) => s && s !== host);
+  if (!site) return null;
+  return { kind: "your_answer", site: site.slice(0, 120), ...(m.answer?.updated_at ? { answered_at: String(m.answer.updated_at).slice(0, 40) } : {}) };
+}
+
 export function legacyKeyOf(field) {
   try {
     return profileKeyFor(field) || null;
@@ -310,7 +329,9 @@ export function createResolveClient({ send, index, site = "", system = "", compa
           const l = legacyLayer(legacy);
           if (l && !l.skip) return l;
         }
-        return { ...d, ...tag, ...(!d.skip && decision === "check" ? { check: CHECK_NOTE } : {}) };
+        // Where the user answered it (090 FR-101): "Your answer on <site>" in Review.
+        const origin = d.skip ? null : matchOrigin({ ...m, answer: m.answer || copy?.fields?.[key] || null }, site);
+        return { ...d, ...tag, ...(!d.skip && decision === "check" ? { check: CHECK_NOTE } : {}), ...(origin ? { origin } : {}) };
       }
       default:
         // `fallback`, and anything this Job Catcher doesn't know: today's path.

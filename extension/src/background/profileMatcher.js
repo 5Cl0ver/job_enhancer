@@ -50,7 +50,7 @@ const KINDS = new Set(["text", "textarea", "editable", "select", "combobox", "ra
 // (`refused`: the key was refused; the breaker closes within the hour.)
 const NOT_YET = new Set(["busy", "cap", "timeout", "failed", "refused"]);
 // What a kept server match holds (never `answer`).
-const KEPT = ["field_key", "decision", "layer", "score", "transform", "runner_up", "ai"];
+const KEPT = ["field_key", "decision", "layer", "score", "transform", "runner_up", "ai", "sites_seen"];
 /** A shadow report's limit (never awaited by a fill: a lost one doesn't matter). */
 export const SHADOW_MS = 8000;
 // The keys of a shadow report and of each box (api.md section 5): nothing else leaves.

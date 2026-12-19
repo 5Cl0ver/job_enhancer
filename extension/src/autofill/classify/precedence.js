@@ -382,13 +382,18 @@ export function noIfSponsorship(field) {
  * Canada?"): only a Yes for one of them that is the profile's — a No says
  * nothing about the others. None named: only for a profile in the United
  * States (its facts are about the profile's country; "the country where this
- * job is" may be another one).
+ * job is" may be another one). One named and no country on the profile: only
+ * the United States.
  */
 function countrySure(field, values, d) {
   const asked = countriesIn(cleanQuestion(field.question));
   const mine = countriesIn((values.country || [])[0] || "")[0] || "";
   if (asked.length > 1) return !!mine && asked.includes(mine) && yesNo(String(d.values?.[0] ?? "")) === "yes" && !String(d.key).startsWith("not_");
   if (!asked.length) return !mine || mine === "united states";
+  // One country named and none on the profile: the profile's facts are the
+  // United States' (as above), never another country's ("Are you a Singapore
+  // citizen?" was filled Yes for a U.S. citizen, 090's local run).
+  if (!mine) return asked[0] === "united states";
   return true;
 }
 

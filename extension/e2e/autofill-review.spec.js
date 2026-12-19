@@ -54,7 +54,7 @@ test("the panel lists every field it filled and what's left for you", async () =
   await expect(panel.getByText("Need you")).toBeVisible();
   await openList(panel, /^Need you/);
   await expect(panel.getByRole("listitem").filter({ hasText: "How did you hear about this job?" })).toBeVisible();
-  await expect(panel.getByRole("listitem").filter({ hasText: "Gender" })).toContainText("Only you answer this");
+  await expect(panel.getByRole("listitem").filter({ hasText: "Gender" })).toContainText("Private question");
   await openList(panel, /^Filled and checked/);
   const first = panel.getByRole("listitem").filter({ hasText: "First name" });
   await expect(first).toContainText("Wren");
@@ -85,7 +85,7 @@ test("buttons keep their place (spec 044): above the lists, voluntary questions 
   const gender = texts.findIndex((t) => t.includes("Gender"));
   const hear = texts.findIndex((t) => t.includes("How did you hear about this job?"));
   expect(gender).toBeGreaterThan(hear);
-  expect(texts.slice(gender).every((t) => t.includes("Only you answer this"))).toBe(true);
+  expect(texts.slice(gender).every((t) => t.includes("Private question"))).toBe(true);
   // The question is never cut short with an ellipsis by the panel.
   const label = items.filter({ hasText: "How did you hear about this job?" }).getByText("How did you hear about this job?");
   expect(await label.evaluate((el) => getComputedStyle(el).textOverflow)).not.toBe("ellipsis");

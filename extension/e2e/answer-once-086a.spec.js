@@ -76,7 +76,8 @@ test("a sure match fills with where it came from; a close one is a card, and Use
   // The quick card on show (and the row under Need you) carries the offer.
   const card = panel.getByTestId("quick-card").getByTestId("once-card");
   await expect(card).toContainText(`On ${SITE_A} (Dec 2, 2026) you answered "Which hours can you work?": ${ZONE}. Use it here?`, { timeout: 8000 });
-  await card.getByRole("button", { name: "Use it" }).click();
+  // 090 FR-302: the button carries the value ("Use '<value>'").
+  await card.getByTestId("once-use").click();
   await expect(page.locator(`input[type="radio"][value="${ZONE}"]`)).toBeChecked({ timeout: 8000 });
   await expect.poll(() => api.calls(VERDICT).length, { timeout: 8000 }).toBe(1);
   expect(api.calls(VERDICT)[0].body).toMatchObject({ field_key: "custom.hoursaaa", verdict: "same", by: "you" });

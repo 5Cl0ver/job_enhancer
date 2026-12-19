@@ -171,7 +171,7 @@ describe("je_resolve_cache: 24 hours, 2,000 entries, no values (data-model 6)", 
     expect(first.matches[0].answer.value).toBe("Marisol Quintero-Vale");
     const again = await pm.resolveQuestions({ questions: [Q("b9")] });
     expect(srv.calls.filter((c) => c.url.endsWith("/resolve"))).toHaveLength(1);
-    expect(again.matches).toEqual([{ id: "b9", field_key: "contact.first_name", decision: "fill", layer: "pattern", score: 0.93, transform: null, runner_up: null, ai: null, answer: null, cached: true }]);
+    expect(again.matches).toEqual([{ id: "b9", field_key: "contact.first_name", decision: "fill", layer: "pattern", score: 0.93, transform: null, runner_up: null, ai: null, sites_seen: null, answer: null, cached: true }]);
     expect(Object.keys(storage.held[CACHE_KEY].entries)).toHaveLength(1);
   });
 

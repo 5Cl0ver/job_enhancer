@@ -15,9 +15,11 @@
 //   section, block and limit, and a dropdown's or radio's own choices (the app
 //   keeps them to check its values; they never go to the AI). Never what a
 //   box holds, never a type-ahead's matches.
-import { refusedQuestion } from "./essayDraft.js";
+import { aiNeverTopic } from "./aiNever.js";
+import { refusedTopic as essayTopic } from "./essayDraft.js";
 
-export const DEADLINE_MS = 30_000;
+// 090 FR-203: the app may take 25 s (a thinking model); the panel waits 50.
+export const DEADLINE_MS = 45_000;
 
 // Contact details: the profile's, never the AI's to write.
 const CONTACT = /e-?mail|phone|mobile|\bcell\b|\baddress\b|\bzip\b|postal|post code|\bcity\b|\bstreet\b|linked\s?in|github|website|portfolio|\burl\b|\bname\b|\bpassport\b|\blicen[cs]e (?:number|no)/i;
@@ -34,14 +36,36 @@ const VALUE_BEARING = /[\w.-]+\.(?:pdf|docx?|rtf|odt|txt|pages|png|jpe?g)\b|[\w.
 // "Rate your Excel skills" is a verb, never pay (a pay rate says "rate" as a noun).
 const RATE_VERB = /\brate (?=your(?:self)?\b)/gi;
 
+const CHOICE_TOPICS = new Set(["pay", "self_id", "work_rights", "health", "age", "secret"]);
+
+/**
+ * What this box asks that never gets "Use AI" (090 FR-205/206: the app's
+ * `ai_never` phrases, then the essay words, contact details, secrets and a
+ * box that may hold the person's own values), or null. Unsure: refused.
+ */
+export function refusedTopic(question, options = []) {
+  const q = String(question || "").replace(/\s+/g, " ").trim().replace(RATE_VERB, "assess ");
+  const topic = aiNeverTopic(q) || essayTopic(q);
+  if (topic) return topic;
+  if (CONTACT.test(q)) return "contact";
+  if (SECRET.test(q)) return "secret";
+  if (VALUE_BEARING.test(q)) return "private";
+  for (const o of options || []) {
+    const t = String(o || "").replace(/\s+/g, " ").trim();
+    if (!t) continue;
+    const hit = aiNeverTopic(t);
+    if (hit && CHOICE_TOPICS.has(hit)) return hit;
+    if (PERSONAL_CHOICES.test(t)) return /[$€£¥₹]/.test(t) ? "pay" : "self_id";
+    if (SECRET.test(t)) return "secret";
+    if (VALUE_BEARING.test(t)) return "private";
+    if (essayTopic(t)) return "private";
+  }
+  return null;
+}
+
 /** Does this box never get "Use AI"? Unsure: yes. */
 export function refusedForAi(question, options = []) {
-  const q = String(question || "").replace(/\s+/g, " ").trim();
-  if (refusedQuestion(q.replace(RATE_VERB, "assess ")) || CONTACT.test(q) || SECRET.test(q) || VALUE_BEARING.test(q)) return true;
-  return (options || []).some((o) => {
-    const t = String(o || "");
-    return PERSONAL_CHOICES.test(t) || SECRET.test(t) || VALUE_BEARING.test(t) || (t.trim() && refusedQuestion(t));
-  });
+  return refusedTopic(question, options) !== null;
 }
 
 const ANSWER_STATUSES = new Set(["ok", "no_job", "needs_tap", "refused", "off", "ai_failed", "limit"]);
@@ -54,7 +78,7 @@ export function outlineBox(need) {
   if (!need?.id || NEVER_KINDS.has(need.kind)) return null;
   const label = String(need.label || "").replace(/\s+/g, " ").trim().slice(0, 300);
   // (Contact words aside: "Company name" and "School name" are what this help places.)
-  if (!label || refusedQuestion(label) || SECRET.test(label) || VALUE_BEARING.test(label)) return null;
+  if (!label || essayTopic(label) || SECRET.test(label) || VALUE_BEARING.test(label)) return null;
   return {
     handle: String(need.id).slice(0, 80),
     label,
@@ -76,9 +100,9 @@ export function createAiAnswer({ post, deadlineMs = DEADLINE_MS }) {
     const timer = setTimeout(() => abort.abort(), deadlineMs);
     try {
       const r = await post(path, body, abort.signal);
-      return r && statuses.has(r.status) ? r : { status: "ai_failed" };
+      return r && statuses.has(r.status) ? r : { status: "ai_failed", why: "failed" };
     } catch {
-      return { status: "ai_failed" };
+      return { status: "ai_failed", why: abort.signal.aborted ? "timeout" : "failed" };
     } finally {
       clearTimeout(timer);
     }
@@ -93,7 +117,8 @@ export function createAiAnswer({ post, deadlineMs = DEADLINE_MS }) {
   async function answer(job, ask = {}) {
     const question = String(ask.question || "").slice(0, 500);
     const options = (Array.isArray(ask.options) ? ask.options : []).map((o) => String(o).slice(0, 200)).slice(0, 200);
-    if (refusedForAi(question, options)) return { status: "refused" };
+    const topic = refusedTopic(question, options);
+    if (topic) return { status: "refused", topic };
     if (!job?.saved_job_id) return { status: "no_job" };
     const r = await call(
       "/v1/answers/ai-answer",
@@ -109,7 +134,7 @@ export function createAiAnswer({ post, deadlineMs = DEADLINE_MS }) {
     );
     // A pick is one of the box's own choices, said exactly as the page says it.
     const pick = typeof r.pick === "string" ? options.find((o) => o === r.pick) || null : null;
-    if (r.status === "ok" && options.length && !pick) return { status: "ai_failed" };
+    if (r.status === "ok" && options.length && !pick) return { status: "ai_failed", why: "no_pick" };
     return {
       status: r.status,
       pick,
@@ -117,6 +142,9 @@ export function createAiAnswer({ post, deadlineMs = DEADLINE_MS }) {
       flags: Array.isArray(r.flags) ? r.flags.map(String).slice(0, 20) : [],
       used: r.used || null,
       offer: r.offer || null,
+      // 090 FR-206/207: why nothing came back, what a refused question asks.
+      why: typeof r.why === "string" ? r.why : null,
+      topic: typeof r.topic === "string" ? r.topic : null,
     };
   }
 

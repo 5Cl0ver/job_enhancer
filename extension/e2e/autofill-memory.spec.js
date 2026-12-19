@@ -101,7 +101,7 @@ test("answers are saved as you move on: everyday ones everywhere, this company's
   const p2 = await ext.context.newPage();
   await p2.goto(`chrome-extension://${ext.extensionId}/dist/panel/index.html?tab=${await ext.tabIdOf(other)}`);
   await openList(p2, /^Need you/);
-  await p2.getByRole("button", { name: "Use saved answer" }).click();
+  await p2.getByRole("button", { name: /^Use '/ }).click();
   await expect(other.locator("#why")).toHaveValue(/Brightfold's mission/);
   await Promise.all([page.close(), panel.close(), other.close(), p2.close()]);
 });

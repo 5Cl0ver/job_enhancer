@@ -8,11 +8,20 @@
 type PressReply = { ok?: boolean; busy?: boolean; stepMoved?: boolean; problem?: string; error?: string; timedOut?: boolean } | null | undefined;
 
 export const PRESS_SAYS = {
-  noAnswer: "Job Catcher didn't answer. Press Autofill again.",
+  // 090 US6: said only after one automatic retry (`retryOnce`).
+  noAnswer: "Didn't start. Try once more.",
   busy: "Job Catcher is still filling this page. Wait for it to finish, then press again if anything is left.",
-  stepMoved: "The page moved to its next step while filling. Press Autofill again for this step.",
-  failed: "Job Catcher couldn't start filling. Press Autofill again.",
+  stepMoved: "Didn't start. Try once more.",
+  failed: "Didn't start. Try once more.",
 } as const;
+
+/** A press that didn't start (no answer, a failure, the page moving): pressed again once, by itself (090 US6). */
+export function retryOnce(r: PressReply): boolean {
+  if (!r || r.timedOut) return true;
+  if (r.busy) return false;
+  if (r.stepMoved || r.problem === "moved") return true;
+  return r.ok === false && !r.problem;
+}
 
 /** The line under Autofill after a press ("" when the status line already says it). */
 export function pressSays(r: PressReply): string {

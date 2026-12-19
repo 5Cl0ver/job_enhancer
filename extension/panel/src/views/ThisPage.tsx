@@ -5,7 +5,7 @@ import { ExternalLink, FileText, MousePointerClick, RefreshCw, Save } from "luci
 import { Alert, Badge, Button, Card, Field, Input, Label, Muted, SectionTitle, Select, Textarea } from "@/ui";
 import { filesLabel, findDuplicate, samePosting, type SavedJob } from "@/lib/context";
 import { appUrl, send, targetTab, type Reply } from "@/lib/chrome";
-import { pressSays } from "@/lib/press";
+import { PRESS_SAYS, pressSays, retryOnce } from "@/lib/press";
 import { usePageJob } from "@/lib/pageJob";
 import { jobName, useJobSuggestion } from "@/lib/suggestion";
 import { usePanel } from "@/lib/store";
@@ -308,10 +308,12 @@ export function NoForm({ known }: { known: boolean }) {
     let r: Reply = null;
     try {
       r = await send({ type: "pressAutofill", tabId: tab.id, ...(withJob ? { withJob } : {}) });
+      // Didn't start (no answer, a failure, the page moved): once more by itself (090 US6).
+      if (retryOnce(r)) r = await send({ type: "pressAutofill", tabId: tab.id, ...(withJob ? { withJob } : {}) });
     } finally {
       setBusy(false);
     }
-    setNote(r?.problem === "moved" ? "The page changed. Choose again for this page." : pressSays(r));
+    setNote(r?.problem === "moved" ? PRESS_SAYS.failed : pressSays(r));
   };
   return (
     <div className="flex flex-col gap-2 px-1">

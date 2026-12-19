@@ -109,7 +109,7 @@ const fold = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
 
 // Never answered from a card: only on the page (a code, an agreement, an
 // essay, a file, the site's own reading, rows to add there).
-const NO_CARD = new Set(["secret", "consent", "essay", "check_entry", "add_entries", "choose_files", "not_added"]);
+const NO_CARD = new Set(["secret", "consent", "essay", "check_entry", "add_entries", "choose_files", "choose_job", "not_added"]);
 
 /**
  * "Write it for me" (086 B): an essay box gets a draft action on its row
@@ -123,8 +123,10 @@ export function draftAction(need: FillNeed): boolean {
 
 // Never "Use AI" (087 US8): a code, a self-ID, a legal or personal box, an
 // agreement, the site's own reading, rows to add, files.
-const NO_AI = new Set(["secret", "sensitive", "consent", "essay", "check_entry", "add_entries", "choose_files", "not_added", "never_fill", "confirm_sensitive", "other_person"]);
+const NO_AI = new Set(["secret", "sensitive", "consent", "essay", "check_entry", "add_entries", "choose_files", "choose_job", "not_added", "never_fill", "confirm_sensitive", "other_person"]);
 const NO_AI_KINDS = new Set(["file", "password", "unknown", "unknown_choice", "section"]);
+// 090 FR-209: a tick box is an agreement or a pick, never a draft.
+const NO_USE_AI_KINDS = new Set([...NO_AI_KINDS, "checkbox"]);
 
 /**
  * "Use AI" (087 US8): any question row but an essay's (that one has "Write a
@@ -134,15 +136,18 @@ const NO_AI_KINDS = new Set(["file", "password", "unknown", "unknown_choice", "s
  * health, secrets, contact details, signatures). The app refuses them too.
  */
 export function aiAction(need: FillNeed): boolean {
-  if (draftAction(need) || NO_AI.has(need.reason) || NO_AI_KINDS.has(need.kind)) return false;
+  if (draftAction(need) || NO_AI.has(need.reason) || NO_USE_AI_KINDS.has(need.kind)) return false;
   if (need.personal !== false || need.only_you || need.own_ok) return false;
+  // 090 FR-209: a row that already offers the user's own answer (saved, kept or near) needs no AI.
+  if (need.saved || need.hint?.answer || need.choices?.length) return false;
+  // How the user heard, an acknowledgement ("Please double-check…"), pay, work rights…: the app's own list (090 FR-205).
   return !refusedForAi(need.label, CHOICE_KINDS.has(need.kind) ? need.options || [] : []);
 }
 
 // A box asking for a part of a past job or a school, when the page's
 // sections weren't told apart (087 US9).
 const HISTORY_WORDS = /\b(employer|company|job title|position|school|university|college|degree|major|field of study|responsibilit\w*|duties|accomplishment\w*|start date|end date|dates? (?:worked|attended|employed|of employment))\b/i;
-const NO_HISTORY = new Set(["secret", "sensitive", "consent", "check_entry", "add_entries", "choose_files", "not_added", "never_fill", "confirm_sensitive", "other_person"]);
+const NO_HISTORY = new Set(["secret", "sensitive", "consent", "check_entry", "add_entries", "choose_files", "choose_job", "not_added", "never_fill", "confirm_sensitive", "other_person"]);
 
 /**
  * The résumé help (087 US9): the left boxes of an "enter your résumé" page.

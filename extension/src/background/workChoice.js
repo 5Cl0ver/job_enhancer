@@ -86,10 +86,12 @@ export function createWorkChoice({ chrome: c = globalThis.chrome, now = () => Da
   /**
    * The user's tap: `jobId` (a saved job) or null (the usual résumé). On a
    * page tied to a job only that job or the usual résumé; with no tie the
-   * job the user picked (the caller checks it is one of theirs).
+   * job the user picked (the caller checks it is one of theirs). A tie an
+   * Apply press only suggested (`suggested`) gives way to the user's own
+   * pick (090 FR-504): kept against that tie, so the next read holds.
    */
-  async function confirm(tab, tieId, jobId) {
-    if (tab?.id == null || !isWebPage(tab.url) || (tieId && jobId && jobId !== tieId)) return false;
+  async function confirm(tab, tieId, jobId, { suggested = false } = {}) {
+    if (tab?.id == null || !isWebPage(tab.url) || (tieId && jobId && jobId !== tieId && !suggested)) return false;
     await put(tab.id, { tieId: tieId || null, jobId: jobId || null, site: siteOf(tab.url), posting: postingLevelId(tab.url), at: now() });
     return true;
   }

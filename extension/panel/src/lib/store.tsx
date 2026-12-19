@@ -155,7 +155,7 @@ export interface FillSuggestion {
 export interface Pending {
   profile: Record<string, string | number | boolean>;
   /** The career profile's changed answers (084 D49), by field key: its label and the answer typed. */
-  fields?: Record<string, { label: string; value: string | number | boolean; asked?: string }>;
+  fields?: Record<string, { label: string; value: string | number | boolean; asked?: string; first?: boolean }>;
 }
 /** What a press is doing, or did (background/fillPresence.js). */
 export interface FillStatus {

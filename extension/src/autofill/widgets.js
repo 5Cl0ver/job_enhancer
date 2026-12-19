@@ -124,6 +124,23 @@ export function pointerClick(el) {
   fire(el, "MouseEvent", "click", opts);
 }
 
+/**
+ * A list's row clicked as a person does (090 FR-401): the mouse moves onto
+ * it first (pointer and mouse over / enter / move), so a list that picks its
+ * highlighted row picks THIS one, never the row a mouse left behind. Only
+ * for list rows: anything else keeps `pointerClick`.
+ */
+export function optionClick(el) {
+  const P = win(el).PointerEvent ? "PointerEvent" : "MouseEvent";
+  fire(el, P, "pointerover", {});
+  fire(el, P, "pointerenter", { bubbles: false });
+  fire(el, "MouseEvent", "mouseover", {});
+  fire(el, "MouseEvent", "mouseenter", { bubbles: false });
+  fire(el, P, "pointermove", {});
+  fire(el, "MouseEvent", "mousemove", {});
+  pointerClick(el);
+}
+
 // The legacy key numbers pages still read (spec 054: Workday's search
 // prompts and month/year boxes answered only to Enter / ArrowUp WITH its
 // keyCode, so a skill or school was never searched and dates never took).
@@ -1923,7 +1940,11 @@ export function visibleOptions(field, before = null) {
   // A list drawn inside a shadow root (spec 060 D) may move its pane into
   // another component while open: its options are then wherever on the page
   // options show that didn't before, inside shadow roots too.
-  if (!out.length && !owned && isListTrigger(field.el)) {
+  // 090 FR-507: a type-ahead box inside a shadow root (SmartRecruiters'
+  // City) whose suggestions show in a sibling component: the same page-wide
+  // look, only options that weren't there before typing.
+  const inShadow = (field.el.getRootNode?.() || field.el.ownerDocument) !== field.el.ownerDocument;
+  if (!out.length && !owned && (isListTrigger(field.el) || inShadow)) {
     for (const o of allElements(field.el.ownerDocument)) if (o.matches(OPTION)) take(o, false);
   }
   return out;
@@ -2099,8 +2120,32 @@ const SCRIPT_IO = {
   open: (field) => openCombo(field),
   key: (el, k) => key(el, k),
   type: (el, text) => setNativeValue(el, text, { blur: false }),
-  click: (el) => pointerClick(el),
+  // A list's row: hovered first (090 FR-401).
+  click: (el) => optionClick(el),
 };
+
+/**
+ * A wrong pick put back through the list itself (090 FR-403): BambooHR's
+ * hidden <select> holds only the current choice, so the row that says what
+ * the box held before (or its "–Select–") is clicked the same careful way.
+ * True when the box says it again.
+ */
+async function listBack(field, shown, io, before) {
+  const want = tidy(shown || "");
+  if ((await io.open(field)) === false) return false;
+  const opts = await waitForOptions(field, 1500, before);
+  const i = opts.findIndex((o) => (want ? sameChoice(o.label, want) : isPlaceholderOption(o.label)));
+  if (i < 0) {
+    await closeCombo(field, before);
+    return false;
+  }
+  opts[i].click.scrollIntoView?.({ block: "nearest" });
+  await io.click(opts[i].click);
+  await sleep(80);
+  if (!(await closeCombo(field, before))) await closeOpenLists(field.el.ownerDocument);
+  const now = readField(field);
+  return want ? sameChoice(now, want) : !now || isPlaceholderOption(now);
+}
 
 async function writeComboNow(field, candidates, { wait = 2500, io = SCRIPT_IO } = {}) {
   const el = field.el;
@@ -2197,12 +2242,15 @@ async function writeComboNow(field, candidates, { wait = 2500, io = SCRIPT_IO } 
   // The choices it offered: Fix in the panel shows them.
   field.options = opts.map((o) => ({ el: o.el, label: o.label }));
   const ok = same(actual, label) || shortFor(field, label) || dialShort(actual, label, opts.map((o) => o.label));
-  // Another choice was taken (the page moved under the click, 089): a wrong
-  // answer is worse than none, so it is put back at once and said so.
-  const another = (t) => sameChoice(t, actual) && !sameChoice(t, label);
-  if (!ok && actual && actual !== current && (opts.some((o) => another(o.label)) || twinChoices(el).some(another))) {
-    await twinBack(field, current);
-    return { ok: false, reason: "wrong_pick", actual: readField(field) };
+  // Another choice was taken (the page moved under the click, 089; the
+  // highlighted row, 090): ANY other choice than the one meant and the one it
+  // held is a wrong answer, worse than none. Put back at once (its hidden
+  // <select>, else through the list itself); if it won't go back, said so
+  // (`not_restored`) and never written again on this page.
+  if (!ok && actual && !isPlaceholderOption(actual) && !sameChoice(actual, current || "")) {
+    const picked = actual;
+    const back = (await twinBack(field, current)) || (await listBack(field, current, io, before));
+    return { ok: false, reason: "wrong_pick", actual: readField(field), picked, ...(back ? {} : { not_restored: true }) };
   }
   return { ok, actual: actual || label, ...(closed ? {} : { left_open: true }) };
 }

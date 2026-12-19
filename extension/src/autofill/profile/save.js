@@ -204,8 +204,10 @@ export function savesFor(msg, { copy = null, index = null, links = null, today, 
     // (self-ID, health, legal: the index says so) always waits, a first
     // answer too (085-D: sensitive fields still need the tap).
     const waiting = (Array.isArray(copy?.needs_confirm) && copy.needs_confirm.includes(key)) || fields[key]?.sensitive === true;
-    if (copy && !waiting && !heldAnswer(copy, key, { savedJobId, companyKey })) entries.push(save);
-    else pending[key] = { ...save, label: String(fields[key]?.label || key).slice(0, 120), owner: owner || null };
+    const held = !copy || heldAnswer(copy, key, { savedJobId, companyKey });
+    if (copy && !waiting && !held) entries.push(save);
+    // A first answer (nothing kept yet) waits only for "Save for next time?" (090 FR-108).
+    else pending[key] = { ...save, label: String(fields[key]?.label || key).slice(0, 120), owner: owner || null, ...(held ? {} : { first: true }) };
   }
 
   for (const u of list(msg?.unknown)) {
@@ -282,7 +284,7 @@ export function shownFields(fields) {
     const value = Array.isArray(f?.value) ? f.value.join(", ") : typeof f?.value === "object" && f.value ? String(f.value.text ?? f.value.amount ?? "") : f?.value ?? "";
     const label = String(f?.label || k);
     const asked = String(f?.question_text || "").replace(/\s+/g, " ").trim().slice(0, 200);
-    out[k] = { label, value, ...(asked && asked.toLowerCase() !== label.toLowerCase() ? { asked } : {}) };
+    out[k] = { label, value, ...(asked && asked.toLowerCase() !== label.toLowerCase() ? { asked } : {}), ...(f?.first ? { first: true } : {}) };
   }
   return out;
 }

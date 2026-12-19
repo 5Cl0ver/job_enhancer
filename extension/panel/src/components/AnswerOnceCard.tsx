@@ -32,12 +32,21 @@ export interface OnceOrigin {
 
 type Row = { id: string; frameId: number; label: string };
 
+const cut = (s: string, n = 28) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/** What the card says (090 FR-302, FR-604): the value on the button, the failure with it. */
+export const onceSays = {
+  use: (v: string) => `Use '${cut(v)}'`,
+  failed: (v: string) => `This box didn't take '${cut(v)}'. Pick it on the page.`,
+};
+
 /** The card under a box left for the user, when it has a past answer. */
 export function AnswerOnceCard({ need, tabId }: { need: Row & { once?: OnceCard }; tabId?: number | null }) {
   const card = need.once;
   const [gone, setGone] = React.useState<false | "used" | "not_same" | "dismissed">(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
+  const [more, setMore] = React.useState(false);
   if (!card || gone === "dismissed") return null;
   if (gone) {
     return (
@@ -55,7 +64,7 @@ export function AnswerOnceCard({ need, tabId }: { need: Row & { once?: OnceCard 
     const r = await send({ type: "fillAction", tabId, frameId: need.frameId, action: "useText", id: need.id, value: card!.value });
     setBusy(false);
     if (!r?.ok) {
-      setError("The page didn't take it. Answer it on the page.");
+      setError(onceSays.failed(card!.value));
       return;
     }
     await verdict("same");
@@ -64,26 +73,41 @@ export function AnswerOnceCard({ need, tabId }: { need: Row & { once?: OnceCard 
   return (
     <div className="mt-1.5 rounded-md bg-info-soft px-2.5 py-2" data-testid="once-card">
       <p className="break-words text-xs text-foreground">{cardText(card)}</p>
-      <div className="mt-1.5 flex flex-wrap gap-1.5">
-        <Button size="sm" variant="outline" disabled={busy} onClick={use}>
-          Use it
+      {/* 090 FR-602: one main button; the rest behind "⋯". */}
+      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+        <Button size="sm" variant="outline" busy={busy} disabled={busy} onClick={use} data-testid="once-use">
+          {onceSays.use(card.value)}
         </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={busy}
-          onClick={async () => {
-            await verdict("different");
-            setGone("not_same");
-          }}
-        >
-          Not the same question
+        <Button size="sm" variant="ghost" aria-label="More" aria-expanded={more} disabled={busy} onClick={() => setMore((m) => !m)} data-testid="once-more">
+          ⋯
         </Button>
-        <Button size="sm" variant="ghost" disabled={busy} onClick={() => setGone("dismissed")}>
-          Dismiss
-        </Button>
+        {more && (
+          <>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={async () => {
+                await verdict("different");
+                setGone("not_same");
+              }}
+            >
+              Not the same question
+            </Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setGone("dismissed")}>
+              Dismiss
+            </Button>
+          </>
+        )}
       </div>
-      {error && <p className="mt-1 text-[11px] text-destructive">{error}</p>}
+      {error && (
+        <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-destructive" data-testid="once-failed">
+          {error}
+          <Button size="sm" variant="outline" onClick={() => tabId != null && void send({ type: "fillAction", tabId, frameId: need.frameId, action: "show", id: need.id })}>
+            Show me
+          </Button>
+        </p>
+      )}
     </div>
   );
 }

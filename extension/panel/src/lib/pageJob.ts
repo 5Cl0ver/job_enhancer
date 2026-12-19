@@ -7,7 +7,7 @@
 import * as React from "react";
 import { pageId as pageIdOf, postingKey } from "../../../src/autofill/hosts.js";
 import { pageOf } from "../../../src/tabJob.js";
-import { bestJobMatch, carriedJob, jobChoices, memoAfter, memoLasts, type PageFacts, type SavedJob, type TabJobMemory } from "@/lib/context";
+import { bestJobMatch, carriedJob, confirmedJob, jobChoices, memoAfter, memoLasts, type PageFacts, type SavedJob, type TabJobMemory } from "@/lib/context";
 import { send } from "@/lib/chrome";
 import { usePanel } from "@/lib/store";
 
@@ -149,7 +149,7 @@ export function usePageJob(): PageJob {
   const page = pageOf(tab.url);
   const unlinked = notThis[here] || [];
   // Kept by the page when its address names one posting, else for this visit (the background's confirmPageJob).
-  const told = confirmed[page] || (visit?.page === page ? visit.jobId : undefined);
+  const told = confirmedJob(confirmed, tab.url) || (visit?.page === page ? visit.jobId : undefined);
   const memo = useTabJob(tab.id);
   // After a sign-in on the same site (ADP's postLogin, Workday's redirect),
   // the job this tab knew a moment ago (spec 054).

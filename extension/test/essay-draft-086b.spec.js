@@ -125,7 +125,8 @@ describe("background/essayDraft.js", () => {
 
   it("the background takes the job from this tab's fill, only for the panel, and relays the origin", () => {
     expect(background).toMatch(/msg\.type === "essayDraft" \|\| msg\.type === "essayUsed"/);
-    expect(background).toMatch(/fromPanel && msg\.tabId != null \? fillJobs\.get\(msg\.tabId\)/);
+    // 090 FR-208: the job from this tab's fill, its page or the user's pick (never a suggestion).
+    expect(background).toMatch(/const job = fromPanel \? await aiJobFor\(msg\.tabId\) : null;/);
     expect(background).toMatch(/msg\.origin === "ai_draft" \|\| msg\.origin === "ai_draft_edited" \? \{ origin: msg\.origin \}/);
     expect(frame).toMatch(/session\.useText\(msg\.id, msg\.value, msg\.origin\)/);
   });
@@ -228,13 +229,13 @@ describe("the panel's draft card", () => {
       return n === 1 ? { ok: true, status: "needs_tap", offer: { resume_id: "r-main", resume_name: "main.pdf" } } : OK;
     });
     await click("Write a draft");
-    expect(host.querySelector('[data-testid="essay-tap"]').textContent).toContain("Use main.pdf for this draft?");
+    expect(host.querySelector('[data-testid="essay-tap"]').textContent).toContain("Write it from main.pdf?");
     await click("Use main.pdf");
     expect(sendMessage).toHaveBeenLastCalledWith({ type: "essayDraft", tabId: 9, question: ESSAY.label, max: 2000, resume_id: "r-main", resume_tapped: true });
     expect(host.querySelector("textarea").value).toBe(OK.draft);
   });
 
-  it.each(Object.entries(ESSAY_SAYS))("%s is said in plain words", async (status, says) => {
+  it.each(Object.entries(ESSAY_SAYS).filter(([s]) => s !== "no_job"))("%s is said in plain words", async (status, says) => {
     const { click } = await show({ essayDraft: { ok: true, status } });
     await click("Write a draft");
     expect(host.querySelector('[data-testid="essay-said"]').textContent).toBe(says);

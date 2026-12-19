@@ -20,7 +20,7 @@ from app.services import ai_boost
 
 URL = "/v1/profile/resolve"
 OLD_KEYS = {"id", "field_key", "layer", "answer"}
-NEW_KEYS = {"score", "decision", "transform", "runner_up", "ai"}
+NEW_KEYS = {"score", "decision", "transform", "runner_up", "ai", "sites_seen"}
 COMPANY = "Larkspur Quillworks"
 
 
@@ -108,6 +108,7 @@ async def test_the_new_fields(client, on, db_session):
         "transform": "negate",
         "runner_up": None,
         "ai": None,
+        "sites_seen": [],
     }
     assert m["answer"]["value"] is True and m["answer"]["confirmed"] is True
 

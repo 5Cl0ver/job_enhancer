@@ -295,3 +295,17 @@ async def test_a_past_graduation_date_may_still_fill_a_text_box(client, on, db_s
     await teach(db_session, on, q, "2019-05-15", kind="text", options=())
     (r,) = (await phase1(client, box("b1", q, kind="text", options=())))["boxes"]
     assert r["decision"] == "fill", r
+
+
+@pytest.mark.parametrize("day", ["2027-01-18", "2027-01-21"])
+async def test_a_start_date_on_the_18th_or_21st_still_fills(
+    client, on, db_session, day
+):
+    """Its day is no age (CI on 2026-12-19: today + 30 was the 18th)."""
+    q = "What is your earliest available start date?"
+    later = date.fromisoformat(day)
+    if later <= date.today():
+        later = later.replace(year=date.today().year + 1)
+    await teach(db_session, on, q, later.isoformat(), kind="date", options=())
+    (r,) = (await phase1(client, box("b1", q, kind="date", options=())))["boxes"]
+    assert r["decision"] == "fill", r

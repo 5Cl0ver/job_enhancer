@@ -107,10 +107,20 @@ describe("Breezy: an Experience section with only its Add link (085 E)", () => {
     expect(rows(doc, "work-list")).toHaveLength(0);
     expect(rows(doc, "edu-list")).toHaveLength(0);
     expect(clicks).toEqual([]);
-    // Never silent (089): each section says to choose the résumé first, never "lists none".
+    // Never silent (089), and never a dead end (090 FR-502): each section's row asks the job itself.
+    const cards = s.report().need_you.filter((n) => n.reason === "choose_job");
+    expect(cards.map((n) => n.label)).toEqual(["Experience", "Education"]);
+    for (const n of cards) expect(n.note).toMatch(/^Which job is this for\?/);
+  });
+
+  it("picked, but its résumé isn't read yet: the row says so, never silence (090 FR-503)", async () => {
+    const { doc, clicks } = breezy();
+    const copy = { ...copyOf(), history: null };
+    const s = await fill(doc, copy);
+    expect(clicks).toEqual([]);
     const cards = s.report().need_you.filter((n) => n.reason === "add_entries");
     expect(cards.map((n) => n.label)).toEqual(["Experience", "Education"]);
-    for (const n of cards) expect(n.note).toMatch(/^Choose whose résumé this application uses/);
+    expect(cards[0].note).toMatch(/^Your résumé isn't read yet\. Press Fill again in a minute, or add yours with Add Position\./);
   });
 
   it("a press before the tap, then one after it on the same page: the rows go in and no stale card stays", async () => {
@@ -124,7 +134,7 @@ describe("Breezy: an Experience section with only its Add link (085 E)", () => {
     await press(copyOf());
     expect(rows(doc, "work-list")).toHaveLength(3);
     expect(rows(doc, "edu-list")).toHaveLength(1);
-    expect(s.report().need_you.filter((n) => n.reason === "add_entries")).toEqual([]);
+    expect(s.report().need_you.filter((n) => n.reason === "add_entries" || n.reason === "choose_job")).toEqual([]);
   });
 
   it("switch off, a press after a card: the card is the same one, never doubled", async () => {

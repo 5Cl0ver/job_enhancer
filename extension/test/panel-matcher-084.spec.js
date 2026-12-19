@@ -23,16 +23,16 @@ const background = readFileSync(join(here, "..", "src", "background.entry.js"), 
 
 describe("the matcher's reasons, in plain words (D43)", () => {
   it("each new reason has its text", () => {
-    expect(WHY.check_match).toBe("Filled. Please check");
-    expect(WHY.unsure_match).toBe("Not sure which answer this asks for");
+    expect(WHY.check_match).toBe("Filled from your answers. Look right?");
+    expect(WHY.unsure_match).toBe("Which of your answers fits?");
     expect(WHY.confirm_sensitive).toBe("Confirm this answer once in your profile");
-    expect(WHY.no_answer).toBe("You haven't answered this yet");
+    expect(WHY.no_answer).toBe("New question: answer once, it's kept.");
     expect(WHY.never_fill).toBe("You fill this one");
-    expect(WHY.new_question).toBe("New question");
+    expect(WHY.new_question).toBe("New question: answer once, it's kept.");
   });
 
   it("`ai_off` reads as \"New question\": the AI's state is never the user's concern", () => {
-    expect(WHY.ai_off).toBe("New question");
+    expect(WHY.ai_off).toBe("New question: answer once, it's kept.");
     expect(WHY.ai_off).toBe(WHY.new_question);
   });
 

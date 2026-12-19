@@ -27,9 +27,10 @@ export async function verdictOf(res) {
 }
 
 /**
- * @param {{api: string, token: () => Promise<string|null>, fetch: (url: string, opts?: object) => Promise<Response>}} deps
+ * @param {{api: string, token: () => Promise<string|null>, fetch: (url: string, opts?: object) => Promise<Response>, onSaved?: () => void}} deps
+ *   `onSaved`: an answer reached the app (090 FR-106: answer once asks again).
  */
-export function createProfileSaves({ api, token, fetch }) {
+export function createProfileSaves({ api, token, fetch, onSaved = () => {} }) {
   async function send(method, path, body) {
     const t = await token();
     if (!t) return { error: "NOT_SIGNED_IN" };
@@ -38,7 +39,15 @@ export function createProfileSaves({ api, token, fetch }) {
       headers: { Authorization: `Bearer ${t}`, "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }).catch(() => null);
-    return { res, verdict: await verdictOf(res) };
+    const verdict = await verdictOf(res);
+    if (verdict.ok) {
+      try {
+        onSaved();
+      } catch {
+        // never stops a save
+      }
+    }
+    return { res, verdict };
   }
 
   return {

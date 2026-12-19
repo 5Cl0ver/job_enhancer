@@ -571,7 +571,7 @@ async def test_fill_history_tool_gives_the_summary_never_a_value(engine, monkeyp
         "outcome",
         "reason_code",
     }
-    assert "503" not in json.dumps(out)
+    assert "503-555" not in json.dumps(out)  # the phone, never a timestamp's digits
     with pytest.raises(ValueError, match="ISO date"):
         await mcp_mod.fill_history(since="last tuesday")
 

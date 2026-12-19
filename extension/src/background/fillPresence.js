@@ -336,7 +336,7 @@ export function createFillPresence({ notify, idleBadge = async () => ({ text: ""
       const signedOut = ok.some((x) => x.signedOut) ? { signedOut: true } : {};
       await setStatus(tabId, { phase: "done", filled, need, seen, already, ...review, ...sections, ...signedOut, ...(held ? { held: true } : {}) });
       flash(tabId, held ? "?" : String(filled), held ? BADGE.problem : filled || already ? BADGE.done : BADGE.problem);
-      chrome.action.setTitle({ tabId, title: held ? "Which job is this? Open Job Catcher to pick it, then fill again for your résumé" : "Open Job Enhancer" }).catch(() => {});
+      chrome.action.setTitle({ tabId, title: held ? "Open Job Catcher: pick the job for this application." : "Open Job Enhancer" }).catch(() => {});
       return { result: { ok: true, filled, need, seen, already, ...(held ? { held: true } : {}) } };
     }
     // `outdated`: this Job Catcher is too old to fill (spec 060).

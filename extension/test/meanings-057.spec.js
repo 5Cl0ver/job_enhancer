@@ -209,6 +209,14 @@ describe("one answer path for every kind of box", () => {
     expect(resolve(field("Are you currently based in the United States?", "select"), copyOf())).toMatchObject({ values: ["Yes"], key: "based_in_country" });
     expect(resolve(field("Are you a U.S. citizen?"), copyOf({ values: values({ ...PROFILE, citizen: null }) })).skip).toBeTruthy();
     expect(resolve(field("Are you a citizen of Canada?"), copyOf()).values).toBeUndefined();
+    // 090 local run (Alex: a citizen, no country saved): "Are you a Singapore
+    // citizen?" was filled Yes. With no country on the profile, a citizen's Yes
+    // is the United States' only (the same as a question that names none).
+    const noCountry = copyOf({ values: values({ ...PROFILE, country: "" }) });
+    expect(resolve(field("Are you a Singapore citizen?"), noCountry).values).toBeUndefined();
+    expect(resolve(field("Are you a citizen of Canada?"), noCountry).values).toBeUndefined();
+    expect(resolve(field("Are you legally authorized to work in Singapore?"), noCountry).values).toBeUndefined();
+    expect(resolve(field("Are you a U.S. citizen?"), noCountry)).toMatchObject({ values: ["Yes"], key: "citizen" });
     // A citizen OR a permanent resident: Yes for a citizen, the user's otherwise.
     const either = field("Are you a U.S. citizen or lawful permanent resident?");
     expect(resolve(either, copyOf())).toMatchObject({ values: ["Yes"] });

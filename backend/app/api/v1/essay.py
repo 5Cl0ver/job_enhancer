@@ -61,6 +61,11 @@ class DraftOutModel(BaseModel):
     used: dict | None = None
     offer: dict | None = None
     cached: bool = False
+    # 090 FR-207: why nothing came back ("no_resume_text", "timeout",
+    # "invented", "empty", "no_pick", "busy", "failed", "switch", "ai").
+    why: str | None = None
+    # 090 FR-206: what a refused question asks ("pay", "how_heard"…).
+    topic: str | None = None
 
 
 @router.post("/essay-draft", response_model=DraftOutModel)
@@ -91,6 +96,8 @@ async def essay_draft(
         used=out.used,
         offer=out.offer,
         cached=out.cached,
+        why=out.why if out.status != "ok" else None,
+        topic=out.topic,
     )
 
 
@@ -145,6 +152,11 @@ class AiAnswerOut(BaseModel):
     used: dict | None = None
     offer: dict | None = None
     cached: bool = False
+    # 090 FR-207: why nothing came back ("no_resume_text", "timeout",
+    # "invented", "empty", "no_pick", "busy", "failed", "switch", "ai").
+    why: str | None = None
+    # 090 FR-206: what a refused question asks ("pay", "how_heard"…).
+    topic: str | None = None
 
 
 @router.post("/ai-answer", response_model=AiAnswerOut)
@@ -177,6 +189,8 @@ async def ai_answer_route(
         used=out.used,
         offer=out.offer,
         cached=out.cached,
+        why=out.why if out.status != "ok" else None,
+        topic=out.topic,
     )
 
 

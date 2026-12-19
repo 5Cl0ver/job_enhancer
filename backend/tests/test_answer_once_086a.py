@@ -932,7 +932,8 @@ def test_job_relative():
     assert guard.job_relative("Have you worked here before?")
     assert guard.job_relative("Have you applied to us in the last 12 months?")
     assert guard.job_relative("Do you know anyone at Acme?", ["Acme"])
-    assert guard.job_relative("How did you hear about this role?")
+    # 090 FR-102: how the user heard is their own answer on every job.
+    assert not guard.job_relative("How did you hear about this role?")
     assert not guard.job_relative("Are you a US citizen?")
     assert not guard.job_relative("Are you open to remote roles?")
 

@@ -62,3 +62,33 @@ export function yearsOption(n, options) {
   });
   return hits.length === 1 ? hits[0] : -1;
 }
+
+// "Do you have 2+ years…?", "at least 5 years", "more than 3 years" (spec
+// 090 FR-107): the fewest whole years a yes/no question asks for, or null.
+// Never a range ("2-5 years"), never "preferred" (not a must), never more
+// than one number.
+const RANGE = /\b\d{1,2}\s*(?:-|–|—|to)\s*\d{1,2}\b/;
+const PREFERRED = /\bprefer/i;
+const PLUS = /\b(\d{1,2})\s*\+\s*(?:years?|yrs?)\b/i;
+const AT_LEAST = /\b(?:at least|a minimum of|minimum of|min\.?)\s+(\d{1,2})\s*(?:full\s+)?(?:years?|yrs?)\b/i;
+const OR_MORE = /\b(\d{1,2})\s*(?:years?|yrs?)\s+(?:or more|and above|and over|or longer|minimum)\b/i;
+const MORE_THAN = /\b(?:more than|over)\s+(\d{1,2})\s*(?:years?|yrs?)\b/i;
+
+/** The fewest whole years asked for, or null when it isn't sure. */
+export function yearsThreshold(question) {
+  const q = String(question || "").replace(/\s+/g, " ");
+  if (RANGE.test(q) || PREFERRED.test(q)) return null;
+  if ((q.match(/\d+/g) || []).length !== 1) return null;
+  const m = PLUS.exec(q) || AT_LEAST.exec(q) || OR_MORE.exec(q);
+  if (m) return Number(m[1]);
+  const more = MORE_THAN.exec(q);
+  return more ? Number(more[1]) + 1 : null;
+}
+
+/** The question's words with the threshold taken out ("Do you have years of experience?"). */
+export function withoutThreshold(question) {
+  return String(question || "")
+    .replace(/\b(?:at least|a minimum of|minimum of|more than|over)\b/gi, " ")
+    .replace(/\b\d{1,2}\s*\+?/g, " ")
+    .replace(/\b(?:or more|and above|and over|or longer)\b/gi, " ");
+}

@@ -6,6 +6,7 @@ import { answerKey, isCompanySpecific, isPlaceBound, isPlaceholderOption, normal
 import { keptOptions, noMatchNote, readsAsKind } from "./classify/optionMatch.js";
 import { LEGAL_KEYS, LEGAL_QUESTION, PRIVATE, addressParts, fieldGuard, isPhoneExtension, otherPhoneBoxes, profileKeyFor } from "./classify/profileKeys.js";
 import { withKeptLocations } from "./classify/jobPlaces.js";
+import { savedValueFor } from "./savedFit.js";
 import { secretField } from "./classify/secrets.js";
 import { PACKET_MAX, aiAskable, askRow, realOptions } from "./classify/aiPacket.js";
 import { combine } from "./classify/combine.js";
@@ -178,6 +179,10 @@ const MUST_HOLD = new Set(["combobox", "chips", "select", "text", "textarea", "e
 // Filled means filled (spec 060): how long the page gets to settle after a
 // fill before every box Job Catcher wrote is read again.
 export const SETTLE_MS = 450;
+/** The after-fill re-check's own limit (090 FR-303): never 25 s of "Checking what stuck…". */
+export const RETYPE_BUDGET_MS = 5000;
+/** Chrome's own keys type at most this much there (a long answer is listed to check instead). */
+export const RETYPE_TRUSTED_MAX = 40;
 const CHANGED_NOTE = "The site changed this after it was filled";
 const INVALID_NOTE = "The site says this isn't valid";
 // Left on purpose with nothing to say: never listed.
@@ -474,7 +479,7 @@ const UPLOADED_AT = "je-resume-uploaded-at";
 const UPLOADED_MS = 3 * 60_000;
 const sameEmail = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
 
-const LEFT_FOR_YOU = new Set(["secret", "sensitive", "marketing","pay_range", "consent", "job_history", "not_on_resume", "essay", "unknown", "no_data", "no_option", "no_option_match", "rejected", "didnt_stick", "other_person", "too_long", "not_added", "choose_files", "check_entry", "required", "add_entries", "unknown_widget"]);
+const LEFT_FOR_YOU = new Set(["secret", "sensitive", "marketing","pay_range", "consent", "job_history", "not_on_resume", "essay", "unknown", "no_data", "no_option", "no_option_match", "rejected", "didnt_stick", "other_person", "too_long", "not_added", "choose_files", "choose_job", "check_entry", "required", "add_entries", "unknown_widget"]);
 // A typed answer's exact match ("Type it", spec 050): case and spaces aside only.
 const CHOICE_KINDS_EXACT = new Set(["select", "radio", "buttons", "combobox", "checkbox_list"]);
 const exactKey = (s) => String(s ?? "").trim().replace(/\s+/g, " ").toLowerCase();
@@ -583,6 +588,10 @@ export function createSession(deps) {
    * Job Catcher's own fill must never be taken for the user's answer. */
   const wroteByKey = new Map();
   const byKey = (field) => (field.key ? `${field.kind}|${field.key}` : "");
+  // Lists that took a wrong choice and wouldn't go back (090 FR-403): never
+  // written again on this page (a redraw, Keep filling) — only the user's own tap.
+  const wrongBlocked = new Set();
+  const blockKey = (field) => byKey(field) || `id|${field.id}`;
   /** What each list with choices held when first seen, and when: byKey → {value, at} (spec 060). */
   const firstSeen = new Map();
   /** id → {field, item} for what's left for the user */
@@ -962,10 +971,12 @@ export function createSession(deps) {
     return { tried: true };
   }
 
-  async function fillOne(field, values, source) {
+  async function fillOne(field, values, source, { user = false } = {}) {
     // The last look before anything is written (spec 055): a code the site
     // sent, a password, a PIN, a card or an SSN — never, from any path.
     if (secretField(field)) return { ok: false, reason: "secret" };
+    // A list that took a wrong choice here and wouldn't go back (090 FR-403).
+    if (!user && wrongBlocked.has(blockKey(field))) return { ok: false, reason: "not_restored" };
     const snap = snapshot(field);
     const before = readField(field);
     // Whose the box was when this write began: a box already the user's (a
@@ -1008,6 +1019,11 @@ export function createSession(deps) {
       triedWith.set(field.id, source);
       // A file the page may have taken (spec 037): never undone.
       if (res.reason === "unverified") return res;
+      // A wrong choice the list wouldn't give back (090 FR-403): blocked for this page, said plainly.
+      if (res.reason === "wrong_pick" && res.not_restored) {
+        wrongBlocked.add(blockKey(field));
+        return { ...res, ok: false, reason: "not_restored" };
+      }
       // Written but not taken (or half taken): put the field back, so nothing
       // is left changed without a record and an Undo. Never over what the
       // user put there meanwhile (089: their own pick and their typed
@@ -1207,7 +1223,8 @@ export function createSession(deps) {
     if (!x || !x.values.length || !onPage(x.field) || userEdited(x.field.el)) return { ok: false };
     // A place box that suggests as you type gets its suggestion picked (0.55.1).
     x.field.place = PLACE_KEYS.has(profileKeyFor(x.field));
-    const res = await fillOne(x.field, x.values, "profile");
+    // The user's own "Use mine": a list blocked after a wrong pick is theirs to try (090 FR-404).
+    const res = await fillOne(x.field, x.values, "profile", { user: true });
     if (res.ok) {
       filled.get(x.field.id).entry.corrected = true;
       differs.delete(id);
@@ -1567,6 +1584,8 @@ export function createSession(deps) {
       }
       // An old remembered answer the profile overrode: offered to forget (0.55.1).
       if (res.ok && d.stale && filled.has(field.id)) filled.get(field.id).entry.stale = d.stale;
+      // "Your answer on <site>" (090 FR-101): where the matcher's answer was given.
+      if (res.ok && d.origin && filled.has(field.id)) filled.get(field.id).entry.origin = d.origin;
       // An answer that may not fit this job (the profile's usual "How did you
       // hear", a company's family, spec 057): filled, and "check this" with why.
       if (res.ok && d.check && filled.has(field.id)) Object.assign(filled.get(field.id).entry, { unsure: true, check_note: d.check });
@@ -2387,8 +2406,9 @@ export function createSession(deps) {
    * by then an emptied box may be the page's change for the user (its ✕, a
    * calendar's correction, a country change clearing the state).
    */
-  async function verifySettled({ wait = SETTLE_MS, only = null, retype = false } = {}) {
+  async function verifySettled({ wait = SETTLE_MS, only = null, retype = false, budgetMs = RETYPE_BUDGET_MS, clock = () => Date.now() } = {}) {
     if (wait) await sleep(wait);
+    const until = clock() + budgetMs;
     let flagged = 0;
     const again = [];
     for (const x of current(filled)) {
@@ -2407,6 +2427,8 @@ export function createSession(deps) {
     for (const x of again) {
       x.retyped = true;
       const el = x.field.el;
+      // Past the re-check's limit (090 FR-303): judged as it is, listed to check.
+      if (clock() >= until) continue;
       // The user is in it, or touched it, since: theirs — judged as it is.
       const now = deepActive();
       const inIt = (n) => !!n && (n === el || !!el?.contains?.(n));
@@ -2416,7 +2438,8 @@ export function createSession(deps) {
       if (res.ok && !res.changed) x.method = "typed";
       else {
         // Still not kept: Chrome's own keys, once (071 B).
-        const t = climbsToTrusted(x.field, { reason: "rejected" }) ? await trustedRung(x.field, [x.entry.value], x.entry.source) : null;
+        const short = String(x.entry.value ?? "").length <= RETYPE_TRUSTED_MAX;
+        const t = short && clock() < until && climbsToTrusted(x.field, { reason: "rejected" }) ? await trustedRung(x.field, [x.entry.value], x.entry.source) : null;
         if (t && !t.changed) x.method = "trusted";
         // Typed but not taken (or only part of it): put back as it was before
         // the fill, as fillOne does — never half an answer left behind.
@@ -2758,7 +2781,12 @@ export function createSession(deps) {
     // The user's own pick: never an earlier fill's chooser (089: a kept
     // "Yes" chooser put Yes back after the user chose No).
     delete field.pick;
-    const res = await fillOne(field, [value], "learned");
+    // 090 FR-301: the saved words fitted to this box ("4 days" → the "4"
+    // choice, or the number alone); none of its choices says it: said, never
+    // a near one written.
+    const fitted = savedValueFor(field, value);
+    if (fitted == null) return { ok: false, reason: "no_fit", say: "None of its choices says it: pick one on the page.", choices: optionLabels(field) };
+    const res = await fillOne(field, [fitted], "learned", { user: true });
     if (res.ok) viaPanel(field.id, "left_no_answer", "answered_in_panel");
     const x = res.ok && AI_ORIGINS.has(origin) ? filled.get(field.id) : null;
     if (x) x.entry.origin = { kind: origin };

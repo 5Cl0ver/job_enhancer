@@ -45,6 +45,41 @@ from app.services.users import create_user
 TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
 
 
+def _postgres_lengths(session, flush_context, instances):
+    """SQLite never checks a String(n) length; Postgres refuses the write
+    (spec 090: a 21-character needs_look mark in a 20-wide column answered
+    500 on Postgres while every test passed). Every flush in every test is
+    checked here the way Postgres would check it."""
+    from sqlalchemy import String
+
+    bad = []
+    for obj in list(session.new) + list(session.dirty):
+        table = getattr(obj, "__table__", None)
+        if table is None:
+            continue
+        for col in table.columns:
+            length = getattr(col.type, "length", None)
+            if not isinstance(col.type, String) or not length:
+                continue
+            value = getattr(obj, col.key, None)
+            if isinstance(value, str) and len(value) > length:
+                bad.append(
+                    f"{table.name}.{col.name} ({len(value)} > {length}): {value[:60]!r}"
+                )
+    if bad:
+        raise AssertionError("Postgres would refuse: " + "; ".join(bad))
+
+
+@pytest.fixture(autouse=True, scope="session")
+def postgres_lengths():
+    from sqlalchemy import event
+    from sqlalchemy.orm import Session
+
+    event.listen(Session, "before_flush", _postgres_lengths)
+    yield
+    event.remove(Session, "before_flush", _postgres_lengths)
+
+
 @pytest_asyncio.fixture
 async def engine():
     """Fresh in-memory database per test — full isolation."""
@@ -170,6 +205,17 @@ def _no_github_releases():
     releases._cache.update(next=float("inf"), value=None, failing=False)
     yield
     releases.reset_cache()
+
+
+@pytest.fixture(autouse=True)
+def _no_slow_models_carried():
+    """A model a test timed out is skipped for ten minutes (090 FR-201):
+    never into the next test."""
+    from app.services import ai_boost
+
+    ai_boost._SLOW.clear()
+    yield
+    ai_boost._SLOW.clear()
 
 
 @pytest.fixture(autouse=True)

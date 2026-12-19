@@ -93,7 +93,7 @@ describe("background/aiAnswer.js", () => {
   it("a refused box or no job: no request", async () => {
     const post = vi.fn();
     const a = createAiAnswer({ post });
-    expect(await a.answer(JOB, { question: "Desired salary" })).toEqual({ status: "refused" });
+    expect(await a.answer(JOB, { question: "Desired salary" })).toEqual({ status: "refused", topic: "pay" });
     expect(await a.answer(null, { question: "Which shift?" })).toEqual({ status: "no_job" });
     expect(await a.placeHistory(null, { needs: [{ id: "a", label: "Employer", kind: "text" }] })).toEqual({ status: "no_job", proposals: [] });
     expect(post).not.toHaveBeenCalled();
@@ -237,12 +237,12 @@ describe("the panel", () => {
       return n === 1 ? { ok: true, status: "needs_tap", offer: { resume_id: "r-main", resume_name: "main.pdf" } } : { ok: true, status: "ok", text: "4 years" };
     });
     await click("Use AI");
-    expect(host.querySelector('[data-testid="ai-tap"]').textContent).toContain("Use main.pdf for this answer?");
+    expect(host.querySelector('[data-testid="ai-tap"]').textContent).toContain("Write it from main.pdf?");
     await click("Use main.pdf");
     expect(sendMessage).toHaveBeenLastCalledWith({ type: "aiAnswer", tabId: 9, question: YEARS.label, max: 40, resume_id: "r-main", resume_tapped: true });
   });
 
-  it.each(Object.entries(AI_SAYS).filter(([s]) => s !== "no_history"))("%s is said in plain words", async (status, says) => {
+  it.each(Object.entries(AI_SAYS).filter(([s]) => s !== "no_history" && s !== "no_job"))("%s is said in plain words", async (status, says) => {
     const { click } = await show(React.createElement(UseAi, { need: YEARS, tabId: 9 }), { aiAnswer: { ok: true, status } });
     await click("Use AI");
     expect(host.querySelector('[data-testid="ai-said"]').textContent).toBe(says);

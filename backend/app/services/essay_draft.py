@@ -64,9 +64,8 @@ from app.models.job_listing import JobListing
 from app.models.resume import Resume
 from app.models.saved_job import SavedJob
 from app.models.user import User
-from app.services import ai_boost, allowance, essay_switch
+from app.services import ai_boost, ai_never, allowance, boost_rules, essay_switch
 from app.services import fill_assist as fa
-from app.services.answer_suggest import never_sent
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +81,16 @@ MAX_SAMPLES = 2
 MAX_FACTS = 8
 DEFAULT_LIMIT = 1500
 MAX_LIMIT = 10_000
-DEADLINE_S = 14.0
+# 090 FR-203: a reasoning model needs room; the second try keeps all of it.
+# 42 s (the local real-key run: an essay took the reasoning model over 30 s),
+# inside Job Catcher's own 45 s wait (background/essayDraft.js).
+DEADLINE_S = 42.0
+# 090 FR-202: a reasoning model thinks first; too few tokens answer nothing.
+TOKEN_FLOOR = 3000
+# Each model's own limit: a thinking model writing an essay takes longer than
+# ``ai_boost.TIMEOUT_S`` (a real-key check, 090 T207; 40 s after the local
+# real-key run). A model that times out is skipped for 10 minutes after.
+MODEL_TIMEOUT_S = 40.0
 ADD = "[add your example]"
 COMPANY = "<company>"
 TITLE = "<job title>"
@@ -140,7 +148,7 @@ _REFUSE = (
     ),
     # Signatures, attestations, certifications of truth.
     re.compile(
-        r"signature|\bsign(?:ed|ing)?\b|e-?sign|\battest|\bcertify|certification of|"
+        r"signature|\bsign(?:ed|ing)?\b|\be-?sign|\battest|\bcertify|certification of|"
         r"typ(?:e|ing) your (?:full |legal )?name|full (?:legal )?name|\binitials?\b|"
         r"true (?:and|,) (?:correct|complete|accurate)|"
         r"i (?:hereby )?(?:affirm|declare)",
@@ -149,8 +157,60 @@ _REFUSE = (
 )
 
 
-def refuse_reason(question: str | None) -> str | None:
-    """Why this box never gets a draft, or None. Unsure: refused."""
+# 090 review: the codes, IDs, logins and contact details ``never_sent`` used
+# to refuse before the single-word list was narrowed (FR-205). Phrases only,
+# so "code review", "number of users" and "customer base" still get a draft.
+_SECRET_IDS = re.compile(
+    r"\b(?:employee|badge|student|member(?:ship)?|national|government|tax|"
+    r"personal|candidate|applicant|staff|worker|insurance|driver'?s?)\s+"
+    r"(?:id|identification|number|no\.?|#)(?:\W|$)|"
+    r"\bid (?:number|no\.?|card)\b|^\W*(?:your |enter (?:your )?)?id\W*$|"
+    r"\buser ?names?\b|\blog ?in (?:name|id|details)\b|\bpassword\b|"
+    r"\bpasscode\b|\bpin\b|\botp\b|\bone[- ]time (?:code|password)\b|"
+    r"\b(?:verification|security|access|promo(?:tional)?|referral|discount|"
+    r"coupon|voucher|invit(?:e|ation)|confirmation) code\b|\bcode (?:we )?sent\b|"
+    r"\b(?:credit|debit|bank) card\b|\bcard (?:details|number|no\.?)\b|"
+    r"\bbank\b|\brouting\b|\biban\b|\bswift\b|\baccount (?:number|no\.?|details)\b|"
+    r"\btax (?:id|residency|resident|number|status|code|file|identification)\b|"
+    r"\b(?:tin|ein|itin)\b",
+    re.I,
+)
+_CONTACT_ESSAY = re.compile(
+    r"\b(?:phone|mobile|cell|telephone) (?:number|no\.?)\b|"
+    r"\byour (?:phone|mobile|cell|telephone|e-?mail)\b(?!\s+\w)|\be-?mail address\b|"
+    r"\b(?:home|street|mailing|postal) address\b|\bpostcode\b|\bzip(?: code)?\b",
+    re.I,
+)
+_PAY_PACKAGE = re.compile(
+    r"\b(?:compensation|salary|pay|remuneration) package\b|\bwhat package\b|"
+    r"\bpackage (?:are|do) you (?:looking|expect)",
+    re.I,
+)
+
+_REFUSE_TOPICS = (
+    "pay",
+    "work_rights",
+    "background",
+    "age",
+    "self_id",
+    "gap",
+    "signature",
+)
+_KIND_TOPIC = {
+    boost_rules.SECRET: "secret",
+    boost_rules.SELF_ID: "self_id",
+    boost_rules.LEGAL: "work_rights",
+    boost_rules.CONSENT: "acknowledgement",
+    boost_rules.SALARY: "pay",
+    boost_rules.AGE: "age",
+    boost_rules.SCREENING: "background",
+}
+
+
+def refuse_topic(question: str | None) -> str | None:
+    """What this box asks that never gets a draft (090 FR-206: "pay",
+    "work_rights", "how_heard"…; "empty", "steering"), or None. Phrases,
+    not single words (``ai_never``, FR-205). Unsure: refused."""
     from app.profile.read import private_question
 
     q = " ".join(str(question or "").split())
@@ -158,11 +218,35 @@ def refuse_reason(question: str | None) -> str | None:
         return "empty"
     if fa.steering(q):
         return "steering"
-    if never_sent(q, []) or private_question(q):
+    hit = ai_never.topic(q)
+    if hit:
+        return hit
+    if _SECRET_IDS.search(q):
+        return "secret"
+    if _PAY_PACKAGE.search(q):
+        return "pay"
+    if _CONTACT_ESSAY.search(q):
+        return "contact"
+    kind = boost_rules.private_kind(q)
+    # "Consent" by single words ("conditions", "terms") is ``ai_never``'s
+    # acknowledgement phrases now (090 FR-205).
+    if kind and kind != boost_rules.CONSENT:
+        return _KIND_TOPIC.get(kind, "private")
+    if private_question(q):
         return "private"
-    if any(p.search(q) for p in _REFUSE):
-        return "private"
+    for name, p in zip(_REFUSE_TOPICS, _REFUSE, strict=True):
+        if p.search(q):
+            return name
     return None
+
+
+def refuse_reason(question: str | None) -> str | None:
+    """Why this box never gets a draft ("private", "empty", "steering"),
+    or None. ``refuse_topic`` names what it asks."""
+    t = refuse_topic(question)
+    if t is None or t in ("empty", "steering"):
+        return t
+    return "private"
 
 
 # --------------------------------------------------------------------------- #
@@ -249,19 +333,31 @@ _OPENERS = frozenset(
         "working",
         "leading",
         "building",
+        "joining",
     ]
 )
+# 090 FR-204: "from" alone ("from Day One") and "join" (the job's own
+# company) named no employer; these words before a name do.
 _EMPLOYER_BEFORE = re.compile(
-    r"\b(?:at|joined|join|from|attended|attending|studied at|graduated from|"
-    r"worked at|worked for|work for|interned at|employed by|hired by)\s+$",
+    r"\b(?:at|joined|attended|attending|studied at|graduated from|"
+    r"worked at|worked for|work for|interned at|employed by|hired by|"
+    r"came from|coming from|moved from)\s+$",
     re.I,
 )
+# A name that ends like an organisation for sure. "Systems", "Solutions",
+# "Labs", "Group" alone are everyday words ("Distributed Systems").
 _ORG_WORD = re.compile(
     r"\b(?:university|college|institute|school|academy|inc|llc|ltd|corp|"
-    r"corporation|company|co|group|labs?|technologies|systems|solutions|"
-    r"partners|hospital|bank)\b\.?$",
+    r"corporation|gmbh|plc|hospital|bank)\b\.?$",
     re.I,
 )
+_POSSESSIVE = re.compile(r"['’]s$", re.I)
+
+
+def _base(word: str) -> str:
+    """A word as the grounding compares it: lowercase, edges trimmed, the
+    possessive off ("Socure's" → "socure", 090 FR-204)."""
+    return _POSSESSIVE.sub("", word.lower().strip(".'’-")).strip(".'’-")
 
 
 def _norm_num(n: str) -> str:
@@ -274,7 +370,7 @@ def allowed_words(*texts: str) -> tuple[set[str], set[str]]:
     numbers: set[str] = set()
     for t in texts:
         t = t or ""
-        words |= {w.lower().strip(".'’-") for w in _WORD.findall(t)}
+        words |= {_base(w) for w in _WORD.findall(t)}
         numbers |= {_norm_num(n) for n in _NUMBER.findall(t)}
     return words, numbers
 
@@ -332,7 +428,7 @@ def ungrounded(draft: str, allow: Sequence[str]) -> list[Unknown]:
     for sentence in _SENTENCES.findall(text):
         for phrase, before in _name_runs(sentence):
             if all(
-                w.lower().strip(".'’-") in words or w.lower() in _EVERYDAY_CAPS
+                _base(w) in words or w.lower() in _EVERYDAY_CAPS
                 for w in _WORD.findall(phrase)
             ):
                 continue
@@ -416,6 +512,8 @@ class DraftOut:
     offer: dict | None = None
     why: str | None = None
     cached: bool = False
+    # 090 FR-206: what a refused question asks ("pay", "how_heard"…).
+    topic: str | None = None
 
 
 def cache_key(user_id, job_id, resume_text: str, question: str) -> str:
@@ -615,8 +713,9 @@ async def draft(
     s = await essay_switch.setting(db)
     if not essay_switch.on_for_setting(s, user):
         return DraftOut(OFF, why="switch")
-    if refuse_reason(question):
-        return DraftOut(REFUSED, why="question")
+    topic = refuse_topic(question)
+    if topic:
+        return DraftOut(REFUSED, why="question", topic=topic)
     if not (s["ai"] == "on" and settings.ai_writing_on and ai_boost.is_on(user)):
         return DraftOut(OFF, why="ai")
     if saved_job_id is None:
@@ -705,7 +804,7 @@ async def draft(
         return DraftOut(LIMIT, used=used)
     await db.commit()
 
-    max_tokens = min(1500, limit // 3 + 200)
+    max_tokens = max(TOKEN_FLOOR, limit // 3 + 200)
 
     async def ask(msgs: list[dict], deadline_s: float) -> tuple[EssayReply | None, str]:
         status: dict = {}
@@ -719,6 +818,7 @@ async def draft(
             cache=False,
             status=status,
             retry_junk=False,
+            model_timeout_s=MODEL_TIMEOUT_S,
         )
         return reply, status.get("why") or "failed"
 
@@ -757,7 +857,8 @@ async def write(
     unknown: list[Unknown] = []
     text = ""
     for attempt in range(2):
-        reply, why = await ask(messages, DEADLINE_S / 2 if attempt else DEADLINE_S)
+        # 090 FR-203: the second try keeps the whole deadline.
+        reply, why = await ask(messages, DEADLINE_S)
         if reply is None:
             status = LIMIT if why == "cap" else (OFF if why == "off" else AI_FAILED)
             return Written(status, why=why, calls=attempt + 1)

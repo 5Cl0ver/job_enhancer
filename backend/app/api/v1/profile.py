@@ -407,6 +407,7 @@ async def form_answers(db: DB, user: Me, source: Source, body: FormAnswersIn) ->
                 options=i.options,
                 field_key=i.field_key,
                 widget=i.widget,
+                confirmed=i.confirmed,
             )
             for i in body.items
         ],
@@ -427,6 +428,7 @@ async def form_answers(db: DB, user: Me, source: Source, body: FormAnswersIn) ->
                 "field_key": r.field_key,
                 "created": r.created,
                 "changed": r.changed,
+                **({"confirm": True} if r.confirm else {}),
             }
             for r in results
         ]
@@ -554,6 +556,7 @@ async def resolve(request: Request, db: DB, user: Me, body: ResolveIn) -> dict:
     answers = await read.values(
         db, user.id, keys, company_key=company_key, saved_job_id=body.saved_job_id
     )
+    sites = await _sites_by_field(db, user.id, {m.field_key for m in matches})
     out = []
     for m, q, asked in zip(matches, body.questions, questions, strict=True):
         a = answers.get(m.field_key) if m.decision in _ANSWERED else None
@@ -579,9 +582,36 @@ async def resolve(request: Request, db: DB, user: Me, body: ResolveIn) -> dict:
                 "runner_up": m.runner_up,
                 "ai": m.ai,
                 "answer": _answer(a) if a else None,
+                "sites_seen": sites.get(m.field_key, []) if a else [],
             }
         )
     return {"matches": out, "ai": ai_state, "data_version": matcher.data().version}
+
+
+async def _sites_by_field(db, user_id: uuid.UUID, keys: set) -> dict[str, list[str]]:
+    """090 FR-101: per field, the sites the user's own linked wordings were
+    answered on, newest first (at most three). Hosts only, never a value."""
+    keys = {k for k in keys if k}
+    if not keys:
+        return {}
+    out: dict[str, list[str]] = {}
+    rows = sorted(
+        (
+            w
+            for w in await store.user_wordings(db, user_id)
+            if w.field_key in keys
+            and w.user_id == user_id
+            and store.trusted_link(w.linked_by)
+        ),
+        key=lambda w: w.updated_at or w.created_at,
+        reverse=True,
+    )
+    for w in rows:
+        seen = out.setdefault(w.field_key, [])
+        for site in reversed(list(w.sites_seen or [])):
+            if site and site not in seen and len(seen) < 3:
+                seen.append(site)
+    return out
 
 
 @router.post("/matcher-shadow", status_code=204)

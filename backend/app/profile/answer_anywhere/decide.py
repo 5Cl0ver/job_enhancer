@@ -70,7 +70,15 @@ def vetoes(a: Reading, b: Reading, *, same_company: bool) -> list[str]:
         why.append("company")
     if a.nums != b.nums:
         why.append("number")
-    why += [k for k in a.slots if a.slots[k] != b.slots.get(k)]
+    # 090 FR-104: office days in a named city ("...the office in New York")
+    # are still the user's office days. The place is a reason on the card
+    # (``decide``'s "office" block keeps it a card), never a veto.
+    office = a.office and b.office
+    why += [
+        k
+        for k in a.slots
+        if a.slots[k] != b.slots.get(k) and not (office and k == "place")
+    ]
     if a.names is not None and b.names is not None and a.names != b.names:
         why.append("name")
     if a.neg != b.neg or a.flip != b.flip:
@@ -226,6 +234,10 @@ def decide(
         blocks.append("stale")
     if a.heard or b.heard:
         blocks.append("how_heard")  # FR-13: the job's own source, else a card
+    if a.office or b.office:
+        blocks.append("office")  # 090 FR-104: office days are only offered
+        if a.slots.get("place") != b.slots.get("place"):
+            blocks.append("place")  # an office in another city: said on the card
     if same_form:
         blocks.append("same_form")  # two equal labels on one form never merge
     if (

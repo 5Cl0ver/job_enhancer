@@ -22,7 +22,7 @@ import { HELP } from "@/lib/help";
 import { cn } from "@/lib/utils";
 import { NO_ANSWER, appUrl, noWriteSays, send, targetTab } from "@/lib/chrome";
 import { UPDATE_TO_FILL } from "@/lib/update";
-import { pressSays } from "@/lib/press";
+import { pressSays, retryOnce } from "@/lib/press";
 import { filesLabel, type SavedJob } from "@/lib/context";
 import { useJobSuggestion } from "@/lib/suggestion";
 import { openShortcuts, useShortcut } from "@/lib/shortcut";
@@ -31,6 +31,7 @@ import { EssayDraft, useEssayOn } from "@/components/EssayDraft";
 import { HistoryHelp, UseAi } from "@/components/UseAi";
 import { QuickCards } from "@/views/QuickCards";
 import { WorkChoice, WorkChoiceLine, useWorkChoice } from "@/views/WorkChoice";
+import { JobPick } from "@/views/JobPick";
 import { Trouble } from "@/views/Trouble";
 import { SavePage } from "@/views/SavePage";
 import { TypingCard } from "@/views/Typing";
@@ -52,43 +53,99 @@ const SOURCE: Record<string, { label: string; tone: string }> = {
 export const WHY: Record<string, string> = {
   // A code the site sent, a password, a PIN… (spec 055): its note says which.
   secret: "Only you type this, on the page",
-  sensitive: "Only you answer this",
+  // 090 US6: plain words, one next step.
+  sensitive: "Private question: you answer it on the page.",
   pay_range: "Your saved pay doesn't fit this job",
   consent: "An agreement only you can tick",
   // A marketing sign-up ("Receive updates from…", 073): never filled for you.
   marketing: "A sign-up for emails: only you choose to subscribe",
-  job_history: "From your job history: yours to fill",
-  not_on_resume: "Your résumé doesn't say: yours to fill",
+  job_history: "Not on your résumé: answer once.",
+  not_on_resume: "Not on your résumé: answer once.",
   check_entry: "The site added this from its own reading: check it",
   essay: "Written answer: yours to write",
-  no_data: "Not in your profile yet",
+  no_data: "Answer once: saved to your profile.",
   no_option: "None of its choices matched",
   // A kept answer, and no choice here that means it (spec 060): its note says which answer.
   no_option_match: "None of the choices matched your saved answer",
-  rejected: "The page didn't take it",
+  rejected: "This box didn't take the answer. Pick it on the page.",
   didnt_stick: "The page emptied it after it was filled",
-  unknown: "New question",
+  unknown: "New question: answer once, it's kept.",
   other_person: "About someone else",
   too_long: "Too long for this box",
-  not_restored: "Check this on the page: Job Catcher couldn't put it back as it was",
+  not_restored: "Undo didn't stick here. Check it.",
   not_added: "Not on the site's list",
   required: "Required, still empty",
-  add_entries: "Add these on the page: Job Catcher can't add them here",
-  choose_files: "Pick whose résumé to use, above, then fill again",
+  add_entries: "Press the site's Add button once per entry, then Fill again",
+  // 090 FR-502: the row asks the job itself, and fills right after the tap.
+  choose_files: "Which job is this for? Its résumé goes here.",
+  choose_job: "Which job is this for? Your past jobs go here.",
   // The answer matcher (084 contracts section 4, D43).
-  check_match: "Filled. Please check",
-  unsure_match: "Not sure which answer this asks for",
+  check_match: "Filled from your answers. Look right?",
+  unsure_match: "Which of your answers fits?",
   confirm_sensitive: "Confirm this answer once in your profile",
-  no_answer: "You haven't answered this yet",
+  no_answer: "New question: answer once, it's kept.",
   // A past job's "Reason for leaving", "Supervisor"… (085 C): kept for that job only.
   work_follow_up: "About one of your past jobs: answer once",
   never_fill: "You fill this one",
-  new_question: "New question",
+  new_question: "New question: answer once, it's kept.",
   // The AI's state is never the user's concern (D43): it reads as a new question.
-  ai_off: "New question",
+  ai_off: "New question: answer once, it's kept.",
   // A box no driver can work yet (085 B1): a read-only calendar, a drawn spin box, a slider.
-  unknown_widget: "Job Catcher can't work this kind of box yet: fill it on the page",
+  unknown_widget: "Fill this one on the page.",
 };
+
+const cutWords = (s: string, n = 28) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/** What a "Use '<value>'" press says (090 FR-302, FR-604). */
+export const SAVED_SAYS = {
+  done: "In.",
+  failed: (v: string) => `This box didn't take '${cutWords(v)}'. Pick it on the page.`,
+};
+
+/**
+ * "Use '<value>'" (090 FR-301/302): the saved answer, fitted to the box's
+ * choices by the page, with what happened said: busy, "In.", or the
+ * failure line with Show me in its place.
+ */
+export function UseSaved({ need }: { need: FillNeed }) {
+  const { tab } = usePanel();
+  const [state, setState] = React.useState<"idle" | "busy" | "done" | "failed">("idle");
+  const value = need.saved || "";
+  if (!value || tab.id == null) return null;
+  const show = () => void send({ type: "fillAction", tabId: tab.id, frameId: need.frameId, action: "show", id: need.id });
+  if (state === "done") {
+    return (
+      <span className="self-center text-xs text-done" data-testid="saved-in">
+        {SAVED_SAYS.done}
+      </span>
+    );
+  }
+  if (state === "failed") {
+    return (
+      <span className="flex items-center gap-1.5" data-testid="saved-failed">
+        <span className="text-xs text-destructive">{SAVED_SAYS.failed(value)}</span>
+        <Button variant="outline" size="sm" onClick={show}>
+          Show me
+        </Button>
+      </span>
+    );
+  }
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      busy={state === "busy"}
+      data-testid="saved-use"
+      onClick={async () => {
+        setState("busy");
+        const r = (await send({ type: "fillAction", tabId: tab.id, frameId: need.frameId, action: "useText", id: need.id, value })) as { ok?: boolean } | null;
+        setState(r?.ok ? "done" : "failed");
+      }}
+    >
+      Use '{cutWords(value)}'
+    </Button>
+  );
+}
 
 /** "Which is this?" (084): the last choice, which leaves the box for the user's own answer. */
 export const SOMETHING_ELSE = "Something else";
@@ -242,6 +299,8 @@ export function Apply({
     let r = null as Pressed;
     try {
       r = (await send({ type: "pressAutofill", tabId: tab.id, ...(withJob ? { withJob } : {}) })) as Pressed;
+      // Didn't start (no answer, a failure, the page moved): once more by itself (090 US6).
+      if (retryOnce(r)) r = (await send({ type: "pressAutofill", tabId: tab.id, ...(withJob ? { withJob } : {}) })) as Pressed;
     } finally {
       // Never a button left on "Filling…" by a press that went wrong.
       ownFillAt.current = Date.now();
@@ -493,7 +552,7 @@ export function Apply({
             <Section title="Need you" count={needYou.length} dot="bg-needs" open={isOpen("need")} onToggle={() => toggle("need")}>
               <HistoryHelp key={`${tab.id}|${tab.url}`} needs={needYou} tabId={tab.id ?? undefined} />
               {needsFirst(needYou).map((n) => (
-                <NeedRow key={`${n.frameId}:${n.id}`} need={n} letterJob={fillJob} again={again} onLetter={fillJob ? () => onWrite(fillJob.job_listing_id, true) : undefined} />
+                <NeedRow key={`${n.frameId}:${n.id}`} need={n} letterJob={fillJob} again={again} onLetter={fillJob ? () => onWrite(fillJob.job_listing_id, true) : undefined} onFill={() => void autofill(null)} />
               ))}
             </Section>
           )}
@@ -1505,7 +1564,7 @@ function CheckRow({ item }: { item: FillCheck }) {
           {/* Nothing in the profile for it (an old draft's extension, spec 056): why, and no "Use mine". */}
           <p className="break-words text-xs text-muted-foreground">{item.want ? `Your profile says ${item.want}` : item.note || "Not in your profile"}</p>
           {item.readonly && <p className="break-words text-xs text-muted-foreground">To change it, use Edit on the page.</p>}
-          {failed && <p className="text-xs text-destructive">The page didn't take it. Change it on the page.</p>}
+          {failed && <p className="text-xs text-destructive">This box didn't take it. Change it on the page.</p>}
         </div>
         {!item.readonly && (
           <>
@@ -1541,7 +1600,7 @@ function CheckRow({ item }: { item: FillCheck }) {
  * opens Write on "Myself" for THAT job (`onLetter`, spec 041); with no job
  * it's only a file to upload.
  */
-function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: FillNeed; letterJob?: SavedJob | null; again?: string; onLetter?: () => void }) {
+function NeedRow({ need, letterJob, again = "Fill again", onLetter, onFill }: { need: FillNeed; letterJob?: SavedJob | null; again?: string; onLetter?: () => void; onFill?: () => void }) {
   const act = useAction();
   const { tab } = usePanel();
   const [editing, setEditing] = React.useState(false);
@@ -1563,7 +1622,9 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
   // (`only_you`: a self-identification box, answered on the page — its choices are listed, spec 060.)
   // (The answer matcher's own rows, 084: an unsure one is answered by "Which is this?", a
   // sensitive one in the profile, a never-filled one only on the page.)
-  const canAnswer = !addable && !unsure && !need.only_you && !["secret", "sensitive", "consent", "essay", "check_entry", "add_entries", "never_fill", "confirm_sensitive"].includes(need.reason) && need.kind !== "file";
+  // 090 FR-502: a row held for the job's résumé asks the job right here.
+  const picksJob = need.reason === "choose_job" || need.reason === "choose_files";
+  const canAnswer = !addable && !unsure && !picksJob && !need.only_you && !["secret", "sensitive", "consent", "essay", "check_entry", "add_entries", "never_fill", "confirm_sensitive"].includes(need.reason) && need.kind !== "file";
   // A cover-letter box and no letter for this fill's job: write one (no AI),
   // then fill again. The job has one now (or it didn't load): fill again.
   const letterBox = need.kind === "file" && need.reason === "no_data" && need.key === "cover_letter_file" && !!letterJob;
@@ -1582,8 +1643,8 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
           {/* The whole question, wrapped: two alike ones are told apart. A tap jumps to its box. */}
           <JumpLabel text={need.label} onJump={() => act(need.frameId, "show", need.id)} className="font-medium" />
           <p className="text-xs text-muted-foreground">
-            {need.reason === "choose_files"
-              ? WHY.choose_files
+            {picksJob
+              ? WHY[need.reason]
               : letter
                 ? "No cover letter for this job yet"
                 : letterReady
@@ -1611,11 +1672,7 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
         <Button variant="ghost" size="icon-sm" aria-label={`Show ${need.label} on the page`} title="Show on the page" onClick={() => act(need.frameId, "show", need.id)}>
           <LocateFixed />
         </Button>
-        {need.saved && (
-          <Button variant="outline" size="sm" onClick={() => act(need.frameId, "useText", need.id, need.saved)}>
-            Use saved answer
-          </Button>
-        )}
+        {need.saved && <UseSaved need={need} />}
         {canAnswer && !tap && (
           <Button variant="outline" size="sm" onClick={() => setEditing((v) => !v)}>
             Answer
@@ -1636,12 +1693,22 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
             Write one
           </Button>
         )}
+        {need.reason === "add_entries" && onFill && (
+          <Button variant="outline" size="sm" onClick={onFill}>
+            {again}
+          </Button>
+        )}
         {addable && (
           <Button variant="outline" size="sm" aria-expanded={adding} onClick={() => setAdding((v) => !v)}>
             Add to profile
           </Button>
         )}
       </div>
+      {picksJob && onFill && (
+        <div className="pt-1.5">
+          <JobPick action="Fill my jobs here" onDone={() => onFill()} />
+        </div>
+      )}
       {adding && (
         <>
           <Editor
@@ -1748,6 +1815,8 @@ function Learned() {
   const [busy, setBusy] = React.useState(false);
   const [note, setNote] = React.useState("");
   if (!tab.id || (!profileKeys.length && !careerKeys.length && !note)) return null;
+  // Only first answers (nothing in the profile yet, 090 FR-108): "Save for next time?".
+  const firstOnly = !profileKeys.length && careerKeys.length > 0 && careerKeys.every((k) => career[k].first);
   const rows = [
     ...profileKeys.map((k) => ({ id: k, label: PROFILE_LABELS[k] || k, value: profile[k], asked: "" })),
     // The page's own question under the field's name (085-E round 3): "Security clearance" alone hid an "eligible to obtain" Yes.
@@ -1767,8 +1836,8 @@ function Learned() {
       {note && <Alert tone="success">{note}</Alert>}
       {rows.length > 0 && (
         <Card className="flex flex-col gap-2.5">
-          <SectionTitle className="text-sm">Update your profile?</SectionTitle>
-          <Muted>You typed these; your profile doesn't have them yet (or has them differently).</Muted>
+          <SectionTitle className="text-sm">{firstOnly ? "Save for next time?" : "Update your profile?"}</SectionTitle>
+          <Muted>{firstOnly ? "Saved, it fills by itself on every site. AI never sees it." : "You typed these; your profile doesn't have them yet (or has them differently)."}</Muted>
           <ul className="flex flex-col gap-1.5">
             {rows.map((row) => (
               <li key={row.id}>
@@ -1788,7 +1857,7 @@ function Learned() {
           </ul>
           <div className="flex gap-2">
             <Button onClick={saveProfile} busy={busy} className="flex-1">
-              Save to my profile
+              {firstOnly ? "Save for next time" : "Save to my profile"}
             </Button>
             <Button variant="ghost" onClick={() => send({ type: "dismissPending", tabId: tab.id, kind: "profile" })}>
               Not now

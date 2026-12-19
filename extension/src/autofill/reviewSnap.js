@@ -67,6 +67,8 @@ export function reviewBoxes(fields, deps) {
       })() : {}),
       changed,
       unsure: !!entry?.unsure || emptied,
+      // 090 FR-605: why it's to check, said on its row (never a bare "Not sure").
+      ...(entry?.unsure && typeof entry.check_note === "string" && entry.check_note ? { check_note: clean(entry.check_note, 160) } : {}),
       flag: !!entry?.flag,
       mask,
       ...(f.hints?.type === "password" ? { inputType: "password" } : {}),

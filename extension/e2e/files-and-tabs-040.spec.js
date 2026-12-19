@@ -235,7 +235,7 @@ test("a job with its own files: the next step's résumé box waits for the user'
   await expect(np.locator("#last")).toHaveValue(/./, { timeout: 15000 });
   await np.waitForTimeout(1500);
   expect(await fileName(np, "resume")).toBe("");
-  await expect(panel.getByText("Pick whose résumé to use, above, then fill again")).toBeVisible({ timeout: 10000 });
+  await expect(panel.getByText("Which job is this for? Its résumé goes here.").first()).toBeVisible({ timeout: 10000 });
   // The user picks: the job's résumé goes in.
   await fillWith(panel).click();
   await expect.poll(() => fileName(np, "resume"), { timeout: 15000 }).toBe("Sam_Rivera_IT_Analyst.pdf");
