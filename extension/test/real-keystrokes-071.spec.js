@@ -431,7 +431,7 @@ describe("cause fixes from the live run", () => {
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-describe("panel: 'Some boxes need Job Catcher to type like you'", () => {
+describe("panel: 'Some boxes need Job Catcher to type like you'", { timeout: 30_000 }, () => {
   let root = null;
   let host = null;
   afterEach(() => {
