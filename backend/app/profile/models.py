@@ -156,7 +156,7 @@ class ProfileAnswer(Base):
         DateTime(timezone=True), nullable=True
     )
     # import_clash, unconfirmed_sensitive, no_match, stale
-    needs_look: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    needs_look: Mapped[str | None] = mapped_column(String(32), nullable=True)
     options: Mapped[list | None] = mapped_column(JSON, nullable=True)
     widget: Mapped[str | None] = mapped_column(String(20), nullable=True)
     use_count: Mapped[int] = mapped_column(

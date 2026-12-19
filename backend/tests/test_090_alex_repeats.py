@@ -89,6 +89,20 @@ REPEATS = [
     ("How many days a week can you come into our office?", "text", [], "card"),
     ("How many days per week could you work from the office?", "text", [], "card"),
     ("How many days per week can you be in the office?", "text", [], "card"),
+    # The local Postgres run (Vercel's wording): an office that names its
+    # city is still the user's office days, offered as a card.
+    (
+        "How many days per week could you work from the office in New York?",
+        "text",
+        [],
+        "card",
+    ),
+    (
+        "How many days per week can you be in our San Francisco office?",
+        "text",
+        [],
+        "card",
+    ),
     # Salary (Weston, Turner Mining)
     ("What are your salary expectations?", "text", [], "fill"),
     ("Desired Pay", "text", [], "fill"),
@@ -309,3 +323,34 @@ def test_social_media_choice_is_not_private():
 )
 def test_private_still_private(wording, choices):
     assert svc.private_wording(wording, choices)
+
+
+# ── The local Postgres run: an office in a named city (090 FR-104) ───────
+def test_office_days_in_a_named_city_is_a_card_never_a_fill():
+    """A place names the office, not a different question: the place
+    difference is a reason on the card, never a veto, and never a fill."""
+    import app.models  # noqa: F401  (the models, before the readers)
+    from app.profile.answer_anywhere import decide, read
+
+    a = read.reading(
+        "How many days per week are you able to work in the office?", "text"
+    )
+    for q in (
+        "How many days per week could you work from the office in New York?",
+        "How many days per week can you be in our San Francisco office?",
+    ):
+        v = decide.decide(a, read.reading(q, "text"))
+        assert v.outcome == "card", (q, v)
+        assert "office" in v.why and "place" in v.why, v.why
+
+
+def test_a_place_still_vetoes_outside_office_days():
+    """Elsewhere a different place is still a different question."""
+    import app.models  # noqa: F401
+    from app.profile.answer_anywhere import decide, read
+
+    a = read.reading("Are you willing to relocate to New York?", "radio", ("Yes", "No"))
+    b = read.reading(
+        "Are you willing to relocate to San Francisco?", "radio", ("Yes", "No")
+    )
+    assert decide.decide(a, b).outcome == "none"

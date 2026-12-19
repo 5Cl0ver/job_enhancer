@@ -91,8 +91,8 @@ _ASKS_WHO = re.compile(r"\bwho\b|\bname\b|\bemail\b", re.I)
 # Days in the office, on site or hybrid: the user's own (a card at most, 090
 # FR-104), never tied to the job that first asked.
 _OFFICE_DAYS = re.compile(
-    r"\b(?:days?|times?)\b[^?]{0,40}\b(?:office|on[- ]?site|in[- ]person|hybrid)\b|"
-    r"\b(?:office|on[- ]?site|in[- ]person|hybrid)\b[^?]{0,40}\bdays?\b",
+    r"\b(?:days?|times?)\b[^?]{0,60}\b(?:office|on[- ]?site|in[- ]person|hybrid)\b|"
+    r"\b(?:office|on[- ]?site|in[- ]person|hybrid)\b[^?]{0,60}\bdays?\b",
     re.I,
 )
 _PLACEHOLDER = "<company>"
