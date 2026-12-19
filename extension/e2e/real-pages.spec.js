@@ -24,6 +24,29 @@ const UPDATE_084 = process.env.MATCHER_BASELINE === "update";
 /** A page's legacy result as baseline.json keeps it (no `matcher_on`). */
 const legacyOf = ({ press, boxes }) => ({ press, boxes });
 
+// The applicant's start is "2 weeks" from today: on a day when that date
+// reads both ways (2 January / 1 February), a box that doesn't say its format
+// is rightly left ("date_order", widgets.js pickerAnswer). That is the
+// calendar, not a change: such a box counts as the baseline's fill on those
+// days only (CI on 2026-12-19 failed Ashby's start date this way).
+const NOTICE_DAY = new Date(Date.now() + 14 * 86_400_000);
+const NOTICE_SWAPS = NOTICE_DAY.getDate() <= 12 && NOTICE_DAY.getDate() !== NOTICE_DAY.getMonth() + 1;
+const KEPT = existsSync(BASELINE) ? JSON.parse(readFileSync(BASELINE, "utf8")) : {};
+function calendarFair(name, out) {
+  const base = KEPT[name]?.boxes;
+  if (!NOTICE_SWAPS || UPDATE || !base || !/^filled \d+, left \d+$/.test(out.press)) return out;
+  let moved = 0;
+  const boxes = out.boxes.map((line, i) => {
+    const cut = line.lastIndexOf(" | ");
+    if (line.slice(cut + 3) !== "left for you (date_order)" || base[i] !== `${line.slice(0, cut)} | filled (profile)`) return line;
+    moved++;
+    return base[i];
+  });
+  if (!moved) return out;
+  const [, f, l] = /^filled (\d+), left (\d+)$/.exec(out.press);
+  return { press: `filled ${Number(f) + moved}, left ${Number(l) - moved}`, boxes };
+}
+
 let api;
 let ext;
 
@@ -55,7 +78,7 @@ async function replay(real, then = null) {
     const tabId = await ext.tabIdOf(page);
     const { report } = await ext.bg({ type: "scanReport", tabId });
     if (then) await then(page, tabId);
-    return { press: res.ok ? `filled ${res.filled}, left ${res.need}` : `no fill: ${res.problem || "?"}`, boxes: boxLines(report) };
+    return calendarFair(real.name, { press: res.ok ? `filled ${res.filled}, left ${res.need}` : `no fill: ${res.problem || "?"}`, boxes: boxLines(report) });
   } finally {
     await page.close();
     await undo();
