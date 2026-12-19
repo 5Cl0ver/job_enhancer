@@ -82,12 +82,15 @@ MAX_FACTS = 8
 DEFAULT_LIMIT = 1500
 MAX_LIMIT = 10_000
 # 090 FR-203: a reasoning model needs room; the second try keeps all of it.
-DEADLINE_S = 35.0
+# 42 s (the local real-key run: an essay took the reasoning model over 30 s),
+# inside Job Catcher's own 45 s wait (background/essayDraft.js).
+DEADLINE_S = 42.0
 # 090 FR-202: a reasoning model thinks first; too few tokens answer nothing.
 TOKEN_FLOOR = 3000
 # Each model's own limit: a thinking model writing an essay takes longer than
-# ``ai_boost.TIMEOUT_S`` (a real-key check, 090 T207).
-MODEL_TIMEOUT_S = 30.0
+# ``ai_boost.TIMEOUT_S`` (a real-key check, 090 T207; 40 s after the local
+# real-key run). A model that times out is skipped for 10 minutes after.
+MODEL_TIMEOUT_S = 40.0
 ADD = "[add your example]"
 COMPANY = "<company>"
 TITLE = "<job title>"

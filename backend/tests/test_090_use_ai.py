@@ -108,7 +108,12 @@ def test_made_up_employer_still_fails(draft, name):
 # ── T203 (FR-203): deadlines ─────────────────────────────────────────────
 def test_deadlines_and_floors():
     assert ai_answer.DEADLINE_S == 25.0
-    assert ed.DEADLINE_S == 35.0
+    # The local real-key run (Alex): the reasoning model needed more than
+    # 30 s for an essay, so 30 s per model and 35 s in all wrote nothing.
+    # The essay now has 42 s, its one model 40 s, inside Job Catcher's own
+    # 45 s wait (extension/src/background/essayDraft.js DEADLINE_MS).
+    assert ed.DEADLINE_S == 42.0
+    assert 40.0 <= ed.MODEL_TIMEOUT_S <= ed.DEADLINE_S
     assert ai_answer.TOKEN_FLOOR >= 1500
     assert ed.TOKEN_FLOOR >= 3000
 
@@ -226,3 +231,20 @@ async def test_empty_reply_cut_for_length_goes_to_next_model(
     answer, model, _ = await _ask(db_session, fake, monkeypatch)
     assert answer is not None and model == "vendor/two"
     assert fake.models == ["vendor/one", "vendor/two"]
+
+
+def test_essay_deadline_fits_job_catchers_wait():
+    """The app answers before Job Catcher stops waiting (a margin for the
+    network), so a slow draft is a draft, never a silent abort."""
+    import re
+    from pathlib import Path
+
+    js = (
+        Path(__file__).resolve().parents[2]
+        / "extension"
+        / "src"
+        / "background"
+        / "essayDraft.js"
+    ).read_text(encoding="utf-8")
+    wait_ms = int(re.search(r"DEADLINE_MS = ([\d_]+)", js).group(1).replace("_", ""))
+    assert wait_ms / 1000 >= ed.DEADLINE_S + 2
