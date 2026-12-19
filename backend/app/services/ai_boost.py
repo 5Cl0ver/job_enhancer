@@ -783,8 +783,16 @@ async def ask(
             except TimeoutError:
                 # Past the deadline: a model may still have answered (and
                 # been paid), so nothing is given back. The model it was
-                # waiting on is skipped for a while (090 FR-201).
-                mark_slow(tried.get("current"))
+                # waiting on is skipped for a while (090 FR-201), but only
+                # when it had a fair go: the first one tried, or one that
+                # used its whole own limit. A model the deadline starved
+                # after another one's wait is not slow; marking it too left
+                # every model "slow", and the dead first one was asked
+                # first again on every call (the local real-key run).
+                limit = TIMEOUT_S if model_timeout_s is None else model_timeout_s
+                ran = time.monotonic() - tried.get("current_at", started)
+                if tried.get("current_n", 1) <= 1 or ran >= limit:
+                    mark_slow(tried.get("current"))
                 logger.info("Smart boost %s: past its %ss deadline", helper, deadline_s)
                 why["why"] = "timeout"
                 return None
@@ -874,7 +882,9 @@ async def _ask_models(
             break
         seen["sent"] = True
         seen["current"] = model
+        seen["current_n"] = seen.get("current_n", 0) + 1
         t0 = time.monotonic()
+        seen["current_at"] = t0
         try:
             text = await post_chat(
                 model,

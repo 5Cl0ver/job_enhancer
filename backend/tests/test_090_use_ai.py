@@ -248,3 +248,59 @@ def test_essay_deadline_fits_job_catchers_wait():
     ).read_text(encoding="utf-8")
     wait_ms = int(re.search(r"DEADLINE_MS = ([\d_]+)", js).group(1).replace("_", ""))
     assert wait_ms / 1000 >= ed.DEADLINE_S + 2
+
+
+# ── The local real-key run: a starved model is not "slow" ────────────────
+class Hanging:
+    """Model one never answers inside its own limit; model two answers in
+    0.2 s, more than the deadline leaves it after model one's wait."""
+
+    def __init__(self):
+        self.models: list[str] = []
+
+    async def handler(self, request: httpx.Request) -> httpx.Response:
+        import asyncio
+
+        model = json.loads(request.content)["model"]
+        self.models.append(model)
+        await asyncio.sleep(5 if model == "vendor/one" else 0.2)
+        msg = {"role": "assistant", "content": json.dumps({"text": "Hello"})}
+        return httpx.Response(
+            200, json={"choices": [{"message": msg, "finish_reason": "stop"}]}
+        )
+
+
+@pytest.mark.asyncio
+async def test_model_starved_by_the_deadline_is_tried_first_next_time(
+    db_session, test_user, two_models, monkeypatch
+):
+    """Model one times out on its own limit (slow, skipped for a while).
+    Model two then gets only what the deadline leaves and is cut off: it was
+    never slow, so the next call asks it first, not model one again (the
+    local run asked the dead model first on every essay)."""
+    test_user.smart_boost = True
+    await db_session.commit()
+    fake = Hanging()
+    monkeypatch.setattr(ai_boost, "_transport", httpx.MockTransport(fake.handler))
+
+    async def go():
+        status: dict = {}
+        out = await ai_boost.ask(
+            test_user,
+            "ai_answer",
+            [{"role": "user", "content": "q"}],
+            ai_answer.AnswerReply,
+            cache=False,
+            deadline_s=0.4,
+            model_timeout_s=0.3,
+            status=status,
+        )
+        return out, status["why"]
+
+    out, why = await go()
+    assert out is None and why == "timeout"
+    assert fake.models == ["vendor/one", "vendor/two"]
+    fake.models.clear()
+    out, why = await go()
+    assert fake.models[0] == "vendor/two"
+    assert out is not None and why == "ok"
