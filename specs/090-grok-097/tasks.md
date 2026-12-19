@@ -152,3 +152,16 @@ Rules for every task:
   - **Proof:** 0 wrong fills (SC-1). The carry-over count is compared to Grok's 12/25.
 - [ ] T604 PR, review, checks, merge. Check main's CI and `/health` on Render after the deploy.
   - **090 build:** NOT DONE here (no PR yet, as asked).
+
+## Phase 7: The local end-to-end run (before the PR)
+
+A normal, non-admin LOCAL account ("Alex", created before 088 and moved by
+apply_pending's own path) on the local Postgres backend and the real build.
+Never production. Each item: seen failing first, a test, then the fix.
+
+- [X] T701 `needs_look = "unconfirmed_sensitive"` (21 characters) did not fit `String(20)` on Postgres: a typed work-rights or citizenship answer answered 500 and its whole form-answers batch was lost. Widened to 32 (`m090a1b2c3d4`, width only). `tests/conftest.py` now checks every flush in every test against its column's length.
+- [X] T702 "How many days per week could you work from the office in New York?" was vetoed by the place slot. For office days the place is a reason on the card, never a veto (and never a fill); `office_days` reads up to 60 characters.
+- [X] T703 Essays with the real key: the reasoning model needed over 30 s. 42 s in all, 40 s for one model, inside Job Catcher's 45 s wait; the panel's waiting line says up to 45 s.
+- [X] T704 Smart boost asked the dead first model on every call: the daily check marked the working reasoning model "failing" (cut off thinking on "Say OK." in 16 tokens), and a model the deadline starved was marked slow. Both fixed; a slow model is never first.
+- [X] T705 "Are you a Singapore citizen?" was filled Yes for a U.S. citizen with no country on the profile (recorded Lever page). With one country named and none saved, only the United States is sure.
+- [ ] T706 Needs the tester to confirm (no recording of these with Alex's data): Anova BambooHR education and State, Breezy Add Position / Add Education, SmartRecruiters résumé upload and City, "It's this one" on SBT Global / Weston.
