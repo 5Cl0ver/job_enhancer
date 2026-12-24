@@ -21,11 +21,13 @@ from sqlalchemy.orm import defer
 from app.models.application_profile import ApplicationProfile
 from app.models.custom_answer import CustomAnswer
 from app.models.resume import Resume
+from app.models.ssn_events import ssn_removed
 from app.models.taught_field import TaughtField
 from app.schemas.user import ApplicationProfileSchema
 from app.services.effective_settings import years_from_history
 from app.services.resume_reader import has_page_break_words
 from app.services.secret_answers import is_secret_answer
+from app.services.ssn_guard import is_ssn_value
 
 BUNDLE_SHAPE = "060"
 
@@ -84,6 +86,12 @@ async def bundle_version(db: AsyncSession, user_id: uuid.UUID, email: str) -> st
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 
+def _no_ssn(profile: dict) -> dict:
+    """The profile without any value shaped like a Social Security number
+    (spec 092): such a field goes out empty, never filled anywhere."""
+    return {k: (None if is_ssn_value(v) else v) for k, v in profile.items()}
+
+
 async def build_bundle(db: AsyncSession, user_id: uuid.UUID, email: str) -> dict:
     profile = await db.scalar(
         select(ApplicationProfile).where(ApplicationProfile.user_id == user_id)
@@ -119,11 +127,13 @@ async def build_bundle(db: AsyncSession, user_id: uuid.UUID, email: str) -> dict
         "changed": True,
         "version": await bundle_version(db, user_id, email),
         "email": email,
-        "profile": (
-            ApplicationProfileSchema.model_validate(profile)
-            if profile is not None
-            else ApplicationProfileSchema()
-        ).model_dump(),
+        "profile": _no_ssn(
+            (
+                ApplicationProfileSchema.model_validate(profile)
+                if profile is not None
+                else ApplicationProfileSchema()
+            ).model_dump()
+        ),
         "answers": [
             {
                 "question_key": a.question_key,
@@ -142,8 +152,11 @@ async def build_bundle(db: AsyncSession, user_id: uuid.UUID, email: str) -> dict
             for a in answers
             # Never a one-time code, password, PIN, card or SSN, even one an
             # older Job Catcher stored (spec 055): never filled again.
+            # Nor a Social Security number, whatever its box was called
+            # (spec 092: refused by the answer's own shape).
             if not _junk(a.answer)
-            and not is_secret_answer(a.question_key, a.question_text)
+            and not ssn_removed(a)
+            and not is_secret_answer(a.question_key, a.question_text, a.answer)
         ],
         # Boxes the user pointed at and taught (spec 017), per site.
         "taught": [
@@ -159,6 +172,8 @@ async def build_bundle(db: AsyncSession, user_id: uuid.UUID, email: str) -> dict
             }
             for t in taught
             if not _junk(t.answer)
+            and not ssn_removed(t)
+            and not is_ssn_value(t.answer, (t.fingerprint or {}).get("label"))
         ],
         # Job Catcher already turned this account's one-site answers into
         # answers for every site (spec 020): never again.

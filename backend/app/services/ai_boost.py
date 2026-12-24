@@ -51,6 +51,7 @@ from app.models.application_profile import ApplicationProfile
 from app.models.usage import AppSetting
 from app.models.user import User
 from app.services import ai_bucket, allowance
+from app.services.ssn_guard import scrub_deep, scrub_ssn
 
 logger = logging.getLogger(__name__)
 
@@ -224,7 +225,7 @@ def strip_pii(text: str, names: Iterable[str] = (), private: Iterable[str] = ())
     out = _LINK.sub(link, out)
     out = _BARE_PROFILE.sub("[link]", out)
     out = _EMAIL.sub("[email]", out)
-    out = _SSN.sub("[id]", out)
+    out = scrub_ssn(_SSN.sub("[id]", out), "[id]")  # every shape (spec 092)
     out = _BIRTH.sub("[birth date]", out)
     out = _PO_BOX.sub("[address]", out)
     for street in (_STREET_FIRST, _STREET_LAST, _STREET_PROPER, _STREET):
@@ -453,6 +454,10 @@ async def post_chat(
     for both); every other request is byte for byte what it was."""
     limit = TIMEOUT_S if timeout_s is None else timeout_s
     whole = TIMEOUT_S + 1 if timeout_s is None else timeout_s
+    # Spec 092, the last line before the wire: nothing shaped like a Social
+    # Security number ever leaves for the AI, whichever helper built the
+    # messages and whatever it took out itself. Always on.
+    messages = scrub_deep(messages, "[id]")
     body: dict[str, Any] = {
         "model": model,
         "messages": messages,

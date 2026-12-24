@@ -496,7 +496,10 @@ async def test_a_secret_taught_box_never_stops_the_import(db_session, test_user)
     db_session.add(_ca(test_user, "@how_heard", "How did you hear?", "LinkedIn", at=T0))
     await db_session.flush()
     run = await migrate.run_user(db_session, test_user, "apply")
-    assert run.error is None and run.counts["skipped_secret"] == 1
+    # Spec 092: a Social Security number never reaches the table at all, so
+    # the import has nothing to skip.
+    assert run.error is None and run.counts["skipped_secret"] == 0
+    assert (await db_session.scalars(select(TaughtField))).all() == []
     assert (await read.values(db_session, test_user.id, ["app.how_heard"]))[
         "app.how_heard"
     ].value == "LinkedIn"

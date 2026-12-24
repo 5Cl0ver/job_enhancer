@@ -15,6 +15,7 @@ from app.models.apply import ProfileFact
 from app.profile import legacy as profile_legacy
 from app.profile import switch as profile_switch
 from app.services.actions.base import ActionIn, Ctx, action, out, parse_id
+from app.services.ssn_guard import is_ssn_value
 
 MAX_FACTS = 300
 
@@ -26,6 +27,16 @@ def _plain(text: str) -> str:
 
 def _change(question: str, old: str, new: str) -> str:
     return f'Change "{_plain(question)}" from "{_plain(old)}" to "{_plain(new)}"'
+
+
+def _never_an_ssn(answer: str, question: str | None = None) -> None:
+    """Spec 092: a Social Security number is never kept as a fact, and never
+    waits for an OK either (refused before anything is stored)."""
+    if is_ssn_value(answer, question):
+        raise HTTPException(
+            status_code=422,
+            detail="That looks like a Social Security number. It is never kept.",
+        )
 
 
 class AddFactIn(ActionIn):
@@ -51,6 +62,7 @@ async def _same_in_store(ctx: Ctx, question: str) -> dict | None:
 
 
 async def _add_summary(ctx: Ctx, data: AddFactIn) -> str:
+    _never_an_ssn(data.answer, data.question)
     if await profile_switch.uses_store(ctx.db, ctx.user):
         row = await _same_in_store(ctx, data.question)
         if row is not None:
@@ -65,6 +77,7 @@ async def _add_summary(ctx: Ctx, data: AddFactIn) -> str:
 @action("add_fact", AddFactIn, needs_confirm=True, summary=_add_summary)
 async def add_fact(ctx: Ctx, data: AddFactIn) -> dict:
     """A new fact; the same question again changes its answer instead."""
+    _never_an_ssn(data.answer, data.question)
     if await profile_switch.uses_store(ctx.db, ctx.user):
         # Spec 083, W10: an answer in the store, confirmed (the user OKed
         # it in the app). No fact cap: the store holds them.
@@ -137,17 +150,22 @@ async def _store_fact(ctx: Ctx, fact_id: str) -> dict:
 
 
 async def _edit_summary(ctx: Ctx, data: EditFactIn) -> str:
+    _never_an_ssn(data.answer)
     if await profile_switch.uses_store(ctx.db, ctx.user):
         row = await _store_fact(ctx, data.fact_id)
+        _never_an_ssn(data.answer, row["question"])
         return _change(row["question"], row["answer"], data.answer)
     fact = await _own_fact(ctx, data.fact_id)
+    _never_an_ssn(data.answer, fact.question)
     return _change(fact.question, fact.answer, data.answer)
 
 
 @action("edit_fact", EditFactIn, needs_confirm=True, summary=_edit_summary)
 async def edit_fact(ctx: Ctx, data: EditFactIn) -> dict:
+    _never_an_ssn(data.answer)
     if await profile_switch.uses_store(ctx.db, ctx.user):  # spec 083, W11
         row = await _store_fact(ctx, data.fact_id)
+        _never_an_ssn(data.answer, row["question"])
         await profile_legacy.edit_fact(ctx.db, ctx.user_id, row["id"], data.answer)
         await ctx.db.flush()
         return out(

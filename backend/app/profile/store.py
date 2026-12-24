@@ -14,6 +14,11 @@ the store's own rules (contracts 1.2, research D14 and D15):
 
 Type checks, scopes and secrets are ``write.py``'s job. Functions only
 flush; the caller owns the commit.
+
+One rule is the store's own too (spec 092): a Social Security number is
+never written (``save_answer`` raises ``Refused``, history keeps a blank)
+and never read back (``user_answers`` and ``get_answer`` leave such a row
+out), whatever the caller checked.
 """
 
 import base64
@@ -24,6 +29,7 @@ from typing import Any
 
 from sqlalchemy import delete, select
 
+from app.models.ssn_events import ssn_removed
 from app.profile.clean import clean_question
 from app.profile.models import (
     ProfileAnswer,
@@ -31,6 +37,7 @@ from app.profile.models import (
     ProfileCustomField,
     ProfileWording,
 )
+from app.services.ssn_guard import is_ssn_value
 
 HISTORY_KEPT = 50
 SITES_KEPT = 20
@@ -73,6 +80,34 @@ def now() -> datetime:
     return datetime.now(UTC)
 
 
+class Refused(Exception):
+    """An answer the store never keeps (spec 092: a Social Security number)."""
+
+
+def _words(answer: ProfileAnswer, labels: dict[str, str] | None = None) -> list:
+    """What an answer's box said: its old keys and its custom field's label
+    (never the field key: "id.first_name" is not an ID box)."""
+    return [*(answer.legacy_keys or []), (labels or {}).get(answer.field_key)]
+
+
+def holds_ssn(answer: ProfileAnswer, labels: dict[str, str] | None = None) -> bool:
+    """A stored answer that is a Social Security number (or was, and came
+    back blank): never handed to any reader."""
+    if ssn_removed(answer):
+        return True
+    words = _words(answer, labels)
+    return is_ssn_value(answer.value, *words) or is_ssn_value(answer.value_text, *words)
+
+
+async def _labels(db, user_id: uuid.UUID) -> dict[str, str]:
+    rows = await db.execute(
+        select(ProfileCustomField.key, ProfileCustomField.label).where(
+            ProfileCustomField.user_id == user_id
+        )
+    )
+    return {key: label for key, label in rows.all()}
+
+
 @dataclass(frozen=True)
 class AnswerChange:
     answer: ProfileAnswer
@@ -89,7 +124,38 @@ async def get_answer(
     *,
     company_key: str | None = None,
 ) -> ProfileAnswer | None:
-    """The everywhere answer, or with ``company_key`` that job's answer."""
+    """The everywhere answer, or with ``company_key`` that job's answer.
+    Never one that holds a Social Security number (spec 092)."""
+    a = await _answer_row(db, user_id, field_key, company_key=company_key)
+    if a is None or a.value is None:
+        return a
+    if holds_ssn(a, await _label_of(db, user_id, field_key)):
+        return None
+    return a
+
+
+async def _label_of(db, user_id: uuid.UUID, field_key: str) -> dict[str, str]:
+    """A custom field's label, as ``holds_ssn`` wants it ({} for a catalog
+    field: its key says what it is)."""
+    if not field_key.startswith("custom."):
+        return {}
+    label = await db.scalar(
+        select(ProfileCustomField.label).where(
+            ProfileCustomField.user_id == user_id,
+            ProfileCustomField.key == field_key,
+        )
+    )
+    return {field_key: label} if label else {}
+
+
+async def _answer_row(
+    db,
+    user_id: uuid.UUID,
+    field_key: str,
+    *,
+    company_key: str | None = None,
+) -> ProfileAnswer | None:
+    """The stored row itself, whatever it holds (the store's own use)."""
     q = select(ProfileAnswer).where(
         ProfileAnswer.user_id == user_id, ProfileAnswer.field_key == field_key
     )
@@ -104,7 +170,9 @@ async def get_answer(
 
 async def answer_by_id(db, user_id: uuid.UUID, answer_id: uuid.UUID):
     a = await db.get(ProfileAnswer, answer_id)
-    return a if a is not None and a.user_id == user_id else None
+    if a is None or a.user_id != user_id or ssn_removed(a):
+        return None
+    return a
 
 
 async def user_answers(
@@ -113,7 +181,15 @@ async def user_answers(
     q = select(ProfileAnswer).where(ProfileAnswer.user_id == user_id)
     if not include_forgotten:
         q = q.where(ProfileAnswer.forgotten_at.is_(None))
-    return list((await db.execute(q.order_by(ProfileAnswer.field_key))).scalars())
+    rows = list((await db.execute(q.order_by(ProfileAnswer.field_key))).scalars())
+    # Spec 092: a Social Security number saved by an older version is never
+    # read back, by any reader (they all load through here).
+    labels = (
+        await _labels(db, user_id)
+        if any(r.field_key.startswith("custom.") and r.value is not None for r in rows)
+        else {}
+    )
+    return [r for r in rows if not holds_ssn(r, labels)]
 
 
 async def add_history(
@@ -128,6 +204,12 @@ async def add_history(
     new_value: Any = None,
     new_source: str | None = None,
 ) -> ProfileAnswerHistory:
+    # Spec 092: history never holds a Social Security number either.
+    words = _words(answer, await _label_of(db, answer.user_id, answer.field_key))
+    if is_ssn_value(old_value, *words) or is_ssn_value(old_value_text, *words):
+        old_value = old_value_text = None
+    if is_ssn_value(new_value, *words):
+        new_value = None
     row = ProfileAnswerHistory(
         id=uuid.uuid4(),
         answer_id=answer.id,
@@ -189,7 +271,13 @@ async def save_answer(
     says what the legacy row implied)."""
     if value_text is None and value is not None:
         value_text = str(value)
-    answer = await get_answer(
+    # Spec 092: never a Social Security number, whoever the caller is. The
+    # box's words (for the nine-digit rule): the key it came under and the
+    # custom field's own label.
+    words = [legacy_key, *(await _label_of(db, user_id, field_key)).values()]
+    if is_ssn_value(value, *words) or is_ssn_value(value_text, *words):
+        raise Refused(field_key)
+    answer = await _answer_row(
         db, user_id, field_key, company_key=company_key if scope == "job" else None
     )
     stamp = now()
@@ -334,16 +422,19 @@ async def restore(db, user_id: uuid.UUID, history_id: uuid.UUID):
     answer = await db.get(ProfileAnswer, row.answer_id)
     if answer is None:
         return None
-    await save_answer(
-        db,
-        user_id,
-        answer.field_key,
-        row.old_value,
-        value_text=row.old_value_text,
-        source="restore",
-        scope=answer.scope,
-        company_key=answer.company_key,
-    )
+    try:
+        await save_answer(
+            db,
+            user_id,
+            answer.field_key,
+            row.old_value,
+            value_text=row.old_value_text,
+            source="restore",
+            scope=answer.scope,
+            company_key=answer.company_key,
+        )
+    except Refused:
+        return None  # a Social Security number never comes back (spec 092)
     return answer
 
 

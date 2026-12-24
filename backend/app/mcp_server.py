@@ -25,8 +25,10 @@ from typing import Any
 
 from fastapi import HTTPException
 from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
 from fastmcp.server.auth.providers.supabase import SupabaseProvider
 from fastmcp.server.dependencies import get_access_token
+from fastmcp.server.middleware import Middleware, MiddlewareContext
 from fastmcp.utilities.types import Image
 from rapidfuzz import fuzz, utils
 from sqlalchemy import select
@@ -46,6 +48,7 @@ from app.services import fill_records as fill_svc
 from app.services import saved_jobs as sj_svc
 from app.services import scout_runs as scout_svc
 from app.services import tracker as tracker_svc
+from app.services.ssn_guard import scrub_deep, scrub_ssn
 
 log = logging.getLogger(__name__)
 
@@ -225,6 +228,34 @@ mcp = FastMCP(
     ),
     auth=_build_auth(),
 )
+
+
+class _NoSsn(Middleware):
+    """Spec 092: nothing shaped like a Social Security number is ever handed
+    to Claude, whichever tool built the reply (the number in the incident
+    came back in get_master_profile). Always on."""
+
+    async def on_call_tool(self, context: MiddlewareContext, call_next):
+        result = await call_next(context)
+        try:
+            for block in getattr(result, "content", None) or []:
+                text = getattr(block, "text", None)
+                if isinstance(text, str):
+                    clean = scrub_ssn(text)
+                    if clean != text:
+                        block.text = clean
+            structured = getattr(result, "structured_content", None)
+            if structured:
+                result.structured_content = scrub_deep(structured)
+        except Exception:  # noqa: BLE001
+            # Fails closed: a reply that could not be checked is not handed
+            # over.
+            log.warning("connector reply check failed tool=%s", context.message.name)
+            raise ToolError("That reply couldn't be checked. Try again.") from None
+        return result
+
+
+mcp.add_middleware(_NoSsn())
 
 
 @mcp.tool
