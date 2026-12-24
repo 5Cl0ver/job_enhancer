@@ -127,7 +127,9 @@ async def get_answer(
     """The everywhere answer, or with ``company_key`` that job's answer.
     Never one that holds a Social Security number (spec 092)."""
     a = await _answer_row(db, user_id, field_key, company_key=company_key)
-    if a is None or a.value is None:
+    if a is None or ssn_removed(a):
+        return None
+    if a.value is None:
         return a
     if holds_ssn(a, await _label_of(db, user_id, field_key)):
         return None

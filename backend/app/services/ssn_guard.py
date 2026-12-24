@@ -45,8 +45,9 @@ REMOVED = "[removed]"
 # ── The shape (the same three strings in ssn.js) ──────────────────────────
 # White space between the groups, and the "hard" separators: - . / _ a
 # middle dot, a soft hyphen, a typographic dash (U+2010 to U+2015, U+2212).
-_WS = r"[ \t\r\n ]"
-_HARD = r"[-./_·­‐-―−]"
+_WS = r"[ \t\r\n\u00a0]"
+_SP = r"[ \t\u00a0]"
+_HARD = r"[-./_\u00b7\u00ad\u2010-\u2015\u2212]"
 _HSEP = rf"{_WS}*{_HARD}{_WS}*"
 _SSEP = rf"{_WS}+"
 _ANY = rf"(?:{_HSEP}|{_SSEP})"
@@ -58,20 +59,20 @@ SSN_SHAPE = (
     r"(?<![0-9])(?<![0-9][-./_])(?<![+])"
     rf"(?:[0-9]{{3}}{_HSEP}[0-9]{{2}}{_ANY}[0-9]{{4}}"
     rf"|[0-9]{{3}}{_SSEP}[0-9]{{2}}{_HSEP}[0-9]{{4}}"
-    rf"|(?<![0-9][ \t ])(?<![+][ \t ])[0-9]{{3}}{_SSEP}[0-9]{{2}}{_SSEP}[0-9]{{4}}"
-    r"(?![ \t ][0-9]))"
+    rf"|(?<![0-9]{_SP})(?<![+]{_SP})"
+    rf"[0-9]{{3}}{_SSEP}[0-9]{{2}}{_SSEP}[0-9]{{4}}(?!{_SP}[0-9]))"
     r"(?![0-9])(?![-./_][0-9])"
 )
 # The database reads the very same pattern (Postgres regular expressions
 # know look-behind, and the same escapes).
 PG_SSN_SHAPE = SSN_SHAPE
 # Characters with no width, taken out before anything is matched.
-ZERO_WIDTH = "​‌‍⁠﻿"
-PG_ZERO_WIDTH = r"[​-‍⁠﻿]"
+ZERO_WIDTH = "\u200b\u200c\u200d\u2060\ufeff"
+PG_ZERO_WIDTH = r"[\u200b-\u200d\u2060\ufeff]"
 
 _SHAPE = re.compile(SSN_SHAPE)
 # A masked one: "XXX-XX-1234", "***-**-1234", "XXX-XX-XXXX", "XXXXX1234".
-_M = r"[xX*#•●]"
+_M = r"[xX*#\u2022\u25cf]"
 SSN_MASKED = (
     rf"(?<![\w*#])(?:{_M}{{3}}{_HSEP}{_M}{{2}}{_HSEP}(?:[0-9]{{4}}|{_M}{{4}})"
     rf"|{_M}{{3}}{_SSEP}{_M}{{2}}{_SSEP}[0-9]{{4}}"
@@ -197,7 +198,7 @@ def has_ssn_shape(text: Any) -> bool:
     """Does this text hold ###-##-#### (any separator), a masked one, or
     nine digits beside the words for one?"""
     t = _plain(text)
-    if not t or not any(c.isdigit() or c in "xX*#•●" for c in t):
+    if not t or not any(c.isdigit() or c in "xX*#\u2022\u25cf" for c in t):
         return False
     t = _norm(t)
     return bool(
