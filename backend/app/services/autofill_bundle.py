@@ -27,7 +27,7 @@ from app.schemas.user import ApplicationProfileSchema
 from app.services.effective_settings import years_from_history
 from app.services.resume_reader import has_page_break_words
 from app.services.secret_answers import is_secret_answer
-from app.services.ssn_guard import is_ssn_value
+from app.services.ssn_guard import REMOVED, is_ssn_value
 
 BUNDLE_SHAPE = "060"
 
@@ -89,7 +89,10 @@ async def bundle_version(db: AsyncSession, user_id: uuid.UUID, email: str) -> st
 def _no_ssn(profile: dict) -> dict:
     """The profile without any value shaped like a Social Security number
     (spec 092): such a field goes out empty, never filled anywhere."""
-    return {k: (None if is_ssn_value(v) else v) for k, v in profile.items()}
+    return {
+        k: (None if is_ssn_value(v) or (isinstance(v, str) and REMOVED in v) else v)
+        for k, v in profile.items()
+    }
 
 
 async def build_bundle(db: AsyncSession, user_id: uuid.UUID, email: str) -> dict:

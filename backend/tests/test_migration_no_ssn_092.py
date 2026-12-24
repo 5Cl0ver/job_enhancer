@@ -254,6 +254,18 @@ async def _core_seed(name: str, uid) -> None:
                 context={"phone": PHONE, "note": f" {FAKE}"},
             )
         )
+    # A value jsonb cannot hold (a NUL escape): read as plain JSON text, so
+    # it neither hides a number nor stops the scrub.
+    async with engine.begin() as c:
+        await c.execute(
+            insert(t["bug_reports"]).values(
+                id=uuid.uuid4(),
+                section="Job Catcher",
+                title="nul",
+                steps=[f"a \x00b {FAKE}"],
+                context={},
+            )
+        )
     await engine.dispose()
 
 
@@ -352,9 +364,14 @@ async def _state(name: str) -> dict:
         "custom": sorted(
             r["question_key"] for r in await con.fetch("SELECT * FROM custom_answers")
         ),
-        "bug": dict(
-            await con.fetchrow("SELECT title, steps, context FROM bug_reports")
-        ),
+        "bug": {
+            "rows": [
+                dict(r)
+                for r in await con.fetch(
+                    "SELECT title, steps, context FROM bug_reports ORDER BY title"
+                )
+            ]
+        },
         "pages": [
             bytes(r["data"])
             for r in await con.fetch("SELECT data FROM page_recordings")
@@ -417,7 +434,8 @@ def test_postgres_scrub_and_checks(pg_db):
     bug = json.dumps(s["bug"], default=str)
     assert FAKE not in bug and FAKE2 not in bug
     assert PHONE in bug and "then pressed Next" in bug and "[removed]" in bug
-    json.loads(s["bug"]["context"])  # still JSON
+    for row in s["bug"]["rows"]:
+        json.loads(row["steps"]), json.loads(row["context"])  # still JSON
     pages = [gzip.decompress(p).decode() for p in s["pages"]]
     assert not any(FAKE in p for p in pages) and any(PHONE in p for p in pages)
     assert s["checks"] == sorted(f"ck_{t}_no_ssn" for t in ANSWER_COLUMNS)

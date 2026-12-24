@@ -57,7 +57,6 @@ from app.models import Base
 from app.models.ssn_events import ANSWER_COLUMNS, ECHO_COLUMNS, ROWS_GO
 from app.services.ssn_guard import (
     PG_SSN_SHAPE,
-    PG_ZERO_WIDTH,
     REMOVED,
     is_ssn_value,
     pg_text,
@@ -88,10 +87,7 @@ def _value(table: str, column: str) -> str:
 
 def _whole(table: str, column: str) -> str:
     """An echo column as the whole text to search and replace in."""
-    src = (
-        f"CAST(CAST({column} AS jsonb) AS text)" if _is_json(table, column) else column
-    )
-    return f"regexp_replace({src}, '{PG_ZERO_WIDTH}', '', 'g')"
+    return pg_text(column, is_json=_is_json(table, column), whole=True)
 
 
 def _present(bind, table: str, columns: tuple[str, ...]) -> tuple[str, ...]:

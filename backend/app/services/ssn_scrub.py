@@ -33,7 +33,7 @@ from app.models.ssn_events import (
     ROWS_GO,
     removed_columns,
 )
-from app.services.ssn_guard import PG_SSN_SHAPE, PG_ZERO_WIDTH, REMOVED, pg_text
+from app.services.ssn_guard import PG_SSN_SHAPE, REMOVED, pg_text
 
 logger = logging.getLogger(__name__)
 
@@ -47,10 +47,8 @@ def is_json(table: str, column: str) -> bool:
 
 
 def pg_whole(table: str, column: str) -> str:
-    """A column as the whole text to search and replace in (Postgres): a
-    JSON column through jsonb, which undoes its escapes."""
-    src = f"CAST(CAST({column} AS jsonb) AS text)" if is_json(table, column) else column
-    return f"regexp_replace({src}, '{PG_ZERO_WIDTH}', '', 'g')"
+    """A column as the whole text to search and replace in (Postgres)."""
+    return pg_text(column, is_json=is_json(table, column), whole=True)
 
 
 def _models() -> dict[str, type]:

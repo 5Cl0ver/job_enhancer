@@ -487,3 +487,16 @@ async def test_facts_refuse_one(client, db_session, test_user):
     r = await client.patch(f"/v1/profile-facts/{fid}", json={"answer": FAKE})
     assert r.status_code == 422
     assert not _has(await _stored(db_session))
+
+
+@pytest.mark.asyncio
+async def test_no_profile_field_ever_holds_one(client, db_session):
+    r = await client.put(
+        "/v1/users/me/application-profile",
+        json={"first_name": "Wren", "address_line2": FAKE, "phone": PHONE},
+    )
+    assert r.status_code == 200, r.text
+    assert not _has(r.json())
+    b = (await client.get("/v1/autofill/bundle")).json()
+    assert not _has(b) and "[removed]" not in json.dumps(b["profile"])
+    assert b["profile"]["first_name"] == "Wren" and b["profile"]["phone"] == PHONE

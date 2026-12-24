@@ -327,9 +327,26 @@ def scrub_deep(value: Any, mark: str = REMOVED, depth: int = 0) -> Any:
     return value
 
 
-def pg_text(column: str, *, is_json: bool) -> str:
-    """The SQL that reads a column as the text to check (Postgres): a JSON
-    column through jsonb, which undoes its ``\\uXXXX`` escapes; zero-width
-    characters taken out."""
-    src = f"(CAST({column} AS jsonb) #>> '{{}}')" if is_json else column
+def pg_json(column: str, *, whole: bool) -> str:
+    """The SQL that reads a JSON column as text (Postgres), through jsonb,
+    which undoes its ``\\uXXXX`` escapes (a hard space before the number
+    would otherwise hide it behind the escape's own digits). ``whole``: the
+    whole JSON text (to replace in); else a text value by itself.
+
+    jsonb cannot hold the escape for a NUL character; a value with one is
+    read as its plain JSON text instead (CASE fixes the order), so no row
+    can ever make the scrub or a CHECK fail."""
+    raw = f"CAST({column} AS text)"
+    through = (
+        f"CAST(CAST({column} AS jsonb) AS text)"
+        if whole
+        else f"(CAST({column} AS jsonb) #>> '{{}}')"
+    )
+    return f"(CASE WHEN position('\\u0000' in {raw}) > 0 THEN {raw} ELSE {through} END)"
+
+
+def pg_text(column: str, *, is_json: bool, whole: bool = False) -> str:
+    """The SQL that reads a column as the text to check (Postgres), with
+    zero-width characters taken out."""
+    src = pg_json(column, whole=whole) if is_json else column
     return f"regexp_replace({src}, '{PG_ZERO_WIDTH}', '', 'g')"

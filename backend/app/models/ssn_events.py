@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import event, inspect
+from sqlalchemy import JSON, String, Text, event, inspect
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -70,6 +70,8 @@ ECHO_COLUMNS: dict[str, tuple[str, ...]] = {
     "profile_wordings": ("choices",),
     "application_profiles": ("sensitive_answers", "notice_period", "start_date"),
     "action_confirmations": ("payload",),
+    "scout_run_events": ("summary", "request", "response"),
+    "profile_import_runs": ("report", "error"),
 }
 # table → columns: a stored row that holds one goes whole (the migration and
 # the scrub at start; nothing else in it is an answer to keep).
@@ -181,6 +183,10 @@ def _scrub_echo(obj: Any, cols: tuple[str, ...], *, changed_only: bool) -> None:
             continue
         clean = scrub_deep(value)
         if clean != value:
+            if obj.__tablename__ == "application_profiles" and isinstance(value, str):
+                # A profile field is filled into forms as it is: it goes
+                # blank, never "[removed]".
+                clean = _blank(obj, c)
             setattr(obj, c, clean)
 
 
@@ -206,6 +212,15 @@ def register(base: Any) -> None:
     if getattr(register, "done", False):
         return
     register.done = True  # type: ignore[attr-defined]
+    # The application profile: every text field of it (a name, a phone, an
+    # address line), so none of them can ever hold one.
+    profile = base.metadata.tables.get("application_profiles")
+    if profile is not None:
+        ECHO_COLUMNS["application_profiles"] = tuple(
+            c.name
+            for c in profile.c
+            if isinstance(c.type, String | Text | JSON) and not c.foreign_keys
+        )
     event.listen(Session, "before_flush", _before_flush)
     for mapper in base.registry.mappers:
         cls = mapper.class_
