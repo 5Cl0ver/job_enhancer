@@ -20,6 +20,8 @@
 //   abbreviations, salaries in their usual forms), then any other email
 //   address and phone number. Returns how many were replaced, by kind.
 
+import { scrubDeep as noSsnDeep, scrubSsn } from "./classify/ssn.js";
+
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
 // Never recorded: code, things that load from the site, and the page's own noise.
 const DROP = new Set(["script", "noscript", "link", "base", "object", "embed", "canvas", "video", "audio", "picture", "source", "track"]);
@@ -99,7 +101,8 @@ function attrsOf(el, tag, box, secretChoice) {
       const id = `${el.getAttribute("name") || ""} ${el.getAttribute("id") || ""}`.trim();
       if (v) out.push(["value", TOKEN_NAME.test(id) || OPAQUE.test(v) || v.length > 64 ? "[TOKEN]" : v]);
     } else if (type !== "password" && type !== "file" && !secretChoice) {
-      const v = String(el.value ?? "");
+      // Never a Social Security number, whatever the box is called (spec 092).
+      const v = scrubSsn(String(el.value ?? ""));
       if (v) out.push(["value", v]);
     }
   }
@@ -159,7 +162,7 @@ export function snapshotHtml(doc, { boxOf = () => null, questionOf = () => null,
       walk(shadow);
       parts.push("</template>");
     }
-    if (tag === "textarea") parts.push(secret ? "" : esc(n.value ?? ""));
+    if (tag === "textarea") parts.push(secret ? "" : esc(scrubSsn(n.value ?? "")));
     else if (tag === "template") walk(n.content || n);
     else walk(n);
     parts.push(`</${tag}>`);
@@ -466,7 +469,11 @@ function scrubDeep(v, secrets, counts) {
  */
 export function scrub(recording, secrets) {
   const byKind = {};
-  const out = scrubDeep(recording, secrets, byKind);
+  // The user's own details first; then anything shaped like a Social
+  // Security number, whoever it belongs to (spec 092).
+  const mine = scrubDeep(recording, secrets, byKind);
+  const out = noSsnDeep(mine);
+  if (out !== mine) byKind.ssn = (byKind.ssn || 0) + 1;
   const replaced = Object.values(byKind).reduce((a, b) => a + b, 0);
   return { recording: { ...out, replaced }, replaced, byKind };
 }
