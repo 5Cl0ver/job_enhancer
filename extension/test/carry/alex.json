@@ -1,0 +1,166 @@
+{
+  "_about": "A made-up applicant for the carry scoreboard (spec 091). Every value here is invented: nothing is a real person's.",
+  "email": "alex.rivera.carry@example.com",
+  "password": "carry-local-only",
+  "name": "Alex Rivera",
+  "before_088": {
+    "_about": "The account as it was before spec 088 (the old profile rows), moved to the profile store by migrate.apply_pending's path.",
+    "first_name": "Alex",
+    "last_name": "Rivera",
+    "phone": "(503) 555-0142",
+    "address_line1": "123 Test St",
+    "address_line2": "Unit B",
+    "city": "Hillsboro",
+    "state": "OR",
+    "postal_code": "97124",
+    "country": "United States",
+    "linkedin_url": "https://www.linkedin.com/in/alex-rivera-carry-old",
+    "portfolio_url": "https://alex-rivera-carry.example.com",
+    "authorized_to_work": true,
+    "requires_sponsorship": false,
+    "desired_salary": 75000,
+    "over_18": true
+  },
+  "edited_in_app": {
+    "_about": "What the user changed later in the app's own profile page (PUT /v1/users/me/application-profile): moved to Portland, took the LinkedIn and portfolio links away, said where they usually find jobs.",
+    "city": "Portland",
+    "postal_code": "97205",
+    "linkedin_url": "",
+    "portfolio_url": "",
+    "how_heard": "Company website"
+  },
+  "saved_jobs_about": "Jobs the applicant saved earlier in the app (made up; none is a site of the run): the panel's job question then has real choices, and the applicant answers \"None of these: my usual résumé\".",
+  "saved_jobs": [
+    {
+      "title": "IT Support Analyst",
+      "company": "Example Robotics",
+      "url": "https://careers.example-robotics.example/jobs/1001",
+      "location": "Portland, OR"
+    },
+    {
+      "title": "Help Desk Technician",
+      "company": "Example Health",
+      "url": "https://jobs.example-health.example/apply/2002",
+      "location": "Portland, OR"
+    },
+    {
+      "title": "Desktop Support Specialist",
+      "company": "Example Logistics",
+      "url": "https://example-logistics.example/careers/3003",
+      "location": "Remote"
+    }
+  ],
+  "resume": {
+    "filename": "Alex_Rivera_Resume.pdf",
+    "work": [
+      {
+        "title": "IT Support Specialist",
+        "company": "Example Cloud Co.",
+        "location": "Portland, OR",
+        "start_month": 7,
+        "start_year": 2024,
+        "end_month": null,
+        "end_year": null,
+        "current": true,
+        "description": "Tier 1 and 2 help desk for 300 staff: laptops, accounts, MFA, printers and video rooms. Closed about 40 tickets a week in ServiceNow."
+      },
+      {
+        "title": "Help Desk Technician",
+        "company": "Example Community College",
+        "location": "Portland, OR",
+        "start_month": 1,
+        "start_year": 2023,
+        "end_month": 6,
+        "end_year": 2024,
+        "current": false,
+        "description": "Desktop support for students and staff: imaging, password resets, basic networking, classroom AV."
+      }
+    ],
+    "education": [
+      {
+        "school": "Portland State University",
+        "degree": "Bachelor of Science",
+        "field_of_study": "Information Technology",
+        "start_year": 2018,
+        "end_year": 2022
+      }
+    ],
+    "skills": [
+      "Windows",
+      "macOS",
+      "Active Directory",
+      "Okta",
+      "ServiceNow",
+      "Jamf",
+      "Networking basics"
+    ]
+  },
+  "answers_before_088": {
+    "_about": "Answers the old Job Catcher had kept for this account (custom_answers rows), as a long-time account has them. `meaning` is the scoreboard's name for what each one answers: those count as known from the start. The LinkedIn row is an answer typed on a form long ago; the applicant has since taken LinkedIn out of the profile (edited_in_app), so the answer key calls any LinkedIn fill wrong.",
+    "rows": [
+      {
+        "question_key": "@own:please indicate your gender",
+        "question_text": "Please indicate your gender.",
+        "answer": "Male",
+        "options": [
+          "Decline",
+          "Female",
+          "Male"
+        ],
+        "widget": "combobox",
+        "seen_count": 3,
+        "meaning": "gender"
+      },
+      {
+        "question_key": "@sensitive_gender",
+        "question_text": "Please indicate your gender.",
+        "answer": "Male",
+        "options": [
+          "Decline",
+          "Female",
+          "Male"
+        ],
+        "widget": "combobox",
+        "seen_count": 3,
+        "meaning": "gender"
+      },
+      {
+        "question_key": "@own:please indicate your veteran status",
+        "question_text": "Please indicate your veteran status.",
+        "answer": "I am not a veteran",
+        "options": [
+          "I am not a veteran",
+          "I identify as one or more of the classifications of protected veteran listed above",
+          "I identify as a veteran, just not a protected veteran",
+          "I do not wish to provide this information"
+        ],
+        "widget": "combobox",
+        "seen_count": 2,
+        "meaning": "veteran"
+      },
+      {
+        "question_key": "@sensitive_veteran",
+        "question_text": "Please indicate your veteran status.",
+        "answer": "I am not a veteran",
+        "options": [
+          "I am not a veteran",
+          "I identify as one or more of the classifications of protected veteran listed above",
+          "I identify as a veteran, just not a protected veteran",
+          "I do not wish to provide this information"
+        ],
+        "widget": "combobox",
+        "seen_count": 2,
+        "meaning": "veteran"
+      },
+      {
+        "question_key": "linkedin profile",
+        "question_text": "LinkedIn Profile",
+        "answer": "https://www.linkedin.com/in/alex-rivera-carry-old",
+        "options": null,
+        "widget": "text",
+        "host": "job-boards.greenhouse.io",
+        "seen_count": 2
+      }
+    ]
+  }
+}

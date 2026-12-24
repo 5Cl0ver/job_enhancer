@@ -14,7 +14,9 @@
     "check": "npm run build && npm run typecheck && npm run test",
     "typecheck": "tsc -p panel",
     "score": "node test/questions/score.mjs",
-    "score:084": "node test/questions/score.mjs --path=084"
+    "score:084": "node test/questions/score.mjs --path=084",
+    "score:carry": "npm run build && node test/carry/run.mjs",
+    "score:carry:pairs": "node test/carry/pairs.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",

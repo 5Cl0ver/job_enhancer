@@ -1,0 +1,22 @@
+[
+  {
+    "name": "Example Co (Greenhouse)",
+    "ats": "Greenhouse",
+    "group": "report",
+    "url": "https://job-boards.greenhouse.io/example/jobs/1234567",
+    "grok": [{ "q": "hear about", "was": "missed" }]
+  },
+  {
+    "name": "Example Two (SmartRecruiters)",
+    "ats": "SmartRecruiters",
+    "group": "more",
+    "url": "https://jobs.smartrecruiters.com/ExampleTwo/7440000000000",
+    "apply": true
+  },
+  {
+    "name": "Never seen before (Pinpoint)",
+    "ats": "Pinpoint",
+    "group": "unseen",
+    "url": "https://example.pinpointhq.com/en/postings/1/applications/new"
+  }
+]
