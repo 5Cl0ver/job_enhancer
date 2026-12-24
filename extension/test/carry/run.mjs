@@ -791,7 +791,10 @@ async function main() {
   console.log(`\n${line}`);
 }
 
-main().catch((e) => {
+main()
+  // Done: leave now (each site's give-up timer would otherwise keep the run open for minutes).
+  .then(() => process.exit(0))
+  .catch((e) => {
   console.error(e);
   process.exit(1);
 });
