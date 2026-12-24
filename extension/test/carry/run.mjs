@@ -332,6 +332,8 @@ function judge(row, before, knows) {
     const told = row.state === "check" && String(jc.want ?? "").trim() !== "" && norm(jc.want) !== norm(Array.isArray(jc.value) ? jc.value.join(" ") : jc.value);
     if (right === false && told && !(was && was.visible && isEmpty(was) && !(was.kind === "select" && !was.options.length)))
       return { ...out, verdict: "flagged", why: `the page shows "${String(out.value).slice(0, 50)}"; Job Catcher wanted "${String(jc.want).slice(0, 50)}" and says to check it` };
+    // "Check these" names a value the page's box does not hold (a list's own first line, "Select…", read as an answer): nothing was filled.
+    if (right === false && row.state === "check" && pageHas === false) return { ...out, verdict: known ? "missed" : "ignored", why: `the panel says to check "${String(out.value).slice(0, 40)}", but the page's box is empty` };
     if (right === false) return { ...out, verdict: "wrong_fill", why: `filled "${String(out.value).slice(0, 60)}"` };
     if (pageHas === false) return { ...out, verdict: known ? "missed" : "ignored", why: "the panel lists it as filled, the page's box is empty" };
     if (!known) return { ...out, verdict: "ignored", why: "filled right, but not a repeat yet" };
