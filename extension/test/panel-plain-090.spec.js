@@ -85,9 +85,9 @@ describe("each outcome has one line and one button (FR-206/207)", () => {
     await act(async () => answer({ ok: true, status: "ai_failed", why: "timeout" }));
     expect(host.textContent).toContain("AI didn't answer in time.");
   });
-  it("the waiting line never promises less time than an essay may take (the app gives it 42 s)", () => {
+  it("the waiting line never promises less time than the panel waits (091 FR-502: the app 20 s, the panel 30 s)", () => {
     const secs = Number(/up to (\d+) s/.exec(AI_WAIT)?.[1]);
-    expect(secs).toBeGreaterThanOrEqual(42);
+    expect(secs).toBeGreaterThanOrEqual(30);
   });
 });
 

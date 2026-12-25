@@ -98,6 +98,14 @@ SLOW_FOR_S = 600.0
 _SLOW: dict[str, float] = {}
 
 
+# 091 FR-501: the model that last gave a good answer (this process).
+_LAST_OK: list[str | None] = [None]
+# 091 FR-501: helpers whose user is waiting on a short draft. A reasoning
+# model answers them without thinking first (measured with the real key on
+# made-up wordings: 1 to 4 s instead of 13 to 47 s).
+NO_THINKING = frozenset({"ai_answer", "essay", "history_help"})
+
+
 def mark_slow(model: str | None) -> None:
     if model:
         _SLOW[model] = time.monotonic() + SLOW_FOR_S
@@ -443,6 +451,7 @@ async def post_chat(
     *,
     response_format: dict | None = None,
     temperature: float | None = None,
+    thinking: bool | None = None,
 ) -> str:
     """One model's reply text. Raises _NextModel or _Stop. Public for the
     career profile's AI fallback (spec 084, app/profile/suggest), which
@@ -451,7 +460,12 @@ async def post_chat(
 
     ``response_format`` (a strict ``json_schema``) and ``temperature`` are
     sent only when a helper asks (spec 087, T104: answer once's checker asks
-    for both); every other request is byte for byte what it was."""
+    for both); every other request is byte for byte what it was.
+
+    ``thinking=False`` (091 FR-501: a short draft the user is waiting on)
+    asks a reasoning model to answer without thinking first
+    (``chat_template_kwargs``): seconds, not half a minute. A model that
+    refuses the field (400 / 422) is asked once more without it."""
     limit = TIMEOUT_S if timeout_s is None else timeout_s
     whole = TIMEOUT_S + 1 if timeout_s is None else timeout_s
     # Spec 092, the last line before the wire: nothing shaped like a Social
@@ -466,14 +480,18 @@ async def post_chat(
     }
     if response_format is not None:
         body["response_format"] = response_format
+    if thinking is False:
+        body["chat_template_kwargs"] = {"enable_thinking": False}
+    auth = {"Authorization": f"Bearer {settings.nvidia_api_key}"}
     try:
         async with asyncio.timeout(whole):
             async with httpx.AsyncClient(timeout=limit, transport=_transport) as client:
-                r = await client.post(
-                    API_URL,
-                    headers={"Authorization": f"Bearer {settings.nvidia_api_key}"},
-                    json=body,
-                )
+                r = await client.post(API_URL, headers=auth, json=body)
+                if r.status_code in (400, 422) and "chat_template_kwargs" in body:
+                    # This model doesn't take the field: the same question
+                    # as it always went, inside the same limit.
+                    body.pop("chat_template_kwargs")
+                    r = await client.post(API_URL, headers=auth, json=body)
     except (TimeoutError, httpx.TimeoutException):
         raise _NextModel("timeout", timed_out=True) from None
     except httpx.HTTPError as exc:
@@ -848,6 +866,12 @@ async def models_to_try(db: AsyncSession) -> list[str]:
     # Every one failing by the daily check: still never the one that just
     # timed out first (the local real-key run asked the dead one first).
     not_slow = [m for m in not_gone if not _is_slow(m)]
+    if not fast and not not_slow:
+        # 091 FR-501: every one timed out lately. The one that last gave a
+        # good answer goes first, never the dead first one again.
+        rest = working or not_gone or models
+        last = _LAST_OK[0]
+        return [last, *[m for m in rest if m != last]] if last in rest else rest
     return fast or working or not_slow or not_gone or models
 
 
@@ -901,6 +925,7 @@ async def _ask_models(
                 model_timeout_s,
                 response_format=response_format,
                 temperature=temperature,
+                thinking=False if helper in NO_THINKING else None,
             )
         except _NextModel as exc:
             timed_out = timed_out or exc.timed_out
@@ -914,6 +939,7 @@ async def _ask_models(
             break
         answer = parse_reply(text, schema)
         if answer is not None:
+            _LAST_OK[0] = model
             return answer, model, timed_out
         logger.info(
             "Smart boost %s: model=%s ms=%d junk reply, %s",

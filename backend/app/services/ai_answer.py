@@ -61,12 +61,13 @@ OPTION_CHARS = 100
 MAX_OPTIONS = 40
 DEFAULT_LIMIT = 300
 MAX_LIMIT = 2000
-# 090 FR-203: room for a reasoning model (and a dead first one skipped).
-DEADLINE_S = 25.0
+# 091 FR-502: a short answer with thinking off takes 1 to 4 s. Room for two
+# models, well inside the 25 s Job Catcher itself waits.
+DEADLINE_S = 15.0
 # 090 FR-202: a reasoning model thinks first; too few tokens answer nothing.
 TOKEN_FLOOR = 1500
-# Each model's own limit (a thinking model needs more than 8 s, 090 T207).
-MODEL_TIMEOUT_S = 12.0
+# Each model's own limit (091 FR-502: thinking is off for this helper).
+MODEL_TIMEOUT_S = 8.0
 
 OK = ed.OK
 NO_JOB = ed.NO_JOB

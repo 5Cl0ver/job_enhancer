@@ -15,7 +15,7 @@
 //   the panel opens (the panel keeps the answer while it is open).
 
 // 090 FR-203: the app may take 35 s (a thinking model); the panel waits 50.
-export const DEADLINE_MS = 45_000;
+export const DEADLINE_MS = 25_000; // 091 FR-502: the app answers or gives up in 15 to 20 s
 
 // The same words the app refuses (services/essay_draft.py `refuse_reason`):
 // shown no button. Unsure: no button.

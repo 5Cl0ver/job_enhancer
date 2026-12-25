@@ -57,10 +57,10 @@ export const WAIT_MS: Record<string, number> = {
   // One page at a time (085): the page's own Next pressed, and the next step waited for (the background gives it 20 s).
   nextPage: 30_000,
   // "Write it for me" (086 B) and "Use AI" / the résumé help (087 US8/US9):
-  // the background gives the app 45 s (090 FR-203: a thinking model).
-  essayDraft: 50_000,
-  aiAnswer: 50_000,
-  historyHelp: 50_000,
+  // the background gives the app 25 s (091 FR-502); the panel a little more.
+  essayDraft: 30_000,
+  aiAnswer: 30_000,
+  historyHelp: 30_000,
 };
 
 /** The browser tests (an app on this computer) may shorten the waits; users' copies never do. */

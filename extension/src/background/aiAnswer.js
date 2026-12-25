@@ -20,7 +20,7 @@ import { aiNeverTopic } from "./aiNever.js";
 import { refusedTopic as essayTopic } from "./essayDraft.js";
 
 // 090 FR-203: the app may take 25 s (a thinking model); the panel waits 50.
-export const DEADLINE_MS = 45_000;
+export const DEADLINE_MS = 25_000; // 091 FR-502: the app answers or gives up in 15 to 20 s
 
 // Contact details: the profile's, never the AI's to write.
 const CONTACT = /e-?mail|phone|mobile|\bcell\b|\baddress\b|\bzip\b|postal|post code|\bcity\b|\bstreet\b|linked\s?in|github|website|portfolio|\burl\b|\bname\b|\bpassport\b|\blicen[cs]e (?:number|no)/i;

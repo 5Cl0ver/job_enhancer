@@ -107,19 +107,17 @@ def test_made_up_employer_still_fails(draft, name):
 
 # ── T203 (FR-203): deadlines ─────────────────────────────────────────────
 def test_deadlines_and_floors():
-    assert ai_answer.DEADLINE_S == 25.0
-    # The local real-key run (Alex): the reasoning model needed more than
-    # 30 s for an essay, so 30 s per model and 35 s in all wrote nothing.
-    # The essay now has 42 s, its one model 40 s, inside Job Catcher's own
-    # 45 s wait (extension/src/background/essayDraft.js DEADLINE_MS).
-    assert ed.DEADLINE_S == 42.0
-    assert 40.0 <= ed.MODEL_TIMEOUT_S <= ed.DEADLINE_S
+    # 091 FR-502 moved the limits (thinking is off for these helpers, so an
+    # answer takes seconds): see tests/test_091_use_ai.py for the chain.
+    assert ai_answer.DEADLINE_S == 15.0
+    assert ed.DEADLINE_S == 20.0
+    assert ed.MODEL_TIMEOUT_S <= ed.DEADLINE_S
     assert ai_answer.TOKEN_FLOOR >= 1500
     assert ed.TOKEN_FLOOR >= 3000
 
 
 @pytest.mark.asyncio
-async def test_essay_retry_keeps_full_deadline():
+async def test_essay_retry_stays_inside_the_deadline():
     seen: list[float] = []
 
     class Reply:
@@ -135,7 +133,8 @@ async def test_essay_retry_keeps_full_deadline():
     msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]
     out = await ed.write(ask, msgs, ALLOW, company="Socure")
     assert out.status == ed.OK
-    assert seen == [ed.DEADLINE_S, ed.DEADLINE_S]
+    # 091 FR-502: both tries share the one deadline (the second gets what is left).
+    assert len(seen) == 2 and seen[0] == ed.DEADLINE_S and seen[1] <= ed.DEADLINE_S
 
 
 # ── T201 / T202: a dead or thinking model is skipped ─────────────────────

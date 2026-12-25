@@ -28,6 +28,7 @@ import { createSuggester } from "./background/suggest.js";
 import { SEEN_PREFIX, createFillAssist, seenKey } from "./background/fillAssist.js";
 import { createEssayDraft } from "./background/essayDraft.js";
 import { createAiAnswer } from "./background/aiAnswer.js";
+import { withAiDeadline } from "./background/aiDeadline.js";
 import { createReviewLog, serverVerdict } from "./background/reviewLog.js";
 import { createLearnQueue } from "./background/learnQueue.js";
 import { createAnswerOnce } from "./background/answerOnce.js";
@@ -4354,19 +4355,19 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // Only the panel asks (a user's press); the job is the one this tab's
         // fill was for (never the panel's guess).
         const fromPanel = String(sender.url || "").startsWith(chrome.runtime.getURL(""));
-        const job = fromPanel ? await aiJobFor(msg.tabId) : null;
+        // 091 FR-502: one deadline around the whole press, the job look-up
+        // included: the panel always gets a draft or "no draft, try again".
         if (!fromPanel) sendResponse({ ok: false, error: "unknown message" });
-        else if (msg.type === "essayDraft") sendResponse({ ok: true, ...(await essayDraft.draft(job, { question: msg.question, max: msg.max, resume_id: msg.resume_id, resume_tapped: msg.resume_tapped === true, again: msg.again === true })) });
-        else sendResponse(await essayDraft.used(job, { question: msg.question, text: msg.text, edited: msg.edited === true }));
+        else if (msg.type === "essayDraft") sendResponse({ ok: true, ...(await withAiDeadline(async () => essayDraft.draft(await aiJobFor(msg.tabId), { question: msg.question, max: msg.max, resume_id: msg.resume_id, resume_tapped: msg.resume_tapped === true, again: msg.again === true }))) });
+        else sendResponse(await essayDraft.used(await aiJobFor(msg.tabId), { question: msg.question, text: msg.text, edited: msg.edited === true }));
       } else if (msg.type === "aiAnswer" || msg.type === "historyHelp") {
         // Only the panel asks (a user's press); the job is the one this tab's
         // fill was for (never the panel's guess). Nothing is filled from here.
         const fromPanel = String(sender.url || "").startsWith(chrome.runtime.getURL(""));
-        const job = fromPanel ? await aiJobFor(msg.tabId) : null;
         const pick = msg.resume_id ? { resume_id: msg.resume_id, resume_tapped: msg.resume_tapped === true } : {};
         if (!fromPanel) sendResponse({ ok: false, error: "unknown message" });
-        else if (msg.type === "aiAnswer") sendResponse({ ok: true, ...(await aiAnswer.answer(job, { question: msg.question, options: msg.options, max: msg.max, ...pick, again: msg.again === true })) });
-        else sendResponse({ ok: true, ...(await aiAnswer.placeHistory(job, { needs: Array.isArray(msg.needs) ? msg.needs : [], ...pick })) });
+        else if (msg.type === "aiAnswer") sendResponse({ ok: true, ...(await withAiDeadline(async () => aiAnswer.answer(await aiJobFor(msg.tabId), { question: msg.question, options: msg.options, max: msg.max, ...pick, again: msg.again === true }))) });
+        else sendResponse({ ok: true, ...(await withAiDeadline(async () => aiAnswer.placeHistory(await aiJobFor(msg.tabId), { needs: Array.isArray(msg.needs) ? msg.needs : [], ...pick }))) });
       } else if (msg.type === "answerOnce") {
         // Answer once (086 A): the job this fill was for, never a guess.
         const tabId = sender.tab?.id;

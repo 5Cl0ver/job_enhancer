@@ -9,7 +9,7 @@ import { PenLine } from "lucide-react";
 import { Button, Muted, Textarea } from "@/ui";
 import { send } from "@/lib/chrome";
 import type { FillNeed } from "@/lib/store";
-import { AI_WAIT, AiSaidLine, aiSaid } from "@/components/AiSaid";
+import { AI_WAIT, AiSaidLine, aiReply, aiSaid } from "@/components/AiSaid";
 
 type Status = "ok" | "no_job" | "needs_tap" | "refused" | "off" | "ai_failed" | "limit";
 
@@ -81,7 +81,7 @@ export function EssayDraft({ need, tabId }: { need: FillNeed; tabId: number }) {
     setBusy(true);
     setSaid("");
     const pick = extra.resume_id ? { resume_id: extra.resume_id, resume_tapped: true } : tapped ? { ...tapped, resume_tapped: true } : {};
-    const r = ((await send({ type: "essayDraft", tabId, question: need.label, max, ...pick, ...(extra.again ? { again: true } : {}) })) || {}) as Reply;
+    const r = aiReply<Reply>(await send({ type: "essayDraft", tabId, question: need.label, max, ...pick, ...(extra.again ? { again: true } : {}) }));
     setBusy(false);
     setReply(r);
     if (r.status === "ok") {

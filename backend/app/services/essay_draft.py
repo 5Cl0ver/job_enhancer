@@ -49,6 +49,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+import time
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -82,16 +83,16 @@ MAX_SAMPLES = 2
 MAX_FACTS = 8
 DEFAULT_LIMIT = 1500
 MAX_LIMIT = 10_000
-# 090 FR-203: a reasoning model needs room; the second try keeps all of it.
-# 42 s (the local real-key run: an essay took the reasoning model over 30 s),
-# inside Job Catcher's own 45 s wait (background/essayDraft.js).
-DEADLINE_S = 42.0
+# 091 FR-502: with thinking off an essay takes a few seconds. Both tries
+# share one 20 s budget, inside the 25 s Job Catcher itself waits
+# (background/essayDraft.js) and the panel's 30 s.
+DEADLINE_S = 20.0
 # 090 FR-202: a reasoning model thinks first; too few tokens answer nothing.
 TOKEN_FLOOR = 3000
-# Each model's own limit: a thinking model writing an essay takes longer than
-# ``ai_boost.TIMEOUT_S`` (a real-key check, 090 T207; 40 s after the local
-# real-key run). A model that times out is skipped for 10 minutes after.
-MODEL_TIMEOUT_S = 40.0
+# Each model's own limit. A model that times out is skipped for 10 minutes.
+MODEL_TIMEOUT_S = 15.0
+# The second try is only made with at least this much of the budget left.
+RETRY_FLOOR_S = 4.0
 ADD = "[add your example]"
 COMPANY = "<company>"
 TITLE = "<job title>"
@@ -857,9 +858,14 @@ async def write(
     deadline_s)`` → (reply or None, why)."""
     unknown: list[Unknown] = []
     text = ""
+    started = time.monotonic()
     for attempt in range(2):
-        # 090 FR-203: the second try keeps the whole deadline.
-        reply, why = await ask(messages, DEADLINE_S)
+        # 091 FR-502: one budget for both tries. The user is told "no draft,
+        # try again" inside it, never left waiting twice as long.
+        left = DEADLINE_S - (time.monotonic() - started)
+        if attempt and left < RETRY_FLOOR_S:
+            return Written(AI_FAILED, why="timeout", calls=attempt)
+        reply, why = await ask(messages, left)
         if reply is None:
             status = LIMIT if why == "cap" else (OFF if why == "off" else AI_FAILED)
             return Written(status, why=why, calls=attempt + 1)
