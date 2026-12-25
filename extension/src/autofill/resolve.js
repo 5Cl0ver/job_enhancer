@@ -577,6 +577,21 @@ function heardAnswer(field, copy) {
   return { skip: "unknown", key: "how_heard", note: HEARD_NOTE, ...(kept ? { earlier: String(kept.answer).trim().slice(0, 120) } : {}) };
 }
 
+/**
+ * 091 FR-304: the user's earlier "How did you hear" answer (from the profile
+ * matcher: their own answer on another site) as a card on this box. Never a
+ * fill: where a job was found is each job's own. With a choice this box can
+ * take: "Asked before" with that answer one tap away; with none: the earlier
+ * answer said beside the box.
+ */
+export function heardCard(field, answer, copy) {
+  const mine = String(answer ?? "").trim();
+  if (!mine) return { skip: "unknown", key: "how_heard", note: HEARD_NOTE };
+  const again = keptHeard(field, mine, copy);
+  if (again) return { skip: "unknown", key: "how_heard", note: HEARD_NOTE, hint: { how: "kept", answer: again, question: "" } };
+  return { skip: "unknown", key: "how_heard", note: HEARD_NOTE, earlier: mine.slice(0, 120) };
+}
+
 /** The earlier "How did you hear" answer as this box would take it: a list's own choice for it, or "" (none fits). */
 function keptHeard(field, answer, copy) {
   if (!CHOICE_KINDS.has(field.kind)) return answer;

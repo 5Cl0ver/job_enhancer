@@ -33,7 +33,7 @@
 import { gate } from "../classify/precedence.js";
 import { KEPT_EMPTY, asksForSeveral, fieldGuard, profileKeyFor } from "../classify/profileKeys.js";
 import { isCompoundQuestion } from "../classify/learnMeaning.js";
-import { isCoverLetterText, isCoverLetterUpload, isResumeText, isResumeUpload } from "../resolve.js";
+import { heardCard, isCoverLetterText, isCoverLetterUpload, isResumeText, isResumeUpload } from "../resolve.js";
 import { matchLocal } from "./match.js";
 import { CUSTOM_PREFIX, fieldOf, readIndex } from "./matchIndex.js";
 import { profileDecision, valueFor } from "./values.js";
@@ -89,6 +89,14 @@ export function legacyKeyOf(field) {
   } catch {
     return null;
   }
+}
+
+const HOW_HEARD_FIELD = "app.how_heard";
+
+/** A kept answer's words (its text, else a plain string value), or "". */
+function heardText(answer) {
+  const v = answer?.value_text ?? answer?.value;
+  return typeof v === "string" ? v.trim().slice(0, 200) : "";
 }
 
 /** Today's link keys: a profile link, one per site. */
@@ -324,6 +332,19 @@ export function createResolveClient({ send, index, site = "", system = "", compa
         // name (085-E round 2: "Name Pronunciation" linked to the full name):
         // today's path, never the match.
         if (legacyContradicts(legacyKeyOf(field), info.legacy_key || null)) return legacyLayer(legacy);
+        // 091 FR-304: "How did you hear about us?" in any wording. Today's
+        // path answers first (where THIS job was found, the profile's usual
+        // answer to check, an earlier answer to offer). When it has nothing
+        // to show, the matcher's answer (the user's own, from another site)
+        // is offered on a card: one tap, never a fill, never a bare
+        // "isn't known here" with nothing to press.
+        if (key === HOW_HEARD_FIELD) {
+          const l = legacyLayer(legacy);
+          if (l && (!l.skip || l.hint || l.offer)) return l;
+          const said = heardText(m.answer || copy?.fields?.[key] || null);
+          if (said) return { ...heardCard(field, said, copy || {}), ...tag };
+          if (l) return l;
+        }
         const d = valueDecision(field, copy, m, info, m.answer || null);
         // No answer in the profile is no safety reason: today's path may have
         // worked one out itself (the first name as the preferred name, a
