@@ -18,6 +18,7 @@ Scores only rank and open cards. Nothing here reads a value.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from functools import lru_cache
@@ -68,16 +69,24 @@ def vetoes(a: Reading, b: Reading, *, same_company: bool) -> list[str]:
         why.append("subject")
     if not same_company and (a.scoped or b.scoped):
         why.append("company")
-    if a.nums != b.nums:
-        why.append("number")
-    # 090 FR-104: office days in a named city ("...the office in New York")
-    # are still the user's office days. The place is a reason on the card
+    # 091 FR-102: only one side asks how you heard of the job, or only one
+    # side asks about days in the office: two questions ("How did you hear
+    # about this position?" is never a "Title" box's answer).
+    if (a.heard_sure and not b.heard) or (b.heard_sure and not a.heard):
+        why.append("how_heard")
+    if a.office != b.office:
+        why.append("office")
+    # 090 FR-104, 091 FR-308: office days in a named city, for another day
+    # count or with another verb ("commute", "work from") are still the
+    # user's office days. Each difference is a reason on the card
     # (``decide``'s "office" block keeps it a card), never a veto.
     office = a.office and b.office
+    if a.nums != b.nums and not office:
+        why.append("number")
     why += [
         k
         for k in a.slots
-        if a.slots[k] != b.slots.get(k) and not (office and k == "place")
+        if a.slots[k] != b.slots.get(k) and not (office and k in ("place", "verb"))
     ]
     if a.names is not None and b.names is not None and a.names != b.names:
         why.append("name")
@@ -191,6 +200,11 @@ def decide(
     if blocked:
         return Verdict("none", "you_said_different", 0.0)
     hv = vetoes(a, b, same_company=same_company)
+    if _both_heard(a, b):
+        # 091 FR-304: two "how did you hear" wordings are one question however
+        # they are worded ("about this role", "about us", "first hear"); the
+        # answer belongs to each job, so it is only ever offered.
+        hv = []
     if hv:
         return Verdict("none", ",".join(hv), 0.0)  # no score needed: nothing
     s = similarity(a, b)
@@ -238,6 +252,8 @@ def decide(
         blocks.append("office")  # 090 FR-104: office days are only offered
         if a.slots.get("place") != b.slots.get("place"):
             blocks.append("place")  # an office in another city: said on the card
+        if a.nums != b.nums:
+            blocks.append("number")  # another day count: said on the card
     if same_form:
         blocks.append("same_form")  # two equal labels on one form never merge
     if (
@@ -252,11 +268,72 @@ def decide(
         return Verdict("fill", "link,sensitive", s, route, sensitive=True)  # FR-9
     if linked and not route:
         return Verdict("card", ",".join(["link_weak", *blocks]), s, None, sensitive)
+    if _both_heard(a, b) or (a.office and b.office):
+        # 091 FR-304, FR-308: the same question in other words, whatever the
+        # score. The blocks above keep it a card and say what differs.
+        return Verdict(
+            "card",
+            ",".join([route or ("heard" if a.heard_sure else "office_days"), *blocks]),
+            s,
+            route,
+            sensitive,
+        )
+    entry = entry_label(a) or entry_label(b)
+    if entry and (not route or (route not in ("link", "exact") and "essay" in blocks)):
+        # 091 FR-101, FR-109: a résumé entry's own label ("Title", "Company",
+        # "Present", "Description") shares a word with many questions. With
+        # no route there is only the score, and a score alone never puts a
+        # past answer on such a label, nor such a label's answer elsewhere.
+        # A job's description is that job's: never offered on another box.
+        return Verdict("none", "entry_label", s)
+    if route in (None, "catalog") and "shape" in blocks and "options" in blocks:
+        # 091 FR-109: the old answer fits neither the box's kind nor its
+        # choices ("Yes" for "What percentage of travel…?"): nothing to offer.
+        return Verdict("none", "shape,options", s)
     if route or s >= CARD:
         return Verdict(
             "card", ",".join([route or "score", *blocks]), s, route, sensitive
         )
     return Verdict("none", "low", s)
+
+
+# 091 FR-101: the labels of one job, school or reference entry. "Current
+# company", "Desired salary" and "Location" are not here: they are questions
+# about the person, asked once per form.
+_ENTRY_LABEL = re.compile(
+    r"^(?:(?:job|position|role|work)[ /]*)?(?:title|position|role)(?: title)?$"
+    r"|^position ?/ ?title$"
+    r"|^(?:company|employer|organi[sz]ation)(?: name)?$"
+    r"|^(?:present|current|start|end|from|to|until)$"
+    r"|^(?:start|end|from|to) (?:date|month|year)$"
+    r"|^(?:description|summary|responsibilities|duties|experience|"
+    r"experience summary|job description|role description)$"
+    r"|^(?:school|degree|major|field of study|discipline)(?: name)?$"
+    r"|^i (?:currently|still) (?:work|study) here$|^currently (?:work|study) here$"
+)
+
+
+def is_entry_label(text: str) -> bool:
+    """Is this wording a résumé entry's own label, with nothing else said?"""
+    t = re.sub(r"[^a-z0-9/ ]+", " ", (text or "").lower())
+    return bool(_ENTRY_LABEL.match(" ".join(t.split())))
+
+
+def entry_label(r: Reading) -> bool:
+    return is_entry_label(r.q or r.text)
+
+
+def in_entry(question: str, ctx: Ctx) -> bool:
+    """091 FR-103: an entry label whose neighbours are entry labels too sits
+    in a job or school entry, whatever its heading says ("Title" between
+    "Company" and "Start date"). Its answer is that entry's, from the résumé."""
+    return is_entry_label(question) and (
+        sum(is_entry_label(n) for n in ctx.neighbours) >= 2
+    )
+
+
+def _both_heard(a: Reading, b: Reading) -> bool:
+    return a.heard_sure and b.heard_sure
 
 
 def _strict_same(a: Reading, b: Reading) -> bool:

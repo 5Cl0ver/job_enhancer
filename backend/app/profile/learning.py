@@ -333,6 +333,21 @@ async def pair_flags(db, user_id: uuid.UUID) -> dict[tuple[str, str], dict]:
     }
 
 
+def _one_application(box, past, page) -> bool:
+    """091 FR-109: the box asks about this one application (a cover letter,
+    "which location are you applying for", an essay) and the past answer was
+    given to another company: a typed look-alike is never offered there."""
+    from app.profile.answer_anywhere.read import reading
+
+    same_company = bool(
+        page.company_key and past.company_key and past.company_key == page.company_key
+    )
+    if same_company:
+        return False
+    r = reading(box.question, box.kind, tuple(box.options or ()), "")
+    return r.scoped or r.shape == "long" or bool(past.essay)
+
+
 async def raise_misses(db, user_id: uuid.UUID, page, picked: dict) -> None:
     """Soft, card-only and shared links raise a box nothing offered to a
     card (FR-21, US3). Never a fill, never a private box, never a pair the
@@ -372,5 +387,7 @@ async def raise_misses(db, user_id: uuid.UUID, page, picked: dict) -> None:
         # "Use it" said these two are the same.
         if hit is None or (not users_word and svc.vetoes(b, hit)):
             continue
+        if not users_word and _one_application(b, hit, page):
+            continue  # 091 FR-109: a cover letter is one application's own
         page.early.pop(b.id, None)
         picked[b.id] = ("card", why, svc.Shortlisted(hit, 0.0), "rules")

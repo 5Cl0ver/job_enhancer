@@ -259,6 +259,10 @@ _JURIS = (
         ),
     ),
     ("us", re.compile(r"\bUnited States\b", re.I)),
+    # 091 FR-109: "an EU time zone" is not "a US time zone".
+    ("eu", re.compile(r"\bEU\b|\bEEA\b|\bEMEA\b|\bEurope(?:an)?\b", re.I)),
+    ("uk", re.compile(r"\bUK\b|\bUnited Kingdom\b|\bBritain\b", re.I)),
+    ("canada", re.compile(r"\bCanad(?:a|ian)\b", re.I)),
 )
 
 
@@ -396,6 +400,9 @@ class Reading:
     sensitive: bool = False
     scoped: bool = False
     heard: bool = False
+    # 091: surely a "how did you hear about this job" question (``heard`` also
+    # takes any "source", as in "open source").
+    heard_sure: bool = False
     office: bool = False
     neg: bool = False
     flip: frozenset[str] = frozenset()
@@ -500,6 +507,7 @@ def reading(
             (_SCOPE.search(q) and not _HEAR.search(q)) or reuse in ("job", "never")
         ),
         heard=how_heard(q),
+        heard_sure=guard.how_heard(raw),
         office=guard.office_days(raw),
         neg=guard.negated(raw),
         flip=frozenset(wset & lx.flip),
