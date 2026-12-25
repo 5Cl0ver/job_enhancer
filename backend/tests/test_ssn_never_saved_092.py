@@ -243,49 +243,60 @@ async def test_the_net_under_every_writer(db_session, test_user):
 
 
 # ── Each read path: a number an older version kept ────────────────────────
+async def _raw(db, stmt):
+    """Straight to the database, past the session's own net (as a row
+    written by a version before the guard was)."""
+    return await (await db.connection()).execute(stmt)
+
+
 async def _old_rows(db, user) -> None:
     """Rows written before the guard (straight into the tables)."""
-    await db.execute(
+    await _raw(
+        db,
         insert(CustomAnswer.__table__).values(
             user_id=user.id,
             question_key="identification number",
             question_text="Identification Number",
             answer=FAKE,
-        )
+        ),
     )
-    await db.execute(
+    await _raw(
+        db,
         insert(CustomAnswer.__table__).values(
             user_id=user.id,
             question_key="phone2",
             question_text="Other phone",
             answer=PHONE,
-        )
+        ),
     )
-    await db.execute(
+    await _raw(
+        db,
         insert(TaughtField.__table__).values(
             id=uuid.uuid4(),
             user_id=user.id,
             site="x.example",
             fingerprint={"label": "Identification Number"},
             answer=FAKE2,
-        )
+        ),
     )
-    await db.execute(
+    await _raw(
+        db,
         insert(TaughtField.__table__).values(
             id=uuid.uuid4(),
             user_id=user.id,
             site="y.example",
             fingerprint={"label": "zip code", "id": "id_zip"},
             answer=ZIP4,
-        )
+        ),
     )
-    await db.execute(
+    await _raw(
+        db,
         insert(ProfileFact.__table__).values(
             id=uuid.uuid4(),
             user_id=user.id,
             question="Identification Number",
             answer=FAKE,
-        )
+        ),
     )
     await db.commit()
 
@@ -316,7 +327,8 @@ async def test_old_store_row_is_never_read_back(db_session, test_user):
         type="text",
         created_from="you",
     )
-    await db_session.execute(
+    await _raw(
+        db_session,
         insert(ProfileAnswer.__table__).values(
             id=uuid.uuid4(),
             user_id=test_user.id,
@@ -330,7 +342,7 @@ async def test_old_store_row_is_never_read_back(db_session, test_user):
             legacy_keys=["identification number"],
             created_at=store.now(),
             updated_at=store.now(),
-        )
+        ),
     )
     await db_session.commit()
     assert await store.user_answers(db_session, test_user.id) == [] or not _has(
@@ -362,13 +374,14 @@ async def test_long_text_that_mentions_one_keeps_the_rest(
     """An essay that only mentions a number is not deleted: it is read with
     the number replaced, and the scrub at start rewrites it."""
     essay = f"I managed a budget of {FAKE} across four teams in 2019."
-    await db_session.execute(
+    await _raw(
+        db_session,
         insert(CustomAnswer.__table__).values(
             user_id=test_user.id,
             question_key="project",
             question_text="Tell us about a project",
             answer=essay,
-        )
+        ),
     )
     await db_session.commit()
     got = (await client.get(CUSTOM)).json()
@@ -490,14 +503,14 @@ def test_no_log_line_carries_one(caplog):
     assert "[removed]" in text
 
 
-def _page(html: str, box: str = FAKE) -> bytes:
+def _page(html: str, box: str = FAKE, label: str = "ID") -> bytes:
     body = {
         "kind": "job_catcher_recording",
         "version": "0.98.0",
         "url": "https://boards.example.com/acme/jobs/123",
         "replaced": 0,
         "frames": [
-            {"frameId": 0, "html": html, "boxes": [{"label": "ID", "value": box}]}
+            {"frameId": 0, "html": html, "boxes": [{"label": label, "value": box}]}
         ],
     }
     return gzip.compress(json.dumps(body).encode())
@@ -513,25 +526,27 @@ async def test_saved_pages_never_hold_one(db_session, test_user):
     assert not _has(text) and PHONE in text
     # One saved before the guard: scrubbed on its way out.
     old = uuid.uuid4()
-    await db_session.execute(
+    await _raw(
+        db_session,
         insert(PageRecording.__table__).values(
             id=old, user_id=test_user.id, size=len(data), raw_size=1, data=data
-        )
+        ),
     )
     await db_session.commit()
     _, out = await page_recordings.file(db_session, old)
     assert not _has(gzip.decompress(out).decode())
-    clean = _page(f"<input value='{PHONE}'>", box=PHONE)
+    clean = _page(f"<input value='{PHONE}'>", box=PHONE, label="Phone")
     assert page_recordings.scrubbed(clean) is clean
 
 
 @pytest.mark.asyncio
 async def test_facts_refuse_one(client, db_session, test_user):
     fid = uuid.uuid4()
-    await db_session.execute(
+    await _raw(
+        db_session,
         insert(ProfileFact.__table__).values(
             id=fid, user_id=test_user.id, question="Start date", answer="Aug 1"
-        )
+        ),
     )
     await db_session.commit()
     r = await client.patch(f"/v1/profile-facts/{fid}", json={"answer": FAKE})

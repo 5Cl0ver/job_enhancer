@@ -123,13 +123,6 @@ async def _every_kind(db, user):
             ),
             _ca(
                 user,
-                "enter the verification code",
-                "Enter the verification code",
-                "481516",
-                at=T0,
-            ),
-            _ca(
-                user,
                 "current employer",
                 "Current employer",
                 "Northwind Labs (continued)",
@@ -158,6 +151,19 @@ async def _every_kind(db, user):
     )
     user.forgotten_answers = ["@m:relatives_here"]
     await db.flush()
+    # A code an older version kept: written straight to the table, past the
+    # net that now refuses a secret by its words too (spec 093).
+    from sqlalchemy import insert
+
+    await (await db.connection()).execute(
+        insert(CustomAnswer.__table__).values(
+            user_id=user.id,
+            question_key="enter the verification code",
+            question_text="Enter the verification code",
+            answer="481516",
+            updated_at=T0,
+        )
+    )
 
 
 LEGACY_ROWS = (

@@ -15,7 +15,7 @@ from app.models.apply import ProfileFact
 from app.profile import legacy as profile_legacy
 from app.profile import switch as profile_switch
 from app.services.actions.base import ActionIn, Ctx, action, out, parse_id
-from app.services.ssn_guard import is_ssn_value
+from app.services.secret_answers import never_keep
 
 MAX_FACTS = 300
 
@@ -32,7 +32,7 @@ def _change(question: str, old: str, new: str) -> str:
 def _never_an_ssn(answer: str, question: str | None = None) -> None:
     """Spec 092: a Social Security number is never kept as a fact, and never
     waits for an OK either (refused before anything is stored)."""
-    if is_ssn_value(answer, question):
+    if never_keep(answer, question):
         raise HTTPException(
             status_code=422,
             detail="That looks like a Social Security number. It is never kept.",
