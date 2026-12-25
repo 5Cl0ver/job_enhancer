@@ -14,3 +14,49 @@
 - [x] T8 Job Catcher: all of a box's words; split boxes; typed-box memory;
       review, step report, saved page, photo; fetch and storage nets; panel.
 - [x] T9 Job Catcher 0.98.2; manifests; full suites and both scores.
+
+## Not closed, and why
+
+- **An old Job Catcher is not turned away.** The app now holds every write
+  to the full rule whoever sends it, so an old version can no longer get a
+  number saved. A version gate would also stop a browser that has not
+  updated yet from saving anything at all. What is left: a page photo taken
+  by a version before 0.98.2 hides fewer boxes.
+- **Pictures cannot be read.** A photo is taken with private boxes hidden
+  (and not taken at all when the page could not be checked); once it is a
+  picture, nothing can check it.
+- **A lone "6789", "123" or "45" with no words anywhere** cannot be told
+  from any other short number. It is refused under any box, group, name or
+  placeholder that says what it is, and when it sits in three boxes side by
+  side.
+- **Three-two-four with "/" ":" "_" inside a sentence that names nothing**
+  ("see 123/45/6789 in the log") is left alone: links, doses and scores look
+  the same. As a whole answer it is refused.
+- **Base64, hex, a reversed number, look-alike letters other than o/l/I,
+  Chinese numerals**: not chased; the box rules stand in front of them.
+- **A security question's answer** is a secret when the box, its group or
+  its section says "security question"; not by its subject ("first pet"),
+  which ordinary forms and this repo's own tests also ask.
+- **Date of birth** is unchanged, as asked.
+- **False blocks kept because loosening opens a hole** (131, listed in the
+  cases file under `false_block_hole_closed`): a phone written 3-2-4 with no
+  "+", an order or licence number shaped 3-2-4, "Tax ID" answered "N/A".
+- **The database does not apply the nine-digit rule to a custom profile
+  field or a history row**: what was asked lives in another table. The app
+  applies it there. In one case the database is stricter than the app (a
+  look-alike letter touching a masked number): that write fails, nothing is
+  stored.
+- **A statement that sets a value inside ON CONFLICT ... DO UPDATE, or raw
+  SQL text**, does not pass the statement hook; the database's CHECKs and the
+  daily scrub are the layers there.
+- **The daily scrub does not read job postings, e-mail subjects or saved
+  pages at rest** (large; never the user's answers). They are scrubbed as
+  they are written and again on their way out.
+- **A résumé file itself** still holds what it held: only the text read out
+  of it is scrubbed. The user is not told yet.
+- **Rows an older version kept under a question that is now a secret by its
+  words** (a licence number) are never read again but are not deleted: only
+  a value that is a number is deleted.
+- **The host's own request log** is outside the app.
+- Job Catcher's page rules were proven on built pages (happy-dom), not on a
+  live site in a real browser.

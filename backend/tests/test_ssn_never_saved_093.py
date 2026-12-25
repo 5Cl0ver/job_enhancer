@@ -34,15 +34,19 @@ CUSTOM = "/v1/users/me/custom-answers"
 
 def _has(blob, *numbers: str) -> bool:
     t = blob if isinstance(blob, str) else json.dumps(blob, default=str)
-    return any(n in t for n in numbers or (FAKE, NINE, "900-12-4471", "6789"))
+    return any(n in t for n in numbers or (FAKE, NINE, "900-12-4471"))
 
 
 async def _all_text(db) -> str:
-    """Every guarded table, as one text."""
+    """Every guarded column of every table, as one text (never a row's own
+    id or a date: a random id can hold any four digits)."""
     out = []
     for name in sorted({*ssn_events.ANSWER_COLUMNS, *ssn_events.ECHO_COLUMNS}):
-        rows = (await db.execute(select(Base.metadata.tables[name]))).mappings().all()
-        out.extend(json.dumps(dict(r), default=str) for r in rows)
+        answers, words = ssn_events.ANSWER_COLUMNS.get(name, ((), ()))
+        cols = {*answers, *words, *ssn_events.ECHO_COLUMNS.get(name, ())}
+        t = Base.metadata.tables[name]
+        rows = await db.execute(select(*[t.c[c] for c in sorted(cols)]))
+        out.extend(json.dumps(list(r), default=str) for r in rows.all())
     return "\n".join(out)
 
 
