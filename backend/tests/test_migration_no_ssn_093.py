@@ -454,11 +454,9 @@ def test_postgres_never_refuses_what_the_app_keeps(pg_db):
         return wrong, refused
 
     wrong, refused = _run(go())
-    # One known case: a look-alike letter (the Kelvin sign) right before a
-    # masked number. The app reads it as the letter K (so "KXXX-XX-6789" is
-    # a word); the database does not know that letter. Nothing leaks: the
-    # database refuses more, not less.
-    assert [ascii(v) for v, _ in wrong] == [ascii("\u212aXXX-XX-6789")]
+    # None at all: the database folds every character the app folds (the
+    # first cut did not know the Kelvin sign, which the app reads as "K").
+    assert [ascii(v) for v, _ in wrong] == []
     assert refused > 1000
 
 
@@ -516,3 +514,329 @@ def test_postgres_the_app_never_reaches_a_check(pg_db):
     assert sorted(kept) == sorted(a for a, q in CASES["db_no"] if q != "SSN")
     assert line2 in (None, "")
     assert count == 0 and again == 0
+
+
+# ── Second round (real Postgres, local only) ──────────────────────────────
+FAMILY = "\U0001f468‍\U0001f469‍\U0001f467"
+# Accents written as a letter and a mark, a long dash, a full-width "$",
+# Arabic-Indic digits, an emoji made of three: none of it is the number.
+AROUND = f"Café — résumé ＄ ٣٤ {FAMILY}"
+# The 092 CHECK's reader as main wrote it (any emoji's escape was read as
+# plain text, so its digits could join a date into the shape).
+OLD_092_VALUE = (
+    "translate(regexp_replace((CASE WHEN CAST(value AS text) ~ "
+    "'(\\\\u(0000|[dD][89a-fA-F][0-9a-fA-F]{2})|[0-9][eE][+-]?[0-9]{4,})' "
+    "THEN regexp_replace(CAST(value AS text), '\\\\u00[aA]0', ' ', 'g') "
+    "ELSE (CAST(value AS jsonb) #>> '{}') END), "
+    "'[\\u200b-\\u200d\\u2060\\ufeff]', '', 'g'), "
+    "U&'\\FF10\\FF11\\FF12\\FF13\\FF14\\FF15\\FF16\\FF17\\FF18\\FF19', '0123456789')"
+)
+
+
+async def _seed_text(name: str) -> dict:
+    from sqlalchemy import insert
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    engine = create_async_engine(
+        f"postgresql+asyncpg://postgres:postgres@{LOCAL}/{name}"
+    )
+    T = Base.metadata.tables
+    uid, job = uuid.uuid4(), uuid.uuid4()
+    note = f"{AROUND} call {FAKE}, German office: 030 12 3456"
+    rows = [
+        ("users", {"id": uid, "email": "wren@example.com", "role": "user"}),
+        (
+            "custom_answers",
+            {
+                "user_id": uid,
+                "question_key": "words",
+                "question_text": f"{AROUND} is {FAKE} right?",
+                "answer": "Yes",
+            },
+        ),
+        (
+            "custom_answers",
+            {
+                "user_id": uid,
+                "question_key": "long",
+                "question_text": "Anything else?",
+                "answer": f"{AROUND} it was XXX-XX-6789 once, long ago, in Portland.",
+            },
+        ),
+        (
+            "profile_facts",
+            {
+                "id": uuid.uuid4(),
+                "user_id": uid,
+                "question": f"{AROUND} is it {FAKE}?",
+                "answer": "Bend",
+            },
+        ),
+        (
+            "job_listings",
+            {
+                "id": job,
+                "external_id": "x1",
+                "source": "manual",
+                "title": "IT Engineer",
+                "company": "Acme",
+                "location": "Bend, OR",
+                "apply_url": "https://jobs.example/1",
+                "content_hash": "h" * 64,
+                "company_normalized": "acme",
+                "title_normalized": "it engineer",
+            },
+        ),
+        (
+            "saved_jobs",
+            {"id": uuid.uuid4(), "user_id": uid, "job_listing_id": job, "notes": note},
+        ),
+    ]
+    async with engine.begin() as con:
+        for table, values in rows:
+            await con.execute(insert(T[table]).values(**values))
+    await engine.dispose()
+    return {"user": uid, "note": note}
+
+
+def test_postgres_the_migration_changes_only_the_number(pg_db):
+    """Every other character of a text stays exactly as it was: an accent,
+    a long dash, a full-width mark, digits of another script, an emoji. And
+    a note on a saved job is not touched at all."""
+    _ok(_pg_alembic(pg_db, "stamp", BEFORE_092))
+    _ok(_pg_alembic(pg_db, "upgrade", PREV))
+    ids = _run(_seed_text(pg_db))
+    proc = _ok(_pg_alembic(pg_db, "upgrade", HEAD))
+    assert FAKE not in proc.stdout + proc.stderr
+
+    async def read():
+        con = await _connect(pg_db)
+        custom = {
+            r["question_key"]: (r["question_text"], r["answer"])
+            for r in await con.fetch("SELECT * FROM custom_answers")
+        }
+        fact = await con.fetchval("SELECT question FROM profile_facts")
+        note = await con.fetchval("SELECT notes FROM saved_jobs")
+        checks = [
+            r["conname"]
+            for r in await con.fetch(
+                "SELECT conname FROM pg_constraint c JOIN pg_class t"
+                " ON t.oid = c.conrelid WHERE t.relname = 'saved_jobs'"
+                " AND conname LIKE '%no_ssn%'"
+            )
+        ]
+        await con.close()
+        return custom, fact, note, checks
+
+    custom, fact, note, checks = _run(read())
+    assert custom["words"] == (f"{AROUND} is [removed] right?", "Yes")
+    assert (
+        custom["long"][1] == f"{AROUND} it was [removed] once, long ago, in Portland."
+    )
+    assert fact == f"{AROUND} is it [removed]?"
+    assert note == ids["note"] and checks == []
+    m = _migration()
+    assert "saved_jobs" not in m._tables()
+    # The database's own fold is never used to rewrite text.
+    assert not any("je_ssn_scrub" in f for f in m.FUNCTIONS)
+
+
+def test_postgres_the_092_check_reads_an_emoji_as_an_emoji_now(pg_db):
+    """As main wrote the 092 CHECK, an emoji right before a date was refused
+    by the database though the app allows it. 093 makes that CHECK again."""
+    import asyncpg
+
+    _ok(_pg_alembic(pg_db, "stamp", BEFORE_092))
+    _ok(_pg_alembic(pg_db, "upgrade", PREV))
+    # Stored with its escape, as the app stores it.
+    value = json.dumps("\U0001f3821-15-1990")
+
+    async def insert_one(uid, key: str, what: str) -> bool:
+        con = await _connect(pg_db)
+        try:
+            await con.execute(
+                "INSERT INTO profile_answers (id, user_id, field_key, scope, value,"
+                " value_text, source, legacy_keys) VALUES ($1, $2, $3,"
+                " 'everywhere', $4::json, 'x', 'you', '[]'::json)",
+                uuid.uuid4(),
+                uid,
+                key,
+                what,
+            )
+        except asyncpg.CheckViolationError:
+            return False
+        finally:
+            await con.close()
+        return True
+
+    async def as_production():
+        from sqlalchemy import insert
+        from sqlalchemy.ext.asyncio import create_async_engine
+
+        uid = uuid.uuid4()
+        engine = create_async_engine(
+            f"postgresql+asyncpg://postgres:postgres@{LOCAL}/{pg_db}"
+        )
+        async with engine.begin() as c:
+            await c.execute(
+                insert(Base.metadata.tables["users"]).values(
+                    id=uid, email="wren@example.com", role="user"
+                )
+            )
+        await engine.dispose()
+        con = await _connect(pg_db)
+        await con.execute(
+            "ALTER TABLE profile_answers DROP CONSTRAINT ck_profile_answers_no_ssn"
+        )
+        await con.execute(
+            "ALTER TABLE profile_answers ADD CONSTRAINT ck_profile_answers_no_ssn"
+            f" CHECK ({OLD_092_VALUE} !~ '{ssn_guard.PG_SSN_SHAPE}')"
+        )
+        await con.close()
+        return uid
+
+    uid = _run(as_production())
+    assert not _run(insert_one(uid, "custom.a", value))  # production today
+    _ok(_pg_alembic(pg_db, "upgrade", HEAD))
+    assert _run(insert_one(uid, "custom.b", value))
+
+    async def all_valid() -> bool:
+        con = await _connect(pg_db)
+        rows = await con.fetch(
+            "SELECT convalidated FROM pg_constraint WHERE conname LIKE '%_no_ssn%'"
+        )
+        await con.close()
+        return bool(rows) and all(r["convalidated"] for r in rows)
+
+    assert _run(all_valid())
+    # ...and a number is refused as before.
+    assert not _run(insert_one(uid, "custom.c", json.dumps(FAKE)))
+
+
+def test_postgres_the_cleanup_finds_what_the_rule_would_change(pg_db):
+    """The database's pre-filter (which rows the clean-up reads at all) never
+    leaves out a row the app's own rule would change, and never picks an
+    ordinary row with a date, a time or a phone number in it."""
+    from app.services import ssn_scrub
+
+    _ok(_pg_alembic(pg_db, "stamp", BEFORE_092))
+    _ok(_pg_alembic(pg_db, "upgrade", HEAD))
+    exact = ssn_scrub.maybe_sql("$1::text", out=False, as_json=False)
+    out = ssn_scrub.maybe_sql("$1::text", out=True, as_json=False)
+    as_json = ssn_scrub.maybe_sql("$1::text", out=True, as_json=True)
+    ordinary = [
+        "2026-12-24 10:15:00 read 14 postings for IT Engineer in Portland, OR",
+        "at 2026-12-24T10:15:00.123456+00:00 took 1532 ms",
+        "call 503-555-0199 or +1 (503) 555-0199 between 9:00 and 17:30",
+        "Social media manager, last updated 12/20/2026, national accounts",
+        "ZIP 97201-1234, 1250 NW 10th Ave, Suite 200",
+        "id 1766600000000 run 7f3a9c2e-1b4d-4e8a-9c1d-2f3a4b5c6d7e",
+        "GET https://jobs.example/search?q=IT%20Engineer&amp;page=2 took 80 ms",
+        "café résumé — naïve \U0001f600\U0001f600",
+    ]
+
+    async def go():
+        con = await _connect(pg_db)
+        missed = []
+        for t, kept, sent in CASES["scrub_both"]:
+            if "\x00" in t:
+                continue
+            try:
+                t.encode("utf-8")
+            except UnicodeEncodeError:
+                continue
+            if kept != t and not await con.fetchval(f"SELECT {exact}", t):
+                missed.append(("exact", t))
+            if sent != t and not await con.fetchval(f"SELECT {out}", t):
+                missed.append(("out", t))
+        for value, want in CASES["deep_out"]:
+            text = json.dumps(value)
+            if value != want and not await con.fetchval(f"SELECT {as_json}", text):
+                missed.append(("json", value))
+        picked = [t for t in ordinary if await con.fetchval(f"SELECT {out}", t)]
+        await con.close()
+        return missed, picked
+
+    missed, picked = _run(go())
+    assert [ascii(m)[:100] for m in missed] == []
+    assert picked == []
+
+
+def test_postgres_the_cleanup_pages_and_a_double_is_still_skipped(pg_db):
+    """On real Postgres, through the app's own session: the clean-up reads
+    log rows a page at a time and changes only the ones with a number; a
+    résumé read into pieces still skips its doubles when a line is cleaned."""
+    from sqlalchemy import insert, select
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from app.models.resume_block import ResumeBlock
+    from app.models.user import User
+    from app.services import resume_blocks as rb
+    from app.services import ssn_scrub
+
+    _ok(_pg_alembic(pg_db, "stamp", BEFORE_092))
+    _ok(_pg_alembic(pg_db, "upgrade", HEAD))
+
+    async def go():
+        engine = create_async_engine(
+            f"postgresql+asyncpg://postgres:postgres@{LOCAL}/{pg_db}",
+            connect_args={
+                "prepared_statement_cache_size": 0,
+                "statement_cache_size": 0,
+            },
+        )
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        T = Base.metadata.tables
+        async with factory() as db:
+            user = User(email="wren@example.com", role="user")
+            db.add(user)
+            await db.flush()
+            run = uuid.uuid4()
+            conn = await db.connection()
+            n = ssn_scrub.PAGE * 2 + 5
+            line = "2026-12-24 10:15:00 read 14 postings; call 503-555-0199. "
+            # (The log rows point at a run; the checks are off for this seed.)
+            await conn.exec_driver_sql("SET session_replication_role = replica")
+            await conn.execute(
+                insert(T["scout_run_events"]),
+                [
+                    {
+                        "id": uuid.uuid4(),
+                        "user_id": user.id,
+                        "run_id": run,
+                        "tool": "check_jobs",
+                        "summary": f"typed {FAKE} here" if i % 10 == 0 else "read",
+                        "response": {"text": line * 40},
+                    }
+                    for i in range(n)
+                ],
+            )
+            lines = [("Managed Intune", "h1"), ("Managed Intune", "h1")]
+            lines.append((f"File {FAKE} kept", "h2"))
+            rows = [
+                {
+                    "id": uuid.uuid4(),
+                    "user_id": user.id,
+                    "kind": "bullet",
+                    "tags": [],
+                    "position": i,
+                    "text": t,
+                    "text_hash": h,
+                }
+                for i, (t, h) in enumerate(lines)
+            ]
+            await conn.exec_driver_sql("SET session_replication_role = DEFAULT")
+            res = await db.execute(rb._insert_skipping_doubles(db, rows))
+            await db.commit()
+            pieces = sorted((await db.scalars(select(ResumeBlock.text))).all())
+        changed = await ssn_scrub.scrub(factory)
+        again = await ssn_scrub.scrub(factory)
+        async with factory() as db:
+            left = (await db.scalars(select(T["scout_run_events"].c.summary))).all()
+        await engine.dispose()
+        return res.rowcount, pieces, changed, again, left, n
+
+    added, pieces, changed, again, left, n = _run(go())
+    assert added == 2 and pieces == ["File [removed] kept", "Managed Intune"]
+    assert changed == len(range(0, n, 10)) and again == 0
+    assert len(left) == n and not any(FAKE in s for s in left)
