@@ -126,7 +126,8 @@ describe("background/essayDraft.js", () => {
   it("the background takes the job from this tab's fill, only for the panel, and relays the origin", () => {
     expect(background).toMatch(/msg\.type === "essayDraft" \|\| msg\.type === "essayUsed"/);
     // 090 FR-208: the job from this tab's fill, its page or the user's pick (never a suggestion).
-    expect(background).toMatch(/const job = fromPanel \? await aiJobFor\(msg\.tabId\) : null;/);
+    // 091 FR-502: the look-up sits inside the press's one deadline, still only for the panel.
+    expect(background).toMatch(/if \(!fromPanel\) sendResponse\(\{ ok: false, error: "unknown message" \}\);\s+else if \(msg\.type === "essayDraft"\) sendResponse\(\{ ok: true, \.\.\.\(await withAiDeadline\(async \(\) => essayDraft\.draft\(await aiJobFor\(msg\.tabId\)/);
     expect(background).toMatch(/msg\.origin === "ai_draft" \|\| msg\.origin === "ai_draft_edited" \? \{ origin: msg\.origin \}/);
     expect(frame).toMatch(/session\.useText\(msg\.id, msg\.value, msg\.origin\)/);
   });

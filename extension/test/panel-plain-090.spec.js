@@ -23,7 +23,7 @@ vi.mock("@/lib/store", () => ({
 
 const { aiSaid, AiSaidLine, AI_WAIT, TOPIC_WORDS } = await import("../panel/src/components/AiSaid.tsx");
 const { JobPick, PICK_SAYS } = await import("../panel/src/views/JobPick.tsx");
-const { WorkChoiceLine } = await import("../panel/src/views/WorkChoice.tsx");
+const { WorkChoiceLine, workChoiceChanged } = await import("../panel/src/views/WorkChoice.tsx");
 const { UseAi } = await import("../panel/src/components/UseAi.tsx");
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -99,7 +99,10 @@ describe("the one job question (FR-501, FR-208)", () => {
     await render(React.createElement(AiSaidLine, { outcome: { status: "no_job" }, need: { frameId: 0, id: "q1" }, tabId: 9, onAgain: again }));
     expect(host.textContent).toContain("Which job is this for?");
     const go = host.querySelector('[data-testid="job-pick-go"]');
-    expect(go.disabled).toBe(true);
+    // 091 FR-602: never silently dead. A press with nothing picked says so and sends nothing.
+    await act(async () => go.click());
+    expect(host.querySelector('[data-testid="job-pick-none"]').textContent).toBe(PICK_SAYS.none);
+    expect(sendMessage).not.toHaveBeenCalled();
     const select = host.querySelector("select");
     await act(async () => {
       select.value = "job-1";
@@ -124,6 +127,33 @@ describe("the one job question (FR-501, FR-208)", () => {
     expect(sendMessage).toHaveBeenCalledWith({ type: "confirmWorkChoice", tabId: 9, jobId: null });
     expect(done).not.toHaveBeenCalled();
     expect(host.querySelector('[data-testid="job-pick-failed"]').textContent).toBe(PICK_SAYS.failed);
+  });
+  it("091 FR-602: a pick the list shows but React never heard of is the one used (the usual résumé, never a job's)", async () => {
+    const sendMessage = vi.fn(async () => ({ ok: true }));
+    globalThis.chrome = { runtime: { sendMessage } };
+    const done = vi.fn();
+    await render(React.createElement(JobPick, { onDone: done }));
+    const select = host.querySelector("select");
+    // First a job, heard by React.
+    await act(async () => {
+      select.value = "job-1";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    // Then "None of these", with no change event at all (seen live on Gusto).
+    select.value = "usual";
+    await act(async () => host.querySelector('[data-testid="job-pick-go"]').click());
+    expect(sendMessage).toHaveBeenCalledWith({ type: "confirmWorkChoice", tabId: 9, jobId: null });
+    expect(sendMessage).not.toHaveBeenCalledWith({ type: "confirmWorkChoice", tabId: 9, jobId: "job-1" });
+    expect(done).toHaveBeenCalledWith({ jobId: null });
+  });
+  it("091 FR-604: the work choice is asked for again when the page's job, the saved jobs or this tab's confirm change", () => {
+    expect(workChoiceChanged({ je_saved_cache: {} }, "local", 9)).toBe(true);
+    expect(workChoiceChanged({ je_page_confirm: {} }, "session", 9)).toBe(true);
+    expect(workChoiceChanged({ je_not_this: {} }, "session", 9)).toBe(true);
+    expect(workChoiceChanged({ "je_confirm_tab:9": {} }, "session", 9)).toBe(true);
+    expect(workChoiceChanged({ "je_confirm_tab:4": {} }, "session", 9)).toBe(false);
+    expect(workChoiceChanged({ je_work_ok: {} }, "session", 9)).toBe(true);
+    expect(workChoiceChanged({ je_other: {} }, "local", 9)).toBe(false);
   });
   it("once confirmed: Filling for <job> · Change", async () => {
     globalThis.chrome = { runtime: { sendMessage: vi.fn(async () => ({ ok: true })) } };

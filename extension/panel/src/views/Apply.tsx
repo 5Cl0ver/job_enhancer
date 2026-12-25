@@ -552,7 +552,7 @@ export function Apply({
             <Section title="Need you" count={needYou.length} dot="bg-needs" open={isOpen("need")} onToggle={() => toggle("need")}>
               <HistoryHelp key={`${tab.id}|${tab.url}`} needs={needYou} tabId={tab.id ?? undefined} />
               {needsFirst(needYou).map((n) => (
-                <NeedRow key={`${n.frameId}:${n.id}`} need={n} letterJob={fillJob} again={again} onLetter={fillJob ? () => onWrite(fillJob.job_listing_id, true) : undefined} onFill={() => void autofill(null)} />
+                <NeedRow key={`${n.frameId}:${n.id}`} need={n} letterJob={fillJob} again={again} onLetter={fillJob ? () => onWrite(fillJob.job_listing_id, true) : undefined} onFill={() => void autofill(null)} jobAsked={workAsk} />
               ))}
             </Section>
           )}
@@ -1600,7 +1600,7 @@ function CheckRow({ item }: { item: FillCheck }) {
  * opens Write on "Myself" for THAT job (`onLetter`, spec 041); with no job
  * it's only a file to upload.
  */
-function NeedRow({ need, letterJob, again = "Fill again", onLetter, onFill }: { need: FillNeed; letterJob?: SavedJob | null; again?: string; onLetter?: () => void; onFill?: () => void }) {
+function NeedRow({ need, letterJob, again = "Fill again", onLetter, onFill, jobAsked = false }: { need: FillNeed; letterJob?: SavedJob | null; again?: string; onLetter?: () => void; onFill?: () => void; /** 091 FR-601: the card above is already asking which job. */ jobAsked?: boolean }) {
   const act = useAction();
   const { tab } = usePanel();
   const [editing, setEditing] = React.useState(false);
@@ -1704,10 +1704,19 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter, onFill }: { 
           </Button>
         )}
       </div>
-      {picksJob && onFill && (
+      {picksJob && onFill && !jobAsked && (
         <div className="pt-1.5">
           <JobPick action="Fill my jobs here" onDone={() => onFill()} />
         </div>
+      )}
+      {/* 091 FR-601: one job question at a time. The card above asks it; this row points there. */}
+      {picksJob && jobAsked && (
+        <p className="pt-1.5 text-xs text-muted-foreground" data-testid="need-pick-above">
+          Pick the job above.{" "}
+          <button type="button" className="cursor-pointer text-primary underline underline-offset-2" onClick={() => document.querySelector('[data-testid="work-choice"]')?.scrollIntoView({ block: "center", behavior: "smooth" })}>
+            Show me
+          </button>
+        </p>
       )}
       {adding && (
         <>

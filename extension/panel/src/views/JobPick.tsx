@@ -1,7 +1,8 @@
 // The one "Which job is this for?" (spec 090 FR-501): the work-choice card,
 // "Use AI" and "Write a draft" with no job, and a row held for the job's
 // files all ask it the same way. A short list (the saved jobs, and "None of
-// these: my usual résumé"), and ONE button, disabled until a pick.
+// these: my usual résumé"), and ONE button. A press with nothing picked
+// says "Pick a job in the list first." (091 FR-602: never silently dead).
 //
 // Every answer is the user's confirm for this application
 // (`confirmWorkChoice`, `jobId` null for the usual résumé), awaited: on a
@@ -19,6 +20,7 @@ export const USUAL = "usual";
 export const PICK_SAYS = {
   ask: "Which job is this for?",
   failed: "Couldn't use that job's résumé. Pick again.",
+  none: "Pick a job in the list first.",
 };
 
 /** Confirm the pick for this application (090 FR-501). True when it held. */
@@ -55,27 +57,54 @@ export function JobPick({
   const [pick, setPick] = React.useState("");
   const [working, setWorking] = React.useState(false);
   const [failed, setFailed] = React.useState(false);
-  React.useEffect(() => setPick(""), [tab.url]);
+  const [none, setNone] = React.useState(false);
+  // 091 FR-602: the list as the page shows it. A pick that reached the list
+  // but not its change event (seen live: the list said one job, the panel
+  // knew another, and the button did nothing) still counts: the list's own
+  // value is read at the press, and followed on pointer, key and blur.
+  const list = React.useRef<HTMLSelectElement>(null);
+  const shown = () => list.current?.value ?? pick;
+  const follow = () => {
+    const v = shown();
+    if (v !== pick) setPick(v);
+    if (v) setNone(false);
+  };
+  React.useEffect(() => {
+    setPick("");
+    setNone(false);
+    setFailed(false);
+    if (list.current) list.current.value = "";
+  }, [tab.url]);
   const go = async () => {
-    if (tab.id == null || !pick) return;
+    if (tab.id == null) return;
+    const chosen = shown();
+    if (chosen !== pick) setPick(chosen);
+    // Never a silent press: nothing picked says so.
+    if (!chosen) return setNone(true);
+    setNone(false);
     setWorking(true);
     setFailed(false);
-    const ok = await confirmPick(tab.id, pick);
+    const ok = await confirmPick(tab.id, chosen);
     setWorking(false);
     if (!ok) return setFailed(true);
-    await onDone({ jobId: pick === USUAL ? null : pick });
+    await onDone({ jobId: chosen === USUAL ? null : chosen });
   };
   return (
     <div className="flex flex-col gap-1.5" data-testid="job-pick">
       <span className="text-[13px] text-quiet">{PICK_SAYS.ask}</span>
       <Select
+        ref={list}
         aria-label={PICK_SAYS.ask}
         value={pick}
         onChange={(e) => {
           setPick(e.target.value);
           setFailed(false);
+          setNone(false);
         }}
         onInput={(e) => setPick((e.target as HTMLSelectElement).value)}
+        onPointerUp={follow}
+        onKeyUp={follow}
+        onBlur={follow}
       >
         <option value="" disabled>
           {PICK_SAYS.ask}
@@ -88,10 +117,15 @@ export function JobPick({
         ))}
       </Select>
       {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
-      <Button onClick={go} busy={working || busy} disabled={!pick || working || busy} className="h-auto w-full whitespace-normal py-2" data-testid="job-pick-go">
+      <Button onClick={go} busy={working || busy} disabled={working || busy} className="h-auto w-full whitespace-normal py-2" data-testid="job-pick-go">
         {!(working || busy) && <Zap />}
         {action}
       </Button>
+      {none && (
+        <span className="text-xs text-destructive" data-testid="job-pick-none">
+          {PICK_SAYS.none}
+        </span>
+      )}
       {failed && (
         <span className="text-xs text-destructive" data-testid="job-pick-failed">
           {PICK_SAYS.failed}
