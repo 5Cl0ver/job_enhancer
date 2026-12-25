@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from functools import lru_cache
 from typing import Any, Protocol, TypeVar
 
 from app.services.ssn_guard import (
@@ -83,11 +84,10 @@ _STRONG_PRIVATE_RE = re.compile(
             r"tarjeta de (cr[e\u00e9]dito|d[e\u00e9]bito)|carte (bancaire|de cr[e\u00e9]dit)|cart[a\u00e3]o de (cr[e\u00e9]dito|d[e\u00e9]bito)",
             r"c[o\u00f3]digo de seguridad|code de s[e\u00e9]curit[e\u00e9]|pr[u\u00fc]fziffer|kartenpr[u\u00fc]fnummer|\bname on card\b|\bcard ?holder\b",
             r"\bgeheimzahl\b|palavra[ -]passe|\b(security|memorable) (word|information)\b|\bapi token\b|\b(recovery|seed) phrase\b",
-            r"\bchallenge (answer|response)\b|\bhint answer\b|mother\u2019\s?s maiden|maiden name of your mother|\bname of your first school\b",
-            # a security question's answer
-            r"\bfirst pet\b|\bname of your (first )?pet\b|\bpet'?s name\b|\bfavou?rite teacher\b",
-            r"\b(first|elementary|primary) school (you )?attended\b|\bcity (were you|you were) born\b",
-            r"\bchildhood (best )?(friend|nickname)\b|\b(make|model) of your first car\b",
+            r"\bchallenge (answer|response)\b|\bhint answer\b|mother\u2019\s?s maiden|maiden name of your mother",
+            # (A security question's answer is a secret by the words "security
+            # question" / "secret answer" above, never by its subject: "the
+            # name of your first pet" is also an ordinary question.)
         )
     ),
     re.I,
@@ -194,7 +194,7 @@ def is_secret_answer(
     return never_keep(answer, question_text, question, *more)
 
 
-def never_keep(answer: Any, *words: Any) -> bool:
+def never_keep(answer: Any, *words: Any, kind: Any = None, names: Any = None) -> bool:
     """THE one check every write and every read asks (spec 093): may this
     answer, given under these words, ever be kept or handed out? No when any
     of the words asks for a secret (a code, a password, a PIN, a card, a
@@ -202,11 +202,35 @@ def never_keep(answer: Any, *words: Any) -> bool:
     number, in any of five languages), when the words themselves hold a
     Social Security number, or when the answer is one (nine plain digits
     count unless the words clearly ask for a phone, a ZIP, pay or an order
-    style number)."""
-    said = [w for w in _each(words) if isinstance(w, str) and w.strip()]
+    style number).
+
+    ``names``: the box's HTML name and id ("ssn4", "tax_id"): read by the
+    narrower rule for names. ``kind``: words that can only say what else the
+    box is (a profile field's own key, "contact.phone"; type "tel")."""
+    said = tuple(w for w in _each(words) if isinstance(w, str) and w.strip())
+    named = tuple(w for w in _each([names]) if isinstance(w, str) and w.strip())
+    kinds = tuple(w for w in _each([kind]) if isinstance(w, str) and w.strip())
+    if isinstance(answer, str) and len(answer) <= 200:
+        return _never_keep(answer, said, named, kinds)
+    return _never_keep_any(answer, said, named, kinds)
+
+
+def _never_keep_any(answer: Any, said: tuple, named: tuple, kinds: tuple) -> bool:
+    if _words_refuse(said, named):
+        return True
+    return is_ssn_value(answer, *said, kind=[*kinds, *named] or None)
+
+
+@lru_cache(maxsize=4096)
+def _words_refuse(said: tuple, named: tuple) -> bool:
     if any(asks_for_secret(w) or has_ssn_shape(w) for w in said):
         return True
-    return is_ssn_value(answer, *said)
+    return bool(named) and names_a_secret(named)
+
+
+@lru_cache(maxsize=8192)
+def _never_keep(answer: str, said: tuple, named: tuple, kinds: tuple) -> bool:
+    return _never_keep_any(answer, said, named, kinds)
 
 
 def asks_for_secret(words: str | None) -> bool:
@@ -233,6 +257,20 @@ def _each(words: Iterable[Any]) -> Iterable[Any]:
             yield from _each(w.values())
         else:
             yield w
+
+
+def taught_never_keep(fingerprint: Any, answer: Any = None) -> bool:
+    """A taught box that must never be kept or filled: its label, its
+    placeholder, its HTML name or id ask for a secret, or its answer is a
+    Social Security number."""
+    fp = fingerprint if isinstance(fingerprint, dict) else {}
+    return never_keep(
+        answer,
+        fp.get("label"),
+        fp.get("placeholder"),
+        names=[fp.get("name"), fp.get("id")],
+        kind=[fp.get("type"), fp.get("autocomplete")],
+    )
 
 
 class _Answer(Protocol):

@@ -222,7 +222,18 @@ def test_a_box_by_its_html_name(name):
 
 @pytest.mark.parametrize(
     "name",
-    ["businessName", "className", "first_name", "id", "field_17", "id_zip", "phone", "address_line2", "city", "session"],
+    [
+        "businessName",
+        "className",
+        "first_name",
+        "id",
+        "field_17",
+        "id_zip",
+        "phone",
+        "address_line2",
+        "city",
+        "session",
+    ],
 )
 def test_ordinary_html_names(name):
     assert not names_a_secret(name)
@@ -349,9 +360,15 @@ def test_a_value_is_read_with_the_label_beside_it(value, want):
 
 
 def test_the_deep_scrub_reads_its_keys_and_goes_to_any_depth():
-    assert g.scrub_deep({"q": "National ID", "a": NINE}) == {"q": "National ID", "a": g.REMOVED}
+    assert g.scrub_deep({"q": "National ID", "a": NINE}) == {
+        "q": "National ID",
+        "a": g.REMOVED,
+    }
     assert g.scrub_deep({"ssn": 123456789}) == {"ssn": g.REMOVED}
-    assert g.scrub_deep({"q": "Phone", "a": "612345678"}) == {"q": "Phone", "a": "612345678"}
+    assert g.scrub_deep({"q": "Phone", "a": "612345678"}) == {
+        "q": "Phone",
+        "a": "612345678",
+    }
     deep: object = "123-45-6789"
     for _ in range(60):
         deep = {"x": [deep]}
@@ -386,7 +403,20 @@ def test_every_digit_script_unicode_knows_is_folded():
 
 
 def test_characters_that_cannot_be_seen_never_hide_one():
-    for cp in (0x200E, 0x200F, 0x202A, 0x2066, 0x2061, 0x034F, 0x061C, 0x180E, 0xFE0F, 0x00AD, 0x7F, 0x0301):
+    for cp in (
+        0x200E,
+        0x200F,
+        0x202A,
+        0x2066,
+        0x2061,
+        0x034F,
+        0x061C,
+        0x180E,
+        0xFE0F,
+        0x00AD,
+        0x7F,
+        0x0301,
+    ):
         assert g.has_ssn_shape(f"12{chr(cp)}3-45-6789"), hex(cp)
         assert g.has_ssn_shape(f"123{chr(cp)}-45-6789"), hex(cp)
     for cp in (0x1F, 0x85, 0x0B):

@@ -253,7 +253,9 @@ SSN_MASK_TAIL = (
     rf"[0-9]{{4}}{_EDGE_Z}(?![-./][0-9])"
 )
 # The whole answer is a mask and four digits ("***6789", "???-??-6789").
-SSN_MASK_WHOLE = rf"^[^0-9A-Za-z]{{0,3}}{_M}{{3,}}[^0-9A-Za-z]{{0,3}}[0-9]{{4}}[^0-9A-Za-z]{{0,3}}$"
+SSN_MASK_WHOLE = (
+    rf"^[^0-9A-Za-z]{{0,3}}{_M}{{3,}}[^0-9A-Za-z]{{0,3}}[0-9]{{4}}[^0-9A-Za-z]{{0,3}}$"
+)
 # Any marks between the groups of a WHOLE answer.
 _LSEP = r"[ \t\r\n\-./_:,;~|*+=()\[\]\u2022\\'\"&@%^!?#<>{}`$]"
 # Exactly nine digits, marks allowed between them ("123456789", "123 456
@@ -359,9 +361,7 @@ _DIGIT_WORDS = {
     "zero": "0", "oh": "0", "one": "1", "two": "2", "three": "3", "four": "4",
     "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9",
 }  # fmt: skip
-_DIGIT_WORD = re.compile(
-    r"(?<![a-z])(?:" + "|".join(_DIGIT_WORDS) + r")(?![a-z])", _FI
-)
+_DIGIT_WORD = re.compile(r"(?<![a-z])(?:" + "|".join(_DIGIT_WORDS) + r")(?![a-z])", _FI)
 
 # ── The words on a box ────────────────────────────────────────────────────
 # A number that belongs to something else ("Employee ID", "Requisition ID",
@@ -379,8 +379,12 @@ _BENIGN = (
     r"recruiter|agency|booking|reservation|interview|meeting|vehicle|provider|"
     r"opening|source|role|listing|workday|opportunity|campus|university|alumni|union"
 )
-_ID_WORD = r"(?:identification|identificaci[o\u00f3]n|identity|identifier|i d(?![a-z])|id)"
-_NUMBER_WORD = r"(?:numbers?(?![a-z])|num(?![a-z])|nbr(?![a-z])|no(?![a-z])|nr(?![a-z])|#)"
+_ID_WORD = (
+    r"(?:identification|identificaci[o\u00f3]n|identity|identifier|i d(?![a-z])|id)"
+)
+_NUMBER_WORD = (
+    r"(?:numbers?(?![a-z])|num(?![a-z])|nbr(?![a-z])|no(?![a-z])|nr(?![a-z])|#)"
+)
 _BENIGN_ID = re.compile(
     rf"(?<![a-z])(?:{_BENIGN})s?(?:['\u2019]s)?[ ]+{_ID_WORD}(?![a-z])", _FI
 )
@@ -682,7 +686,18 @@ def valid_ssn_digits(digits: str) -> bool:
 
 
 # How nine digits near the words are written when they are one number.
-_NINE_WAYS = {(9,), (3, 2, 4), (3, 3, 3), (3, 6), (6, 3), (5, 4), (4, 5), (2, 7), (7, 2), (1,) * 9}
+_NINE_WAYS = {
+    (9,),
+    (3, 2, 4),
+    (3, 3, 3),
+    (3, 6),
+    (6, 3),
+    (5, 4),
+    (4, 5),
+    (2, 7),
+    (7, 2),
+    (1,) * 9,
+}
 
 
 def _cluster_spans(m: re.Match[str]) -> list[tuple[int, int]]:
@@ -714,7 +729,10 @@ def _named_spans(folded: str) -> list[tuple[int, int]]:
             continue
         for ns, ne in names:
             after = ne <= c.start() <= ne + NAMED_REACH
-            before = c.end() <= ns <= c.end() + NAMED_BACK and "\n\n" not in folded[c.end() : ns]
+            before = (
+                c.end() <= ns <= c.end() + NAMED_BACK
+                and "\n\n" not in folded[c.end() : ns]
+            )
             if not (after or before):
                 continue
             # The words for something else between them, or right before.
@@ -730,7 +748,11 @@ def _named_spans(folded: str) -> list[tuple[int, int]]:
         for t in tails:
             if t.start() < lo or t.end() > hi:
                 continue
-            out.append((t.start(), t.end()) if t.group(1) is not None else (t.end() - 4, t.end()))
+            out.append(
+                (t.start(), t.end())
+                if t.group(1) is not None
+                else (t.end() - 4, t.end())
+            )
     return out
 
 
@@ -761,7 +783,11 @@ def _spans(text: str, *, out: bool = False) -> list[tuple[int, int]]:
         for s, e in _spans_in(folded, out=out):
             if e <= s:
                 continue
-            found.append((starts[s], ends[e - 1]) if starts is not None and ends is not None else (s, e))
+            found.append(
+                (starts[s], ends[e - 1])
+                if starts is not None and ends is not None
+                else (s, e)
+            )
     merged: list[tuple[int, int]] = []
     for s, e in sorted(found):
         if merged and s <= merged[-1][1]:
@@ -888,9 +914,20 @@ def id_box_words(*words: Any) -> bool:
 # What a box's HTML name or id says, written as one word ("applicantssn",
 # "taxid", "tin"). Only ever asked of a name or an id, never of a label.
 _NAME_IDS = frozenset(
-    "ssn ssan tin itin sin nino cpf curp dni nie nif pesel bsn nric tfn utr nss niss".split()
+    (
+        "ssn", "ssan", "tin", "itin", "sin", "nino", "cpf", "curp", "dni", "nie",
+        "nif", "pesel", "bsn", "nric", "tfn", "utr", "nss", "niss",
+    )
+)  # fmt: skip
+_NAME_PARTS = (
+    "socialsec",
+    "taxid",
+    "taxpayer",
+    "nationalid",
+    "govid",
+    "govtid",
+    "socialinsurance",
 )
-_NAME_PARTS = ("socialsec", "taxid", "taxpayer", "nationalid", "govid", "govtid", "socialinsurance")
 
 
 def id_name_words(*names: Any) -> bool:
@@ -1000,7 +1037,11 @@ def _whole_is_one(text: str, ok: bool, named: bool) -> bool:
     if " " in t or "	" in t:
         # "X X X - X X - 6 7 8 9": the same answer with its spaces out.
         tight = t.replace(" ", "").replace("	", "")
-        if _MASK_WHOLE.match(tight) or _MASKED.fullmatch(tight) or _MASK_RUN.fullmatch(tight):
+        if (
+            _MASK_WHOLE.match(tight)
+            or _MASKED.fullmatch(tight)
+            or _MASK_RUN.fullmatch(tight)
+        ):
             return True
     if named and len(_digits(t)) >= 4:
         return True  # under an ID box's words: the last four are never kept
@@ -1042,6 +1083,9 @@ def is_ssn_value(value: Any, *words: Any, kind: Any = None) -> bool:
             return True
     named = id_box_words(*words)
     ok = not named and (nine_ok_words(*words) or _kind_ok(kind))
+    if not isinstance(value, str | int | float):
+        # A list of numbers, as the database reads it ("[1, 2, 3, ...]").
+        texts.append(json.dumps(value, default=str, ensure_ascii=False))
     return any(_whole_is_one(t, ok, named) for t in texts)
 
 
@@ -1066,14 +1110,43 @@ def _labels_of(entry: dict, keys: tuple[str, ...]) -> list[str]:
     out = [entry[k] for k in keys if isinstance(entry.get(k), str)]
     fp = entry.get("fingerprint")
     if isinstance(fp, dict):
-        out += [fp[k] for k in ("label", "name", "id", "placeholder") if isinstance(fp.get(k), str)]
+        out += [
+            fp[k]
+            for k in ("label", "name", "id", "placeholder")
+            if isinstance(fp.get(k), str)
+        ]
     return out
 
 
+# A field NAME that says its value is an ID. Short on purpose: a name like
+# "other_id" or "unique_id" is a row's own id, never a person's.
+_KEY_IDS = frozenset(
+    {
+        "national id",
+        "government id",
+        "gov id",
+        "govt id",
+        "id number",
+        "identification number",
+        "passport number",
+        "tax id",
+        "taxpayer id",
+    }
+)
+
+
 def _key_is_id(key: Any) -> bool:
-    """A field NAME that says the value is one ("ssn", "tax_id"). Never a
-    bare "id": that is a row's own."""
-    return isinstance(key, str) and bool(key) and (strong_id_words(key) or id_number_words(key))
+    """A field NAME that says the value is one ("ssn", "tax_id",
+    "national_id"). Never a bare "id" or "other_id": that is a row's own."""
+    if not isinstance(key, str) or not key:
+        return False
+    t = _label(key).lower()
+    if strong_id_words(key) or t in _KEY_IDS:
+        return True
+    joined = t.replace(" ", "")
+    return any(tok in _NAME_IDS for tok in t.split()) or any(
+        p in joined for p in _NAME_PARTS
+    )
 
 
 def _key_names_one(value: Any, depth: int = 0) -> bool:
@@ -1101,7 +1174,10 @@ def _key_names_one(value: Any, depth: int = 0) -> bool:
                 and isinstance(b, str | int | float)
                 and not isinstance(b, bool)
                 and id_box_words(a)
-                and len(_digits(_norm(_number_text(b) if not isinstance(b, str) else b))) >= 4
+                and len(
+                    _digits(_norm(_number_text(b) if not isinstance(b, str) else b))
+                )
+                >= 4
             ):
                 return True
         return any(_key_names_one(v, depth + 1) for v in value)
@@ -1148,7 +1224,9 @@ _PLAIN_KEY = re.compile(
 )
 
 
-def scrub_deep(value: Any, mark: str = REMOVED, depth: int = 0, *, out: bool = False) -> Any:
+def scrub_deep(
+    value: Any, mark: str = REMOVED, depth: int = 0, *, out: bool = False
+) -> Any:
     """A JSON value with every string scrubbed (lists and dicts walked, to
     any depth). A value that sits under a key naming an ID ({"ssn": ...}),
     beside a label that does ({"label": "SSN", "value": ...}), or that is the
@@ -1179,7 +1257,8 @@ def scrub_deep(value: Any, mark: str = REMOVED, depth: int = 0, *, out: bool = F
                     continue
                 if isinstance(v, str):
                     precise = said_ok or (
-                        isinstance(k, str) and (bool(_PLAIN_KEY.search(k)) or nine_ok_words(k))
+                        isinstance(k, str)
+                        and (bool(_PLAIN_KEY.search(k)) or nine_ok_words(k))
                     )
                     res[key] = scrub_ssn(v, mark) if precise else text(v, mark)
                 else:
@@ -1197,7 +1276,10 @@ def scrub_deep(value: Any, mark: str = REMOVED, depth: int = 0, *, out: bool = F
                 and isinstance(v, str | int | float)
                 and not isinstance(v, bool)
                 and id_box_words(prev)
-                and len(_digits(_norm(_number_text(v) if not isinstance(v, str) else v))) >= 4
+                and len(
+                    _digits(_norm(_number_text(v) if not isinstance(v, str) else v))
+                )
+                >= 4
             ):
                 res_list.append(mark)
             else:
@@ -1269,9 +1351,7 @@ def scrub_html(page: Any, mark: str = REMOVED) -> str:
 # for numeric. A whole pair (an emoji) goes through jsonb like any text.
 _HI = r"\\u[dD][89abAB][0-9a-fA-F]{2}"
 _LO = r"\\u[dD][c-fC-F][0-9a-fA-F]{2}"
-PG_NOT_JSONB = (
-    rf"(\\u0000|{_HI}(?!{_LO})|(?<!{_HI}){_LO}|[0-9][eE][+-]?[0-9]{{4,}})"
-)
+PG_NOT_JSONB = rf"(\\u0000|{_HI}(?!{_LO})|(?<!{_HI}){_LO}|[0-9][eE][+-]?[0-9]{{4,}})"
 # Full-width digits read as plain ones by the 092 rule (written as a Unicode
 # escape string, so the SQL itself stays plain ASCII).
 _PG_WIDE = "U&'" + "".join(rf"\FF1{d}" for d in range(10)) + "'"
@@ -1327,7 +1407,11 @@ def _pg_class(ranges: Iterable[tuple[int, int]]) -> str:
     def esc(cp: int) -> str:
         return f"\\u{cp:04x}" if cp <= 0xFFFF else f"\\U{cp:08x}"
 
-    return "[" + "".join(esc(a) if a == b else f"{esc(a)}-{esc(b)}" for a, b in ranges) + "]"
+    return (
+        "["
+        + "".join(esc(a) if a == b else f"{esc(a)}-{esc(b)}" for a, b in ranges)
+        + "]"
+    )
 
 
 def _pg_re(pattern: str) -> str:
@@ -1336,7 +1420,13 @@ def _pg_re(pattern: str) -> str:
     return pattern.replace("\u2022", r"\u2022").replace("'", "''")
 
 
-PG_FUNCTIONS = ("je_ssn_fold", "je_has_ssn", "je_ssn_scrub", "je_ssn_answer", "je_ssn_json")
+PG_FUNCTIONS = (
+    "je_ssn_fold",
+    "je_has_ssn",
+    "je_ssn_scrub",
+    "je_ssn_answer",
+    "je_ssn_json",
+)
 
 
 def pg_functions() -> list[str]:
@@ -1374,7 +1464,9 @@ def pg_functions() -> list[str]:
         if chr(cp) not in src:
             src.append(chr(cp))
             dst.append(chr(cp - 0xFEE0))
-    invisible = _pg_class(r for r in INVISIBLE if r != (0x00, 0x08) and r != (0xAD, 0xAD))
+    invisible = _pg_class(
+        r for r in INVISIBLE if r != (0x00, 0x08) and r != (0xAD, 0xAD)
+    )
     invisible = invisible.replace("[", r"[\u0001-\u0008", 1)
     fold = (
         f"translate(regexp_replace(t, '{invisible}', '', 'g'), "
@@ -1400,7 +1492,13 @@ def pg_functions() -> list[str]:
         "CREATE OR REPLACE FUNCTION je_ssn_answer(answer text, words text) RETURNS boolean "
         f"{head} AS $je$ SELECT answer IS NOT NULL AND answer <> '' AND (je_has_ssn(answer) OR ("
         "SELECT f ~ '" + loose + "' OR f ~ '" + mask_whole + "' OR ("
-        "f ~ '" + nine + "' AND f !~ '" + zip4 + "' AND f !~ '" + _pg_re(SSN_MONEY) + "'"
+        "f ~ '"
+        + nine
+        + "' AND f !~ '"
+        + zip4
+        + "' AND f !~ '"
+        + _pg_re(SSN_MONEY)
+        + "'"
         " AND d !~ '^(000|666)' AND d !~ '^...00' AND d !~ '0000$'"
         f" AND lower(coalesce(words, '')) !~ '{PG_NINE_OK}')"
         " FROM (SELECT btrim(je_ssn_fold(replace(answer, U&'\\00AD', ''))) AS f,"

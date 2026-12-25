@@ -62,11 +62,10 @@ const STRONG_PRIVATE = new RegExp(
     String.raw`tarjeta de (cr[e\u00e9]dito|d[e\u00e9]bito)|carte (bancaire|de cr[e\u00e9]dit)|cart[a\u00e3]o de (cr[e\u00e9]dito|d[e\u00e9]bito)`,
     String.raw`c[o\u00f3]digo de seguridad|code de s[e\u00e9]curit[e\u00e9]|pr[u\u00fc]fziffer|kartenpr[u\u00fc]fnummer|\bname on card\b|\bcard ?holder\b`,
     String.raw`\bgeheimzahl\b|palavra[ -]passe|\b(security|memorable) (word|information)\b|\bapi token\b|\b(recovery|seed) phrase\b`,
-    String.raw`\bchallenge (answer|response)\b|\bhint answer\b|mother\u2019\s?s maiden|maiden name of your mother|\bname of your first school\b`,
-    // a security question's answer
-    String.raw`\bfirst pet\b|\bname of your (first )?pet\b|\bpet'?s name\b|\bfavou?rite teacher\b`,
-    String.raw`\b(first|elementary|primary) school (you )?attended\b|\bcity (were you|you were) born\b`,
-    String.raw`\bchildhood (best )?(friend|nickname)\b|\b(make|model) of your first car\b`,
+    String.raw`\bchallenge (answer|response)\b|\bhint answer\b|mother\u2019\s?s maiden|maiden name of your mother`,
+    // (A security question's answer is a secret by the words "security
+    // question" / "secret answer" above, or by its section's heading, never
+    // by its subject: "the name of your first pet" is also an ordinary question.)
   ].join("|"),
   "i",
 );
@@ -231,6 +230,8 @@ export function secretField(field) {
   // words of its own ("Legal name" under "Tax information (SSN)" is a name).
   const said = [...w.around, w.help].some((t) => t && strongIdWords(t));
   if ((said || [h.group, h.section].some((t) => t && idNumberWords(t))) && numberBox(field, value)) return "private";
+  // A box under a "Security question" heading: its answer, whatever it asks.
+  if ([h.legend, h.group, h.section].some((t) => t && /\b(security|secret) (questions?|answers?)\b/i.test(t))) return "private";
   // Three short boxes side by side (3, 2, 4), whatever they are called.
   if (splitPart(field)) return "private";
   // A box with no words of its own under "Enter the Verification Code": a

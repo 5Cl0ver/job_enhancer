@@ -689,6 +689,17 @@ function* leaves(value, depth = 0) {
   } else if (typeof value === "object" && depth < 6) for (const v of Object.values(value)) yield* leaves(v, depth + 1);
 }
 
+/** A value as JSON with a space after each mark, the way the database prints one. */
+function spacedJson(v) {
+  if (Array.isArray(v)) return `[${v.map(spacedJson).join(", ")}]`;
+  if (v && typeof v === "object") {
+    return `{${Object.entries(v)
+      .map(([k, x]) => `${JSON.stringify(k)}: ${spacedJson(x)}`)
+      .join(", ")}}`;
+  }
+  return JSON.stringify(v) ?? "null";
+}
+
 /** Digits written as words read as digits ("one two three..."). */
 function spoken(text) {
   if ((text.match(digitWord()) || []).length < 4) return text;
@@ -738,8 +749,18 @@ function labelsOf(entry, keys) {
   return out;
 }
 
-/** A field NAME that says the value is one ("ssn", "tax_id"). Never a bare "id": that is a row's own. */
-const keyIsId = (key) => typeof key === "string" && !!key && (strongIdWords(key) || idNumberWords(key));
+// A field NAME that says its value is an ID. Short on purpose: a name like
+// "other_id" or "unique_id" is a row's own id, never a person's.
+const KEY_IDS = new Set(["national id", "government id", "gov id", "govt id", "id number", "identification number", "passport number", "tax id", "taxpayer id"]);
+
+/** A field NAME that says the value is one ("ssn", "tax_id", "national_id"). Never a bare "id" or "other_id": that is a row's own. */
+function keyIsId(key) {
+  if (typeof key !== "string" || !key) return false;
+  const t = label(key).toLowerCase();
+  if (strongIdWords(key) || KEY_IDS.has(t)) return true;
+  const joined = t.replace(/ /g, "");
+  return t.split(" ").some((tok) => NAME_IDS.has(tok)) || NAME_PARTS.some((p) => joined.includes(p));
+}
 const has4 = (v) => {
   const p = typeof v === "string" ? v : numberText(v);
   return p.length <= LONG_TEXT && digitsOf(norm(p)).length >= 4;
@@ -783,6 +804,8 @@ export function isSsnValueOf(value, words = [], kind = null) {
   }
   const isNamed = idBoxWords(...words);
   const ok = !isNamed && (nineOkWords(...words) || (kind != null && [...flat([kind])].some((w) => NINE_OK.test(label(w)))));
+  // A list of numbers, as the database reads it ("[1, 2, 3, ...]").
+  if (typeof value === "object") texts.push(spacedJson(value));
   return texts.some((t) => wholeIsOne(t, ok, isNamed));
 }
 

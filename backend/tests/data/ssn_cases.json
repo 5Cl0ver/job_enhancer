@@ -8187,6 +8187,20 @@
     8,
     9
    ],
+   []
+  ],
+  [
+   [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
    [
     "SSN"
    ]
@@ -10762,21 +10776,6 @@
    "PTIN P01234567",
    [],
    "H_itin"
-  ],
-  [
-   [
-    1,
-    2,
-    3,
-    4,
-    5,
-    6,
-    7,
-    8,
-    9
-   ],
-   [],
-   "I_types"
   ],
   [
    123456789.5,
@@ -14418,12 +14417,7 @@
    "Mothers maiden name",
    "Mother\u2019s maiden name",
    "Maiden name of your mother",
-   "First pet's name",
-   "What was the name of your first pet?",
-   "What city were you born in?",
    "What is your mother's maiden name?",
-   "Name of your first school",
-   "Favorite teacher",
    "Security Question 1",
    "Security Question 1 Answer",
    "Hint answer",
@@ -14503,6 +14497,11 @@
   "Secret",
   "Token",
   "Answer",
+  "First pet's name",
+  "What was the name of your first pet?",
+  "What city were you born in?",
+  "Name of your first school",
+  "Favorite teacher",
   "Login",
   "Username",
   "User ID",
