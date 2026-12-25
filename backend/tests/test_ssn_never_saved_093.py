@@ -1,6 +1,8 @@
 """Spec 093: every way the attackers got a number saved, on the real routes.
 
-Each test failed on main at b462d20 (the number was stored and handed back).
+Run against main at b462d20, 58 of these tests fail (the number was stored
+and handed back); the other six are what must keep working (ordinary answers
+still save, an ordinary box is still taught).
 Only made-up numbers (123-45-6789, 900-12-4471, 123456789).
 """
 
