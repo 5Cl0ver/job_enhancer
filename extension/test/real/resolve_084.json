@@ -419,6 +419,43 @@
     "answer": null
    }
   },
+  "28c848deefc93eef92e999c8b804b3e4f5d3f4ce": {
+   "question": {
+    "text": "Will you now or in the future require sponsorship for employment visa status in this country?",
+    "kind": "buttons",
+    "options": [
+     "Yes",
+     "No"
+    ],
+    "attrs": {},
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": "auth.sponsorship",
+    "layer": "pattern",
+    "score": 0.96,
+    "decision": "fill",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": {
+     "id": null,
+     "field_key": "auth.sponsorship",
+     "value": false,
+     "value_text": "No",
+     "source": "you",
+     "confirmed": true,
+     "scope": "everywhere",
+     "company_key": null,
+     "saved_job_id": null,
+     "needs_look": null,
+     "last_used_at": null,
+     "use_count": 0,
+     "updated_at": null
+    }
+   }
+  },
   "28d133ff2cc54fc08b528ab005507baf70156a34": {
    "question": {
     "text": "Where are you currently located?",

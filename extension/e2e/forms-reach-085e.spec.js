@@ -97,7 +97,7 @@ test("Teamtailor: a form locked until its qualifying questions are answered (eve
   const { lines } = await replay("teamtailor-1.html");
   // Never dropped as spam traps: the profile's boxes filled, the rest listed.
   for (const q of ["First name", "Last name", "Email", "Phone"]) {
-    expect(lines.filter((l) => l === `${q} Required | text | filled (profile)`)).toHaveLength(1);
+    expect(lines.filter((l) => l === `${q} | text | filled (profile)`)).toHaveLength(1); // (091: the "Required" mark is no part of the question)
   }
   expect(line(lines, /^What are your salary expectations.*\| textarea \| left for you/)).toHaveLength(1);
   expect(line(lines, /^How many years of B2B SaaS Experience.*\| left for you/)).toHaveLength(1);

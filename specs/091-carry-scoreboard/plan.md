@@ -340,6 +340,7 @@ npm run score && npm run score:084                                              
 | R2 (after C + D) | | | | | | | |
 | R3 (after E–I) | | | | | | | |
 | Prove ×3 | 0.99.0 | | | (U2 + U3) | | | spread, both typing modes |
+| Prove (2026-12-25, after the 093 merge) | 0.99.0 | 96.6% of 59 | 94.4% of 36 | 89.1% of 265 (U2 97.0% of 66; U3+U4 85.3% of 109; fresh U5 87.8% of 90, 28 of 34 sites) | 0 | not rerun | one live run, 100 of 121 sites, all repeats 90.8% of 360 (filled 269, cards 58, missed 33). Recorded track 58% of 119, 0 wrong (saved pages have no scripts, so drawn lists do not open). Two misses are 093's nine-digit rule on a tick list whose hidden choice ids are nine digits (Gusto, Twilio "How did you hear"): reported, not loosened. After the run: two jobs on one unknown shared host no longer share a review, and "desired total compensation" wordings get the pay card (checked live on the same pages). |
 
 ## Order and delivery
 
