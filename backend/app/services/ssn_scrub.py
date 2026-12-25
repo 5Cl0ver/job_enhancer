@@ -32,6 +32,7 @@ from app.models.ssn_events import (
     ECHO_COLUMNS,
     ROWS_GO,
     removed_columns,
+    scrubbed_columns,
 )
 from app.services.ssn_guard import PG_SSN_SHAPE, REMOVED, pg_text
 
@@ -39,7 +40,20 @@ logger = logging.getLogger(__name__)
 
 # Nine digits and nothing else: the rows worth reading for the nine-digit
 # rule (which needs the box's words, so Python decides).
-_PG_NINE = r"^[^0-9A-Za-z]{0,3}([0-9][ \t\u00a0]*){8}[0-9][^0-9A-Za-z]{0,3}$"
+_PG_NINE = r"^[^0-9A-Za-z]{0,3}([0-9][^0-9A-Za-z]{0,3}){8}[0-9][^0-9A-Za-z]{0,3}$"
+# The whole answer is 3-2-4 with any marks between (``ssn_guard.SSN_LOOSE``).
+_PG_LOOSE = (
+    r"^[^0-9A-Za-z]{0,3}[0-9]{3}[^0-9A-Za-z]{1,3}[0-9]{2}[^0-9A-Za-z]{1,3}[0-9]{4}"
+    r"[^0-9A-Za-z]{0,3}$"
+)
+
+
+def blank_sql(table: str, column: str) -> str | None:
+    """A profile field that held one goes blank (NULL), never "[removed]":
+    it is filled into forms as it is. None: replace in place instead."""
+    if table != "application_profiles" or is_json(table, column):
+        return None
+    return "NULL" if Base.metadata.tables[table].c[column].nullable else "''"
 
 
 def is_json(table: str, column: str) -> bool:
@@ -74,7 +88,7 @@ async def _answers(db: AsyncSession, pg: bool) -> int:
                             pg_text(f"{table}.{c}", is_json=is_json(table, c))
                         ).op("~")(shape)
                         for c in cols
-                        for shape in (PG_SSN_SHAPE, _PG_NINE)
+                        for shape in (PG_SSN_SHAPE, _PG_NINE, _PG_LOOSE)
                     ]
                 )
             )
@@ -90,9 +104,19 @@ async def _answers(db: AsyncSession, pg: bool) -> int:
                     labels[row.user_id] = await store._labels(db, row.user_id)
                 if store.holds_ssn(row, labels[row.user_id]):
                     bad = cols
+            where = [c == getattr(row, c.key) for c in pk]
+            fixed = scrubbed_columns(row)
+            if fixed and not bad:
+                # Long text that mentioned one: the number alone is replaced.
+                await db.execute(
+                    update(model)
+                    .where(*where)
+                    .values({c: getattr(row, c) for c in fixed})
+                )
+                n += 1
+                continue
             if not bad:
                 continue
-            where = [c == getattr(row, c.key) for c in pk]
             if table == "profile_answer_history":
                 await db.execute(update(model).where(*where).values(dict.fromkeys(bad)))
             else:
@@ -101,39 +125,44 @@ async def _answers(db: AsyncSession, pg: bool) -> int:
     return n
 
 
-async def _echoes(db: AsyncSession) -> int:
-    """Postgres only: the number alone is replaced, in place."""
-    n = 0
+async def _echo_table(db: AsyncSession, table: str) -> int:
+    """One table of echo text (Postgres): a row that only holds one goes
+    (``ROWS_GO``); elsewhere the number alone is replaced, in place."""
     shape = {"shape": PG_SSN_SHAPE}
-    for table, cols in ROWS_GO.items():
-        where = " OR ".join(f"{pg_whole(table, c)} ~ :shape" for c in cols)
+    if table in ROWS_GO:
+        where = " OR ".join(f"{pg_whole(table, c)} ~ :shape" for c in ROWS_GO[table])
         res = await db.execute(
             text(f"DELETE FROM {table} WHERE {where}"),  # noqa: S608
             shape,
         )
-        n += res.rowcount or 0
-    for table, cols in ECHO_COLUMNS.items():
-        # One look per table; the per-column work only when it found one.
-        where = " OR ".join(f"{pg_whole(table, c)} ~ :shape" for c in cols)
-        found = await db.scalar(
-            text(f"SELECT 1 FROM {table} WHERE {where} LIMIT 1"),  # noqa: S608
-            shape,
-        )
-        if not found:
-            continue
-        for col in cols:
-            src = pg_whole(table, col)
+        return res.rowcount or 0
+    cols = ECHO_COLUMNS[table]
+    # One look per table; the per-column work only when it found one.
+    where = " OR ".join(f"{pg_whole(table, c)} ~ :shape" for c in cols)
+    found = await db.scalar(
+        text(f"SELECT 1 FROM {table} WHERE {where} LIMIT 1"),  # noqa: S608
+        shape,
+    )
+    if not found:
+        return 0
+    n = 0
+    for col in cols:
+        src = pg_whole(table, col)
+        params = dict(shape)
+        new = blank_sql(table, col)
+        if new is None:
             new = f"regexp_replace({src}, :shape, :mark, 'g')"
+            params["mark"] = REMOVED
             if is_json(table, col):
                 new = f"CAST({new} AS json)"
-            res = await db.execute(
-                text(
-                    f"UPDATE {table} SET {col} = {new}"  # noqa: S608
-                    f" WHERE {src} ~ :shape"
-                ),
-                {**shape, "mark": REMOVED},
-            )
-            n += res.rowcount or 0
+        res = await db.execute(
+            text(
+                f"UPDATE {table} SET {col} = {new}"  # noqa: S608
+                f" WHERE {src} ~ :shape"
+            ),
+            params,
+        )
+        n += res.rowcount or 0
     return n
 
 
@@ -145,15 +174,33 @@ async def scrub(session_factory: async_sessionmaker[AsyncSession] | None = None)
         from app.database import AsyncSessionLocal
 
         session_factory = AsyncSessionLocal
+    n = 0
+    failed = 0
     try:
         async with session_factory() as db:
             pg = db.get_bind().dialect.name == "postgresql"
-            n = await _answers(db, pg)
+            # Each part is kept by itself: one table that cannot be read
+            # never undoes the rest.
+            parts = [("answers", None)]
             if pg:
-                n += await _echoes(db)
-            await db.commit()
+                parts += [(t, t) for t in {**ROWS_GO, **ECHO_COLUMNS}]
+            for name, table in parts:
+                try:
+                    if table is None:
+                        n += await _answers(db, pg)
+                    else:
+                        n += await _echo_table(db, table)
+                    await db.commit()
+                except Exception as exc:  # noqa: BLE001 - the next part still runs
+                    failed += 1
+                    await db.rollback()
+                    logger.error("092 scrub failed (%s): %s", name, type(exc).__name__)
     except Exception as exc:  # noqa: BLE001 - never stops the server starting
         logger.error("092 scrub failed: %s", type(exc).__name__)
-        return 0
-    logger.info("092 scrub: %d saved answer(s) removed", n)
+        return n
+    logger.info(
+        "092 scrub: %d saved answer(s) removed%s",
+        n,
+        f" ({failed} part(s) failed)" if failed else "",
+    )
     return n

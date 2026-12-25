@@ -510,6 +510,215 @@ def test_postgres_scrub_at_start(pg_db):
     assert FAKE not in bug and FAKE2 not in bug and PHONE in bug
 
 
+# \u2500\u2500 Review fixes: values jsonb cannot hold, long text, profile fields \u2500\u2500\u2500\u2500\u2500
+HALF = "\\ud83d"  # the JSON escape for half an emoji (cut by a length limit)
+LONG = f"I managed a budget of {FAKE} across four teams in 2019."
+
+
+async def _odd_seed(name: str, uid) -> dict:
+    """Rows written as the database would hold them (JSON text and all)."""
+    import asyncpg
+    from sqlalchemy import insert
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.models import Base
+
+    con = await asyncpg.connect(f"postgresql://postgres:postgres@{LOCAL}/{name}")
+    ids = {}
+
+    async def answer(key, json_text, text=None):
+        ids[key] = uuid.uuid4()
+        await con.execute(
+            "INSERT INTO profile_answers (id, user_id, field_key, scope, value,"
+            " value_text, source, use_count, seen_count, legacy_keys, created_at,"
+            " updated_at) VALUES ($1, $2, $3, 'everywhere', $4::json, $5, 'form',"
+            " 0, 1, '[]'::json, now(), now())",
+            ids[key],
+            uid,
+            f"custom.{ids[key].hex[:8]}",
+            json_text,
+            text,
+        )
+
+    await answer("half", f'"a{HALF}"')
+    await answer("half_ssn", f'"{HALF} {FAKE}"')
+    await answer("huge", "1e999999")
+    await answer("long", json.dumps(LONG), LONG)
+    await con.execute(
+        "INSERT INTO custom_answers (user_id, question_key, question_text, answer)"
+        " VALUES ($1, 'essay', 'Tell us about a project', $2)",
+        uid,
+        LONG,
+    )
+    await con.close()
+    engine = create_async_engine(
+        f"postgresql+asyncpg://postgres:postgres@{LOCAL}/{name}"
+    )
+    async with engine.begin() as c:
+        for title in ("odd half", "odd huge"):
+            await c.execute(
+                insert(Base.metadata.tables["bug_reports"]).values(
+                    id=uuid.uuid4(), section="Job Catcher", title=title
+                )
+            )
+        await c.execute(
+            insert(Base.metadata.tables["application_profiles"]).values(
+                user_id=uid,
+                first_name="Wren",
+                phone="123 45 6789",
+                address_line1=f"Apt {FAKE}",
+                city="Portland",
+            )
+        )
+    await engine.dispose()
+    con = await asyncpg.connect(f"postgresql://postgres:postgres@{LOCAL}/{name}")
+    for title, steps in (("odd half", f'["x{HALF}"]'), ("odd huge", "[1e999999]")):
+        await con.execute(
+            "UPDATE bug_reports SET steps = $2::json, context = $3::json"
+            " WHERE title = $1",
+            title,
+            steps,
+            f'{{"n": "{HALF} {FAKE2}"}}',
+        )
+    await con.close()
+    return ids
+
+
+async def _odd_state(name: str, uid) -> dict:
+    import asyncpg
+
+    con = await asyncpg.connect(f"postgresql://postgres:postgres@{LOCAL}/{name}")
+    out = {
+        "answers": {
+            r["id"]: (r["v"], r["value_text"])
+            for r in await con.fetch(
+                "SELECT id, value::text AS v, value_text FROM profile_answers"
+            )
+        },
+        "essay": await con.fetchval(
+            "SELECT answer FROM custom_answers WHERE question_key = 'essay'"
+        ),
+        "bugs": [
+            r["c"]
+            for r in await con.fetch("SELECT context::text AS c FROM bug_reports")
+        ],
+        "profile": dict(
+            await con.fetchrow(
+                "SELECT first_name, phone, address_line1, city FROM"
+                " application_profiles WHERE user_id = $1",
+                uid,
+            )
+        ),
+    }
+    await con.close()
+    return out
+
+
+def _odd_checks(ids, s):
+    # Half an emoji, a number too large: kept, and never an error.
+    assert ids["half"] in s["answers"] and ids["huge"] in s["answers"]
+    # A number beside half an emoji is still found.
+    assert ids["half_ssn"] not in s["answers"]
+    # Long text that only mentions one: kept, the number alone replaced.
+    want = LONG.replace(FAKE, "[removed]")
+    assert s["answers"][ids["long"]] == (json.dumps(want), want)
+    assert s["essay"] == want
+    assert not any(FAKE2 in b for b in s["bugs"])
+    # A profile field goes blank, never "[removed]".
+    assert s["profile"] == {
+        "first_name": "Wren",
+        "phone": None,
+        "address_line1": None,
+        "city": "Portland",
+    }
+
+
+def test_postgres_values_jsonb_cannot_hold_never_stop_it(pg_db):
+    """One stored row with half an emoji must not fail the migration (the
+    deploy), a later write, or the scrub at start."""
+    import asyncpg
+
+    _ok(_pg_alembic(pg_db, "stamp", PREV))
+    base = _run(_seed(pg_db))
+    ids = _run(_odd_seed(pg_db, base["user"]))
+    proc = _ok(_pg_alembic(pg_db, "upgrade", HEAD))
+    assert FAKE not in proc.stdout + proc.stderr
+    s = _run(_odd_state(pg_db, base["user"]))
+    _odd_checks(ids, s)
+    assert len(_run(_state(pg_db))["checks"]) == len(ANSWER_COLUMNS)
+
+    async def later_writes():
+        con = await asyncpg.connect(f"postgresql://postgres:postgres@{LOCAL}/{pg_db}")
+        try:
+            # With the CHECK in place: such a value is still saved, and a
+            # row that holds one can still be changed. Never an error.
+            await con.execute(
+                "UPDATE profile_answers SET use_count = use_count + 1 WHERE id = $1",
+                ids["half"],
+            )
+            for text in (f'"b{HALF}"', "1e999999", f'["c{HALF}", "d"]'):
+                await con.execute(
+                    "INSERT INTO profile_answers (id, user_id, field_key, scope,"
+                    " value, source, use_count, seen_count, legacy_keys,"
+                    " created_at, updated_at) VALUES ($1, $2, $3, 'everywhere',"
+                    " $4::json, 'form', 0, 1, '[]'::json, now(), now())",
+                    uuid.uuid4(),
+                    base["user"],
+                    f"custom.{uuid.uuid4().hex[:8]}",
+                    text,
+                )
+            # ...and a number beside one is still refused by the database.
+            with pytest.raises(asyncpg.CheckViolationError):
+                await con.execute(
+                    "INSERT INTO profile_answers (id, user_id, field_key, scope,"
+                    " value, source, use_count, seen_count, legacy_keys,"
+                    " created_at, updated_at) VALUES ($1, $2, 'custom.zz',"
+                    " 'everywhere', $3::json, 'form', 0, 1, '[]'::json, now(), now())",
+                    uuid.uuid4(),
+                    base["user"],
+                    f'"{HALF} {FAKE}"',
+                )
+        finally:
+            await con.close()
+
+    _run(later_writes())
+    # Full-width digits are refused by the database too.
+    wide = "".join(chr(0xFF10 + int(c)) if c.isdigit() else c for c in FAKE)
+    assert _run(_refused(pg_db, base["user"], wide))
+
+
+def test_postgres_scrub_at_start_with_odd_rows(pg_db):
+    """The boot scrub: the same rows, no migration first. Nothing raises,
+    every part is kept by itself, and a second run finds nothing."""
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from app.services import ssn_scrub
+
+    async def go():
+        base = await _seed(pg_db)
+        ids = await _odd_seed(pg_db, base["user"])
+        engine = create_async_engine(
+            f"postgresql+asyncpg://postgres:postgres@{LOCAL}/{pg_db}"
+        )
+        factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+        first = await ssn_scrub.scrub(factory)
+        second = await ssn_scrub.scrub(factory)
+        await engine.dispose()
+        return base, ids, first, second, await _odd_state(pg_db, base["user"])
+
+    base, ids, first, second, s = _run(go())
+    assert first > 0 and second == 0
+    _odd_checks(ids, s)
+
+
+def test_the_slow_part_runs_before_any_table_is_locked():
+    src = (BACKEND / "alembic" / "versions" / "n092a1b2c3d4_no_ssn_saved.py").read_text(
+        encoding="utf-8"
+    )
+    up = src[src.index("def upgrade()") :]
+    assert up.index("_scrub_recordings(bind)") < up.index("_add_checks(bind)")
+
+
 def test_the_migration_uses_the_apps_own_rule():
     src = (BACKEND / "alembic" / "versions" / "n092a1b2c3d4_no_ssn_saved.py").read_text(
         encoding="utf-8"

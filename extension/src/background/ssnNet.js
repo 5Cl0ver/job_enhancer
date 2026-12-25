@@ -13,18 +13,30 @@
 //   older Job Catcher, a queued save, a review line).
 //
 // PURE but for what is handed in: unit-tested in test/ssn-092.spec.js.
-import { REMOVED, hasSsnShape, isSsnValue, scrubDeep, scrubSsn } from "../autofill/classify/ssn.js";
+import { REMOVED, hasSsnShape, isSsnValue, scrubSsn } from "../autofill/classify/ssn.js";
 import { secretAnswer } from "../autofill/classify/secrets.js";
 
-/** A request body (JSON text) with every SSN-shaped value replaced; the same text when there is none. */
+/**
+ * A request body (JSON text) without any Social Security number: an
+ * answer-like entry whose answer is one is DROPPED (never sent on as
+ * "[removed]", which the app would keep as an answer), and one inside
+ * longer text (a report, a page's words) is replaced. The same text when
+ * there is none.
+ */
 export function scrubBody(body) {
-  if (typeof body !== "string" || !hasSsnShape(body)) return body;
+  if (typeof body !== "string" || !MAYBE_ONE.test(body)) return body;
+  let parsed;
   try {
-    return JSON.stringify(scrubDeep(JSON.parse(body)));
+    parsed = JSON.parse(body);
   } catch {
     return scrubSsn(body);
   }
+  const got = purgeValue(parsed, 0, ssnAnswer, false);
+  return got.changed ? JSON.stringify(got.value) : body;
 }
+
+// Worth parsing: three digits, or a mask's marks, somewhere in the body.
+const MAYBE_ONE = /\p{Nd}{3}|[xX*#\u2022\u25cf]{3}/u;
 
 /**
  * Wrap `scope.fetch` so every text body sent to the app is scrubbed.
@@ -61,16 +73,39 @@ function wholly(v, key) {
   return clean === REMOVED || (clean === text && isSsnValue(v, key));
 }
 
+// Nine bare digits with no words beside them (a box the user typed in is
+// remembered by where it is, not by its label): in what Job Catcher keeps
+// about typed boxes, that is forgotten too.
+const NINE_BARE = /^\D{0,3}(?:\d\D{0,3}){8}\d\D{0,3}$/;
+const ZIP4 = /^\D{0,3}\d{5}[-.]\d{4}\D{0,3}$/;
+const TYPED_BOXES = /^je_edits:/;
+const nineBare = (v) => typeof v === "string" && NINE_BARE.test(v.trim()) && !ZIP4.test(v.trim());
+
 /** An answer-like object whose answer is one: the whole entry goes. */
-const answerLike = (v) => !!v && typeof v === "object" && !Array.isArray(v) && secretAnswer(v);
+function answerLike(v) {
+  return !!v && typeof v === "object" && !Array.isArray(v) && secretAnswer(v);
+}
+
+/**
+ * An entry on its way to the app whose own answer IS one (by the answer,
+ * never by the question's words alone: a report may quote any question).
+ */
+function ssnAnswer(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const label = v.question_text || v.question || v.wording || v.label || v.fingerprint?.label;
+  return [v.answer, v.value].some((a) => wholly(a, label) || wholly(a, v.question_key));
+}
 
 /**
  * A stored value without any Social Security number: an answer-like entry
  * that holds one is dropped, a plain remembered value that is one is
  * dropped with its key, and one inside longer text is replaced.
+ * @param {(v: *) => boolean} [isAnswer]  which entries go whole
+ * @param {boolean} [named]  a key is the value's label (Job Catcher's own
+ *   storage); false for a request's field names ("id" is not an ID box)
  * @returns {{value: *, changed: boolean}}
  */
-export function purgeValue(value, depth = 0) {
+export function purgeValue(value, depth = 0, isAnswer = answerLike, named = true) {
   if (typeof value === "string") {
     const clean = scrubSsn(value);
     return { value: clean, changed: clean !== value };
@@ -80,11 +115,11 @@ export function purgeValue(value, depth = 0) {
   if (Array.isArray(value)) {
     const out = [];
     for (const item of value) {
-      if (answerLike(item) || wholly(item)) {
+      if (isAnswer(item) || wholly(item)) {
         changed = true;
         continue;
       }
-      const got = purgeValue(item, depth + 1);
+      const got = purgeValue(item, depth + 1, isAnswer, named);
       if (got.changed) changed = true;
       out.push(got.value);
     }
@@ -92,11 +127,11 @@ export function purgeValue(value, depth = 0) {
   }
   const out = {};
   for (const [k, v] of Object.entries(value)) {
-    if (hasSsnShape(k) || answerLike(v) || wholly(v, k)) {
+    if (hasSsnShape(k) || isAnswer(v) || wholly(v, named ? k : undefined)) {
       changed = true;
       continue;
     }
-    const got = purgeValue(v, depth + 1);
+    const got = purgeValue(v, depth + 1, isAnswer, named);
     if (got.changed) changed = true;
     out[k] = got.value;
   }
@@ -124,7 +159,11 @@ export async function purgeStorage(area) {
       gone.push(key);
       continue;
     }
-    const got = purgeValue(value);
+    let got = purgeValue(value);
+    if (TYPED_BOXES.test(key) && got.value?.edits && typeof got.value.edits === "object") {
+      const edits = Object.fromEntries(Object.entries(got.value.edits).filter(([, v]) => !nineBare(v)));
+      if (Object.keys(edits).length !== Object.keys(got.value.edits).length) got = { value: { ...got.value, edits }, changed: true };
+    }
     if (got.changed) set[key] = got.value;
   }
   try {

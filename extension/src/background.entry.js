@@ -3738,7 +3738,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           const { [k]: held } = await chrome.storage.session.get(k);
           const edits = held?.site === site ? { ...held.edits } : {};
           delete edits[msg.key]; // newest last
-          edits[msg.key] = String(msg.value ?? "").slice(0, 500);
+          // Never a Social Security number (spec 092): that box is forgotten.
+          const edit = String(msg.value ?? "").slice(0, 500);
+          if (!msg.forget && !secretValue(edit)) edits[msg.key] = edit;
           const keys = Object.keys(edits);
           for (const old of keys.slice(0, Math.max(0, keys.length - 300))) delete edits[old];
           await chrome.storage.session.set({ [k]: { site, edits } });

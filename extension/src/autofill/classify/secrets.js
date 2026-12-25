@@ -136,13 +136,16 @@ export function secretAnswer(a) {
  */
 export const secretValue = (value, ...words) => isSsnValue(value, ...words);
 
-/** What a scanned box holds right now (its element's own value), or "". */
+/** What a scanned box holds right now (its element's own value, or its inner typing box's), or "". */
 function heldValue(field) {
   const el = field?.el;
   if (!el) return "";
   try {
     if (typeof el.value === "string") return el.value;
     if (el.isContentEditable) return String(el.textContent || "");
+    // A wrapper or a drawn box: the typing box inside it.
+    const inner = el.querySelector?.('input:not([type="hidden"]):not([type="password"]):not([type="checkbox"]):not([type="radio"]), textarea, [contenteditable="true"]');
+    if (inner) return typeof inner.value === "string" ? inner.value : String(inner.textContent || "");
   } catch {
     /* a detached or foreign element: nothing to read */
   }

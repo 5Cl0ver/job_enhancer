@@ -26,9 +26,16 @@ from sqlalchemy import JSON, String, Text, event, inspect
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
-from app.services.ssn_guard import is_ssn_value, scrub_deep
+from app.services.ssn_guard import (
+    REMOVED,
+    is_long_text,
+    is_ssn_value,
+    scrub_deep,
+    scrub_ssn,
+)
 
 _MARK = "_ssn_removed"
+_FIXED = "_ssn_scrubbed"
 
 # table → (the columns that hold an answer, the columns that say what was
 # asked). Only a box's own WORDS count as what was asked (a label, a
@@ -84,6 +91,12 @@ ROWS_GO: dict[str, tuple[str, ...]] = {
 def removed_columns(row: Any) -> tuple[str, ...]:
     """The columns of a stored row that held a Social Security number."""
     return tuple(getattr(row, "__dict__", {}).get(_MARK) or ())
+
+
+def scrubbed_columns(row: Any) -> tuple[str, ...]:
+    """The columns of a stored row whose long text MENTIONED one: read with
+    the number replaced (the row is kept; the scrub at start rewrites it)."""
+    return tuple(getattr(row, "__dict__", {}).get(_FIXED) or ())
 
 
 def ssn_removed(row: Any) -> bool:
@@ -182,6 +195,8 @@ def _scrub_echo(obj: Any, cols: tuple[str, ...], *, changed_only: bool) -> None:
         if value is None:
             continue
         clean = scrub_deep(value)
+        if isinstance(value, str) and value.strip() == REMOVED:
+            clean = ""  # what a scrub left behind is never a value either
         if clean != value:
             if obj.__tablename__ == "application_profiles" and isinstance(value, str):
                 # A profile field is filled into forms as it is: it goes
@@ -196,6 +211,16 @@ def _on_load(obj: Any, *_: Any) -> None:
     bad = [
         c for c in cols if c in obj.__dict__ and is_ssn_value(obj.__dict__[c], *words)
     ]
+    if not bad:
+        return
+    # Long text that only mentions one (an essay, a long fact): the number
+    # alone is replaced; the answer is kept.
+    long = [c for c in bad if is_long_text(obj.__dict__[c])]
+    for c in long:
+        set_committed_value(obj, c, scrub_ssn(obj.__dict__[c]))
+    if long:
+        obj.__dict__[_FIXED] = tuple(long)
+    bad = [c for c in bad if c not in long]
     if not bad:
         return
     if obj.__tablename__ == "profile_answers":

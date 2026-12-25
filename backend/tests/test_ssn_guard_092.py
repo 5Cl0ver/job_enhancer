@@ -38,6 +38,34 @@ def test_phones_zips_dates_pay_are_never_one(value):
     assert g.scrub_ssn(value) == value
 
 
+@pytest.mark.parametrize("value", CASES["loose_yes"])
+def test_a_whole_answer_with_any_marks_is_one(value):
+    """Refused as an ANSWER; never rewritten inside longer text (a link)."""
+    assert g.is_ssn_value(value)
+    assert g.is_ssn_value(value, "Favourite number")
+    assert not g.has_ssn_shape(f"see {value} here")
+    assert g.scrub_ssn(f"see {value} here") == f"see {value} here"
+
+
+@pytest.mark.parametrize("value", CASES["other_digits_yes"])
+def test_digits_of_any_script(value):
+    assert g.has_ssn_shape(value) and g.is_ssn_value(value)
+    assert g.scrub_ssn(f"a {value} b") == "a [removed] b"
+
+
+def test_a_scrub_changes_the_number_alone():
+    """Every other character stays as it was (no NFKC of the whole text)."""
+    page = "<p>Caf\u00e9\u2026 \u2122 \u00bd \ufb01 x\u200dy</p>"
+    assert g.scrub_ssn(page + "XXX-XX-XXXX" + page) == page + "[removed]" + page
+    assert g.scrub_ssn(page) is page or g.scrub_ssn(page) == page
+
+
+def test_long_text_is_told_from_a_number():
+    assert not g.is_long_text("123-45-6789")
+    assert not g.is_long_text(" " * 60 + "123-45-6789")
+    assert g.is_long_text("I managed a budget of 100-50-2000 across teams.")
+
+
 @pytest.mark.parametrize("value", CASES["masked_yes"])
 def test_a_masked_one_counts(value):
     assert g.is_ssn_value(value)

@@ -20,7 +20,7 @@
 //   abbreviations, salaries in their usual forms), then any other email
 //   address and phone number. Returns how many were replaced, by kind.
 
-import { scrubDeep as noSsnDeep, scrubSsn } from "./classify/ssn.js";
+import { idBoxWords, isSsnValue, scrubDeep as noSsnDeep, scrubSsn } from "./classify/ssn.js";
 
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
 // Never recorded: code, things that load from the site, and the page's own noise.
@@ -131,8 +131,16 @@ export function snapshotHtml(doc, { boxOf = () => null, questionOf = () => null,
   const secretChoice = (el, tag) => {
     if (tag !== "input" && tag !== "option" && tag !== "textarea") return false;
     const owner = tag === "option" ? el.closest?.("select") || el : el;
-    const words = questionOf(owner) || questionOf(el) || ownWords(owner);
-    return SENSITIVE_QUESTION.test(String(words || ""));
+    const words = String(questionOf(owner) || questionOf(el) || ownWords(owner) || "");
+    if (SENSITIVE_QUESTION.test(words)) return true;
+    // An ID box ("Identification Number"), or any box that holds a Social
+    // Security number (nine bare digits under an ID box's words too): what
+    // was typed there is never recorded (spec 092).
+    if (tag === "option") return false;
+    if (idBoxWords(words)) return true;
+    const type = (el.getAttribute?.("type") || "").toLowerCase();
+    if (type === "checkbox" || type === "radio" || type === "hidden") return false;
+    return isSsnValue(String(el.value ?? ""), words, el.getAttribute?.("placeholder"), el.getAttribute?.("aria-label"));
   };
   const walk = (node) => {
     for (const n of Array.from(node.childNodes || [])) one(n);

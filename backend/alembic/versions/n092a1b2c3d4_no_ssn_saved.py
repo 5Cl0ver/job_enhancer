@@ -19,6 +19,11 @@ makes the database agree, in three steps:
    - ``profile_answer_history``: the old or new value is blanked, the row
      stays;
    - ``custom_answers``, ``taught_fields``, ``profile_facts``: the row goes;
+   - an answer longer than 40 characters is text that only MENTIONS a
+     number (an essay, a long fact): the number alone is replaced by
+     ``[removed]`` and the answer is kept;
+   - a field of the application profile (a phone, an address line) that
+     holds one goes blank;
    - text that only echoes answers (an apply run's questions and notes, a
      follow-up's answers, a bug report, a shadow report): the number alone
      is replaced by ``[removed]``, in place;
@@ -31,15 +36,19 @@ makes the database agree, in three steps:
 
 2. CHECK. On Postgres, each answer column gets a CHECK constraint, so the
    database itself refuses such a value from any writer, now and later. The
-   constraints are created NOT VALID (a moment's lock, no table scan while
-   it is held) and VALIDATEd after the scrub.
+   constraints are created NOT VALID and VALIDATEd after the scrub, as the
+   LAST statements of the migration (the pages saved for testing are read
+   and rewritten before them), so the tables are locked only for a moment.
 
 3. SQLite (the tests) has no such regular expressions: there the scrub
    runs in Python and no constraint is made.
 
 JSON columns are read through jsonb, which undoes their ``\\uXXXX`` escapes
 (a hard space before the number would otherwise hide it behind the
-escape's own digits).
+escape's own digits). A value jsonb cannot hold (the escape for a NUL, half
+an emoji cut by a length limit, a number too large) is read as its plain
+JSON text instead, so no stored row can stop this migration or a later
+write.
 
 The rule (one pattern) and the list of tables are the app's own
 (``ssn_guard``, ``ssn_events``): one copy, so the scrub, the CHECKs and the
@@ -48,6 +57,7 @@ code can never disagree.
 Downgrade drops the constraints only: what was scrubbed stays scrubbed.
 """
 
+import json
 import logging
 
 import sqlalchemy as sa
@@ -56,10 +66,13 @@ from alembic import op
 from app.models import Base
 from app.models.ssn_events import ANSWER_COLUMNS, ECHO_COLUMNS, ROWS_GO
 from app.services.ssn_guard import (
+    LONG_TEXT,
     PG_SSN_SHAPE,
     REMOVED,
+    is_long_text,
     is_ssn_value,
     pg_text,
+    scrub_ssn,
 )
 
 revision = "n092a1b2c3d4"
@@ -129,8 +142,20 @@ def _scrub_postgres(bind) -> dict[str, int]:
                 n += _run(f"UPDATE {table} SET {sets} WHERE {where}")  # noqa: S608
             done[table] = n
             continue
+        # Long text that only mentions one: the number alone is replaced.
+        n = 0
+        for c in cols:
+            src = _whole(table, c)
+            new = f"regexp_replace({src}, '{SHAPE}', '{REMOVED}', 'g')"
+            if _is_json(table, c):
+                new = f"CAST({new} AS json)"
+            n += _run(
+                f"UPDATE {table} SET {c} = {new}"  # noqa: S608
+                f" WHERE char_length(btrim({_value(table, c)})) > {LONG_TEXT}"
+                f" AND {_value(table, c)} ~ '{SHAPE}'"
+            )
         where = " OR ".join(f"{_value(table, c)} ~ '{SHAPE}'" for c in cols)
-        done[table] = _run(f"DELETE FROM {table} WHERE {where}")  # noqa: S608
+        done[table] = n + _run(f"DELETE FROM {table} WHERE {where}")  # noqa: S608
     for table, cols in ROWS_GO.items():
         cols = _present(bind, table, cols)
         if not cols:
@@ -146,6 +171,10 @@ def _scrub_postgres(bind) -> dict[str, int]:
             new = f"regexp_replace({src}, '{SHAPE}', '{REMOVED}', 'g')"
             if _is_json(table, col):
                 new = f"CAST({new} AS json)"
+            elif table == "application_profiles":
+                # Filled into forms as it is: blank, never "[removed]".
+                nullable = Base.metadata.tables[table].c[col].nullable
+                new = "NULL" if nullable else "''"
             n += _run(
                 f"UPDATE {table} SET {col} = {new}"  # noqa: S608
                 f" WHERE {src} ~ '{SHAPE}'"
@@ -167,6 +196,16 @@ def _add_checks(bind) -> None:
 
 
 # ── SQLite (the tests): the same scrub, in Python ─────────────────────────
+def _loaded(v):
+    """A stored JSON text value as the value it holds."""
+    if isinstance(v, str) and v[:1] == '"':
+        try:
+            return json.loads(v)
+        except ValueError:
+            return v
+    return v
+
+
 def _scrub_python(bind) -> dict[str, int]:
     done: dict[str, int] = {}
     for table, (cols, _) in ANSWER_COLUMNS.items():
@@ -179,10 +218,27 @@ def _scrub_python(bind) -> dict[str, int]:
         ).fetchall()
         n = 0
         for row in rows:
-            bad = [c for c, v in zip(cols, row[1:], strict=True) if is_ssn_value(v)]
+            vals = dict(zip(cols, row[1:], strict=True))
+            bad = [c for c, v in vals.items() if is_ssn_value(_loaded(v))]
             if not bad:
                 continue
             n += 1
+            long = [c for c in bad if is_long_text(_loaded(vals[c]))]
+            if long and table != "profile_answer_history":
+                # Long text that only mentions one: the number alone goes.
+                for c in long:
+                    new = scrub_ssn(_loaded(vals[c]))
+                    if isinstance(vals[c], str) and vals[c] != _loaded(vals[c]):
+                        new = json.dumps(new)
+                    bind.execute(
+                        sa.text(
+                            f"UPDATE {table} SET {c} = :v WHERE rowid = :r"  # noqa: S608
+                        ),
+                        {"v": new, "r": row[0]},
+                    )
+                bad = [c for c in bad if c not in long]
+                if not bad:
+                    continue
             if table == "profile_answer_history":
                 if any(c.startswith("old_") for c in bad):
                     bad = sorted({*bad, *[c for c in cols if c.startswith("old_")]})
@@ -227,12 +283,15 @@ def _scrub_recordings(bind) -> int:
 
 def upgrade() -> None:
     bind = op.get_bind()
+    # The slow part first (each saved page is read and rewritten), while no
+    # table is locked; the constraints are the last statements.
+    pages = _scrub_recordings(bind)
     if bind.dialect.name == "postgresql":
         done = _scrub_postgres(bind)
         _add_checks(bind)
     else:
         done = _scrub_python(bind)
-    done["page_recordings"] = _scrub_recordings(bind)
+    done["page_recordings"] = pages
     # Only how many, never what.
     log.info(
         "092: Social Security numbers removed from saved answers: %s",

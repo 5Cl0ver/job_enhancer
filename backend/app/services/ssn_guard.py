@@ -15,16 +15,25 @@ n092a1b2c3d4).
 A value is a Social Security number when:
 
 1. it holds three digits, two digits, four digits with a separator between
-   the groups (a dash, a dot, a slash, an underscore, spaces, a typographic
-   dash, a hard space; spaces around a separator allowed), not as part of a
+   the groups (a dash, a dot, spaces, a typographic dash, a hard space;
+   spaces around a separator allowed), not as part of a
    longer run of digits. An ITIN (9xx) has the same shape. A number with
    more groups hanging on it ("+31 612 34 5678", "1-123-45-6789") is a
    phone or a part number and is left alone;
 2. it holds a masked one ("XXX-XX-1234", "***-**-1234");
 3. it holds nine digits in a row right next to the words for one ("my SSN
    is 123456789"); or
-4. it is exactly nine digits (spaces allowed) AND the box's words look like
-   an ID box ("National ID", "Identification Number", "Tax ID"...).
+4. it is exactly nine digits (spaces or marks between them allowed; never
+   the 5-4 of a ZIP+4) AND the box's words look like an ID box ("National
+   ID", "Identification Number", "Tax ID"...); or
+5. the WHOLE answer is three digits, two, four with any marks between the
+   groups ("123/45/6789", "123_45_6789", "123:45:6789"). Only a whole
+   answer: inside longer text a slash or an underscore is a link's or a
+   part number's ("jobs/123/45/6789"), which is left alone.
+
+Digits of any script and full-width marks read as plain ones; characters
+with no width are skipped. A scrub replaces the number alone: every other
+character of the text stays exactly as it was.
 
 Never: a phone number (3-3-4), a ZIP+4 (5-4), a date, pay, a year, or an
 employee or requisition number in an ordinary question.
@@ -43,11 +52,13 @@ from typing import Any
 REMOVED = "[removed]"
 
 # ── The shape (the same three strings in ssn.js) ──────────────────────────
-# White space between the groups, and the "hard" separators: - . / _ a
-# middle dot, a soft hyphen, a typographic dash (U+2010 to U+2015, U+2212).
+# White space between the groups, and the "hard" separators: - . a middle
+# dot, a soft hyphen, a typographic dash (U+2010 to U+2015, U+2212). Never
+# "/" or "_": in running text those belong to links and part numbers (a
+# whole answer written with them is caught by SSN_LOOSE below).
 _WS = r"[ \t\r\n\u00a0]"
 _SP = r"[ \t\u00a0]"
-_HARD = r"[-./_\u00b7\u00ad\u2010-\u2015\u2212]"
+_HARD = r"[-.\u00b7\u00ad\u2010-\u2015\u2212]"
 _HSEP = rf"{_WS}*{_HARD}{_WS}*"
 _SSEP = rf"{_WS}+"
 _ANY = rf"(?:{_HSEP}|{_SSEP})"
@@ -56,12 +67,12 @@ _ANY = rf"(?:{_HSEP}|{_SSEP})"
 # With spaces alone: any other group of digits beside it does ("+31 612 34
 # 5678", "ext 2 123 45 6789").
 SSN_SHAPE = (
-    r"(?<![0-9])(?<![0-9][-./_])(?<![+])"
+    r"(?<![0-9])(?<![0-9][-.])(?<![+])"
     rf"(?:[0-9]{{3}}{_HSEP}[0-9]{{2}}{_ANY}[0-9]{{4}}"
     rf"|[0-9]{{3}}{_SSEP}[0-9]{{2}}{_HSEP}[0-9]{{4}}"
     rf"|(?<![0-9]{_SP})(?<![+]{_SP})"
     rf"[0-9]{{3}}{_SSEP}[0-9]{{2}}{_SSEP}[0-9]{{4}}(?!{_SP}[0-9]))"
-    r"(?![0-9])(?![-./_][0-9])"
+    r"(?![0-9])(?![-.][0-9])"
 )
 # The database reads the very same pattern (Postgres regular expressions
 # know look-behind, and the same escapes).
@@ -79,10 +90,24 @@ SSN_MASKED = (
     r"|(?:[xX]{5}|\*{5}|#{5})[0-9]{4})(?![0-9\w*#])"
 )
 _MASKED = re.compile(SSN_MASKED)
-# Exactly nine digits, spaces allowed ("123456789", "123 456 789"). Never a
-# dash or a dot: "97201-1234" is a ZIP+4.
-SSN_NINE = rf"^[^0-9A-Za-z]{{0,3}}(?:[0-9]{_WS}*){{8}}[0-9][^0-9A-Za-z]{{0,3}}$"
+# Any marks between the groups of a WHOLE answer.
+_LSEP = r"[\s\-./_:,;~|*\u00b7\u00ad\u2010-\u2015\u2212]"
+# Exactly nine digits, marks allowed between them ("123456789", "123 456
+# 789", "123-456789"), under an ID box's words. Never 5-4: "97201-1234" is
+# a ZIP+4.
+SSN_NINE = rf"^[^0-9A-Za-z]{{0,3}}(?:[0-9]{_LSEP}{{0,3}}){{8}}[0-9][^0-9A-Za-z]{{0,3}}$"
+SSN_ZIP4 = r"^[^0-9A-Za-z]{0,3}[0-9]{5}[-.][0-9]{4}[^0-9A-Za-z]{0,3}$"
 _NINE = re.compile(SSN_NINE)
+_ZIP4 = re.compile(SSN_ZIP4)
+# The whole answer is 3-2-4 with any marks between ("123/45/6789").
+SSN_LOOSE = (
+    rf"^[^0-9A-Za-z]{{0,3}}[0-9]{{3}}{_LSEP}{{1,3}}[0-9]{{2}}{_LSEP}{{1,3}}[0-9]{{4}}"
+    r"[^0-9A-Za-z]{0,3}$"
+)
+_LOOSE = re.compile(SSN_LOOSE)
+# Longer than this, an answer is text that MENTIONS a number (an essay, a
+# long fact): a scrub replaces the number inside it and keeps the rest.
+LONG_TEXT = 40
 # Nine digits in a row beside the words for one.
 SSN_NAMED = (
     r"(?:(?<![a-z])s\.?s\.?n\b|\bss\s?#|\bsocial\s+security|\bsocial\s+(?:number|no\b|#)"
@@ -102,15 +127,15 @@ _BENIGN = (
     r"vacancy|student|school|member(?:ship)?|order|reference|ref|"
     r"application|badge|staff|personnel|vendor|supplier|customer|"
     r"client|account|user|login|case|ticket|confirmation|tracking|"
-    r"licen[cs]e|certificate|certification|registration|npi|dea|linkedin|"
-    r"github|skype|caller|device|transaction|invoice|project|product|"
+    r"licen[cs]e|certificate|certification|registration|npi|dea|linked\s?in|"
+    r"git\s?hub|skype|caller|device|transaction|invoice|project|product|"
     r"record|document|form|event|session|team|company|business|store|"
     r"location|office|site|payroll|clock|operator|agent|email|e-mail|"
     r"apple|google|microsoft|facebook|discord|slack|zoom|orcid|referral|"
     r"recruiter|agency|booking|reservation|interview|meeting"
 )
 _ID_WORD = r"(?:identification|identificaci[oó]n|identity|identifier|i\.d\.|id)"
-_NUMBER_WORD = r"(?:numbers?\b|num\b|no\b|nr\b|#)"
+_NUMBER_WORD = r"(?:numbers?\b|num\b|nbr\b|no\b|nr\b|#)"
 _BENIGN_ID = re.compile(rf"\b(?:{_BENIGN})s?(?:['’]s)?[\s-]+{_ID_WORD}(?![a-z])", re.I)
 # "Candidate ID" and "Applicant ID" are the site's own; "Candidate
 # Identification Number" asks for a number of the person's.
@@ -128,21 +153,27 @@ _THEIRS = re.compile(
 )
 # Asked for by name, in a label or a sentence ("What is your ID number?").
 _ID_NUMBER = re.compile(
-    rf"\b{_ID_WORD}\s*{_NUMBER_WORD}|\bn[uú]mero\s+de\s+identificaci[oó]n", re.I
+    rf"\b{_ID_WORD}\s*{_NUMBER_WORD}|\bn[uú]mero\s+de\s+identificaci[oó]n|"
+    rf"\bpassport\s*{_NUMBER_WORD}|\bpersonal\s+{_NUMBER_WORD}",
+    re.I,
 )
 # Only as a short label ("Government ID", "National ID", "Taxpayer").
 _ID_LABEL = re.compile(
     rf"\bgovernment(?:[\s-]+issued)?(?:[\s-]+photo)?[\s-]+(?:{_ID_WORD}(?![a-z])|{_NUMBER_WORD})|"
-    rf"\bnational[\s-]+{_ID_WORD}(?![a-z])|\bfederal[\s-]+{_ID_WORD}(?![a-z])|"
-    rf"\bpersonal[\s-]+{_ID_WORD}(?![a-z])|\btax\s?payer\b|"
-    rf"\b(?:tin|sin)\s*{_NUMBER_WORD}",
+    # "National identity" by itself is about the person ("Citizenship /
+    # national identity"): it needs a number word.
+    rf"\bnational[\s-]+(?:identity\s*{_NUMBER_WORD}|(?!identity){_ID_WORD}(?![a-z]))|"
+    rf"\b(?:federal|fed|govt|gov|state|legal|citizen|personal)\.?[\s-]+{_ID_WORD}(?![a-z])|"
+    rf"\btax\s?payer\b|\b(?:tin|sin)\s*{_NUMBER_WORD}|"
+    r"\bc[eé]dula\b|\bcpf\b|\bnif\b|\baadhaa?r\b",
     re.I,
 )
 # "TIN" and "SIN" in capitals in a short label, or as the whole label; a
 # label that is only "Social", "ID" or "Identification".
 _CAPS = re.compile(r"\b(?:TIN|SIN|ITIN|NINO)\b")
 _WHOLE = re.compile(
-    rf"^\W*(?:your\s+)?(?:tin|sin|social|{_ID_WORD})\W*$",
+    rf"^\W*(?:(?:please\s+)?(?:enter|provide|type)\s+)?(?:your\s+)?"
+    rf"(?:tin|sin|social|{_ID_WORD})\W*$",
     re.I,
 )
 _ASKING = re.compile(
@@ -179,12 +210,35 @@ def _plain(text: Any) -> str:
     return str(text if text is not None else "")
 
 
+_FOLD: dict[int, str | None] = {}
+
+
+def _fold_table() -> dict[int, str | None]:
+    """One character for one: a digit of any script reads as 0-9, a
+    full-width or typographic mark as its plain one. Characters with no
+    width go. Built once, on the first text that is not plain ASCII."""
+    if not _FOLD:
+        table: dict[int, str | None] = {}
+        for cp in range(0x80, 0x20000):
+            ch = chr(cp)
+            if unicodedata.category(ch) == "Nd":
+                table[cp] = str(unicodedata.digit(ch))
+                continue
+            n = unicodedata.normalize("NFKC", ch)
+            if len(n) == 1 and n != ch and n.isascii():
+                table[cp] = n
+        table.update(dict.fromkeys(map(ord, ZERO_WIDTH)))
+        _FOLD.update(table)
+    return _FOLD
+
+
 def _norm(text: str) -> str:
-    """Zero-width characters out; full-width digits and the like read as
-    plain ones."""
+    """The text as the rule reads it: zero-width characters out; digits of
+    any script, full-width digits and marks read as plain ones. One
+    character for one otherwise, so a place in it is a place in ``text``."""
     if text.isascii():
         return text
-    return unicodedata.normalize("NFKC", _ZW.sub("", text))
+    return text.translate(_fold_table())
 
 
 def _label(text: Any) -> str:
@@ -194,11 +248,34 @@ def _label(text: Any) -> str:
     return _CAMEL.sub(" ", t).replace("_", " ")
 
 
+_MAYBE = re.compile(r"[\dxX*#\u2022\u25cf\uff38\uff58\uff0a\uff03]")
+
+
+def _spans(folded: str) -> list[tuple[int, int]]:
+    """Where the numbers are, in the folded text (merged, in order)."""
+    found = [m.span() for m in _SHAPE.finditer(folded)]
+    found += [m.span() for m in _MASKED.finditer(folded)]
+    found += [(m.end(1), m.end()) for m in _NINE_AFTER.finditer(folded)]
+    found += [m.span() for m in _NINE_BEFORE.finditer(folded)]
+    out: list[tuple[int, int]] = []
+    for s, e in sorted(found):
+        if out and s <= out[-1][1]:
+            out[-1] = (out[-1][0], max(e, out[-1][1]))
+        else:
+            out.append((s, e))
+    return out
+
+
+def is_long_text(value: Any) -> bool:
+    """Text long enough to be prose that mentions a number, not a number."""
+    return isinstance(value, str) and len(value.strip()) > LONG_TEXT
+
+
 def has_ssn_shape(text: Any) -> bool:
-    """Does this text hold ###-##-#### (any separator), a masked one, or
-    nine digits beside the words for one?"""
+    """Does this text hold ###-##-#### (a dash, a dot, spaces), a masked
+    one, or nine digits beside the words for one?"""
     t = _plain(text)
-    if not t or not any(c.isdigit() or c in "xX*#\u2022\u25cf" for c in t):
+    if not t or not _MAYBE.search(t):
         return False
     t = _norm(t)
     return bool(
@@ -292,7 +369,11 @@ def is_ssn_value(value: Any, *words: Any) -> bool:
         return True
     if not isinstance(value, str | int | float) and has_ssn_shape(_as_stored(value)):
         return True
-    if any(_NINE.match(_norm(t).strip()) for t in texts):
+    whole = [_norm(t).strip() for t in texts]
+    # What a scrub leaves behind is never an answer either.
+    if any(t == REMOVED or _LOOSE.match(t) for t in whole):
+        return True
+    if any(_NINE.match(t) and not _ZIP4.match(t) for t in whole):
         return id_box_words(*words)
     return False
 
@@ -302,11 +383,23 @@ def scrub_ssn(text: Any, mark: str = REMOVED) -> str:
     the AI, into a log line, into a bug report). The same text when there is
     none."""
     t = _plain(text)
-    if not has_ssn_shape(t):
+    if not t or not _MAYBE.search(t):
         return t
-    out = _MASKED.sub(mark, _SHAPE.sub(mark, _norm(t)))
-    out = _NINE_AFTER.sub(lambda m: m.group(1) + mark, out)
-    return _NINE_BEFORE.sub(mark, out)
+    folded = _norm(t)
+    spans = _spans(folded)
+    if not spans:
+        return t
+    if len(folded) != len(t):
+        # Zero-width characters were skipped: back to places in ``t``.
+        at = [i for i, c in enumerate(t) if c not in ZERO_WIDTH]
+        spans = [(at[s], at[e - 1] + 1) for s, e in spans]
+    out: list[str] = []
+    last = 0
+    for s, e in spans:
+        out += (t[last:s], mark)
+        last = e
+    out.append(t[last:])
+    return "".join(out)
 
 
 def scrub_deep(value: Any, mark: str = REMOVED, depth: int = 0) -> Any:
@@ -327,26 +420,39 @@ def scrub_deep(value: Any, mark: str = REMOVED, depth: int = 0) -> Any:
     return value
 
 
+# What jsonb refuses though json holds it: the escape for a NUL, the escape
+# for half of a surrogate pair (an emoji cut in two by a length limit), a
+# number too large for numeric. ANY surrogate escape counts (a whole pair
+# is harmless to read raw; half of one would stop a cast).
+PG_NOT_JSONB = r"(\\u(0000|[dD][89a-fA-F][0-9a-fA-F]{2})|[0-9][eE][+-]?[0-9]{4,})"
+# Full-width digits read as plain ones by the database too (written as a
+# Unicode escape string, so the SQL itself stays plain ASCII).
+_PG_WIDE = "U&'" + "".join(rf"\FF1{d}" for d in range(10)) + "'"
+
+
 def pg_json(column: str, *, whole: bool) -> str:
     """The SQL that reads a JSON column as text (Postgres), through jsonb,
     which undoes its ``\\uXXXX`` escapes (a hard space before the number
     would otherwise hide it behind the escape's own digits). ``whole``: the
     whole JSON text (to replace in); else a text value by itself.
 
-    jsonb cannot hold the escape for a NUL character; a value with one is
-    read as its plain JSON text instead (CASE fixes the order), so no row
-    can ever make the scrub or a CHECK fail."""
+    jsonb cannot hold everything json can (``PG_NOT_JSONB``); such a value
+    is read as its plain JSON text instead, with the escape for a hard
+    space read as a space (CASE fixes the order), so no row can ever make
+    the scrub or a CHECK fail."""
     raw = f"CAST({column} AS text)"
     through = (
         f"CAST(CAST({column} AS jsonb) AS text)"
         if whole
         else f"(CAST({column} AS jsonb) #>> '{{}}')"
     )
-    return f"(CASE WHEN position('\\u0000' in {raw}) > 0 THEN {raw} ELSE {through} END)"
+    plain = rf"regexp_replace({raw}, '\\u00[aA]0', ' ', 'g')"
+    return f"(CASE WHEN {raw} ~ '{PG_NOT_JSONB}' THEN {plain} ELSE {through} END)"
 
 
 def pg_text(column: str, *, is_json: bool, whole: bool = False) -> str:
     """The SQL that reads a column as the text to check (Postgres), with
-    zero-width characters taken out."""
+    zero-width characters taken out and full-width digits read as plain."""
     src = pg_json(column, whole=whole) if is_json else column
-    return f"regexp_replace({src}, '{PG_ZERO_WIDTH}', '', 'g')"
+    src = f"regexp_replace({src}, '{PG_ZERO_WIDTH}', '', 'g')"
+    return f"translate({src}, {_PG_WIDE}, '0123456789')"

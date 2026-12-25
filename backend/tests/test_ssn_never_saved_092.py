@@ -355,6 +355,56 @@ async def test_scrub_at_start_removes_them_and_nothing_else(
     assert await ssn_scrub.scrub(factory) == 0  # a second run finds nothing
 
 
+@pytest.mark.asyncio
+async def test_long_text_that_mentions_one_keeps_the_rest(
+    engine, client, db_session, test_user
+):
+    """An essay that only mentions a number is not deleted: it is read with
+    the number replaced, and the scrub at start rewrites it."""
+    essay = f"I managed a budget of {FAKE} across four teams in 2019."
+    await db_session.execute(
+        insert(CustomAnswer.__table__).values(
+            user_id=test_user.id,
+            question_key="project",
+            question_text="Tell us about a project",
+            answer=essay,
+        )
+    )
+    await db_session.commit()
+    got = (await client.get(CUSTOM)).json()
+    assert not _has(got)
+    assert essay.replace(FAKE, "[removed]") in json.dumps(got)
+    factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+    assert await ssn_scrub.scrub(factory) == 1
+    stored = await _stored(db_session)
+    assert not _has(stored) and "across four teams" in stored
+    assert await ssn_scrub.scrub(factory) == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "answer", ["[removed]", "123/45/6789", "123_45_6789", "123:45:6789"]
+)
+async def test_what_a_scrub_leaves_is_never_kept_as_an_answer(
+    client, db_session, answer
+):
+    """Job Catcher's last net sends "[removed]" in place of a number: the
+    app never keeps that (or a number written with other marks) as an
+    answer, and keeps the rest of the batch."""
+    res = await client.put(
+        CUSTOM,
+        json={
+            "answers": [
+                _ca("how did you hear", "How did you hear about us?", answer),
+                _ca("notice", "Notice period", "2 weeks"),
+            ]
+        },
+    )
+    assert res.status_code == 200
+    stored = await _stored(db_session)
+    assert answer not in stored and "2 weeks" in stored
+
+
 # ── The AI, the connector, the logs, saved pages ──────────────────────────
 @pytest.mark.asyncio
 async def test_nothing_shaped_like_one_leaves_for_the_ai(monkeypatch):
