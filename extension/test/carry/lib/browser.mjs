@@ -100,7 +100,11 @@ export function writePolicy(method, u, req) {
  * `writes` collects what each page tried to send: {blocked, allowed, faked}.
  */
 export async function openBrowser({ apiUrl, email, password, served = null }) {
-  const ext = await launchExtension({ apiUrl, signedIn: false, config: { APP_URL: apiUrl } });
+  // CARRY_EXT_FROM: another build's folder (a released zip, unzipped: its
+  // manifest.json and dist/) in place of this checkout's build, to score
+  // what shipped.
+  const from = process.env.CARRY_EXT_FROM || undefined;
+  const ext = await launchExtension({ apiUrl, signedIn: false, config: { APP_URL: apiUrl }, ...(from ? { from } : {}) });
   const writes = { blocked: [], allowed: [], faked: [] };
   await ext.context.route("**/*", (route) => {
     const req = route.request();
