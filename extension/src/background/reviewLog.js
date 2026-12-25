@@ -52,10 +52,38 @@ export function siteOf(url) {
   return String(siteKey(url) || "").toLowerCase().replace(/^www\./, "");
 }
 
-/** The one posting an address surely names (a system's own id), else "". */
+/**
+ * The one posting an address surely names (a system's own id), else the job
+ * id any address carries (091 Prove: two companies' jobs on a payroll
+ * system's shared host no rule knows, …/Jobs/Apply/4692142 and
+ * …/jobs/Apply/4693125, shared one review): a whole path part of five or
+ * more digits, a random id, or a job's id in the query. Else "".
+ */
 export function postingOf(url) {
   const k = postingKey(url);
-  return k?.sure ? k.key : "";
+  return k?.sure ? k.key : looseJobId(url);
+}
+
+const JOB_PARAMS = new Set(["job", "jobid", "job_id", "jid", "req", "reqid", "requisitionid", "postingid", "jobreqid"]);
+const RANDOM_ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+function looseJobId(url) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    return "";
+  }
+  if (!/^https?:$/.test(u.protocol)) return "";
+  let id = RANDOM_ID.exec(u.pathname)?.[0] || /(?:^|\/)(\d{5,})(?=\/|$)/.exec(u.pathname)?.[1] || "";
+  if (!id) {
+    for (const [name, value] of u.searchParams) {
+      if (JOB_PARAMS.has(name.toLowerCase()) && /^[\w-]{3,80}$/.test(value) && /\d/.test(value)) {
+        id = value;
+        break;
+      }
+    }
+  }
+  return id ? `${hostOf(url)}:${id.toLowerCase()}` : "";
 }
 
 /**

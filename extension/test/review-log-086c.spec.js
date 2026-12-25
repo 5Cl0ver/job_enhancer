@@ -6,7 +6,7 @@
 // secrets and sensitive answers are never kept; a new job starts afresh while
 // a Workday host hop with the same job keeps the record. Invented people only.
 import { describe, expect, it } from "vitest";
-import { IDLE_MS, SECRET_MASK, SENSITIVE_MASK, anotherApplication, createReviewLog, keyFor, logBox, reviewKey, reviewTabKey } from "../src/background/reviewLog.js";
+import { IDLE_MS, SECRET_MASK, SENSITIVE_MASK, anotherApplication, createReviewLog, keyFor, logBox, postingOf, reviewKey, reviewTabKey } from "../src/background/reviewLog.js";
 import { hiddenFrameCount, reviewBoxes } from "../src/autofill/reviewSnap.js";
 import { chipFor, cleanOrigin, originOf, reviewCounts, reviewRows } from "../panel/src/lib/sources.ts";
 import { seenForPage } from "../panel/src/lib/aiSeen.ts";
@@ -246,6 +246,22 @@ describe("one record per application (086 C)", () => {
     expect(await log.forTab(8, WD2)).not.toBeNull();
   });
 
+  it("two jobs on one host no rule knows (091 Prove 3, a live payroll system's shared host): two applications", () => {
+    const A = "https://recruiting.payhost.example/Recruiting/Jobs/Apply/4692142";
+    const B = "https://recruiting.payhost.example/Recruiting/jobs/Apply/4693125";
+    const recA = { key: keyFor({ url: A }), site: "recruiting.payhost.example", posting: postingOf(A), pages: [] };
+    expect(postingOf(A)).not.toBe("");
+    expect(keyFor({ url: A })).not.toBe(keyFor({ url: B }));
+    expect(anotherApplication(recA, B)).toBe(true);
+    // The same job's own pages (its posting, its form, a later step) stay one application.
+    expect(anotherApplication(recA, "https://recruiting.payhost.example/Recruiting/Jobs/Details/4692142")).toBe(false);
+    expect(anotherApplication(recA, "https://recruiting.payhost.example/Recruiting/Jobs/Apply/4692142/step/2")).toBe(false);
+    expect(anotherApplication(recA, "https://recruiting.payhost.example/Recruiting/Jobs/Thanks")).toBe(false);
+    // An id in the address's query names the job too; a page number never does.
+    expect(anotherApplication({ key: "host:careers.example", site: "careers.example", posting: postingOf("https://careers.example/apply?jobId=880123") }, "https://careers.example/apply?jobId=880456")).toBe(true);
+    expect(anotherApplication({ key: "host:careers.example", site: "careers.example", posting: postingOf("https://careers.example/apply/880123?page=1") }, "https://careers.example/apply/880123?page=2")).toBe(false);
+    expect(postingOf("https://careers.example/apply/step/2")).toBe("");
+  });
   it("anotherApplication: another posting, or another site with no job", () => {
     expect(anotherApplication({ key: "job:1", site: "job-boards.greenhouse.io/northwind", posting: "greenhouse:5386949008" }, GH_B)).toBe(true);
     expect(anotherApplication({ key: "job:1", site: "fernbrook.wd5.myworkdayjobs.com", posting: "" }, WD2)).toBe(false);
