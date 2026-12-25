@@ -11,6 +11,7 @@ import { secretField, secretValue } from "./classify/secrets.js";
 import { PACKET_MAX, aiAskable, askRow, realOptions } from "./classify/aiPacket.js";
 import { combine } from "./classify/combine.js";
 import { LAYER as ONCE_LAYER, cardOf, decideBox, onceVerdicts, originOf, rowFor as onceRow } from "./answerOnce.js";
+import { inEntry } from "./boxContext.js";
 import { readBack } from "./readBack.js";
 import { FILL_KEYS as MAP_FILL_KEYS, buildMapPacket } from "./mapPacket.js";
 import { fingerprintOf, matchTaught } from "./fingerprint.js";
@@ -2089,6 +2090,7 @@ export function createSession(deps) {
     const run = ++onceRun;
     const rows = [];
     const list = leftovers || [];
+    const entrySections = classifySections(list, sectionWays);
     for (const [at, f] of list.entries()) {
       if (rows.length >= 50) break;
       if (filled.has(f.id) || hasValue(f) || !onPage(f) || userEdited(f.el) || busy?.has(String(f.id))) continue;
@@ -2098,7 +2100,11 @@ export function createSession(deps) {
       const q = String(f.question || "");
       if (secretField(f) || fieldGuard(f) || ownQuestionKey(f) || LEGAL_KEYS.has(profileKeyFor(f)) || isMoneyBox(f) || PRIVATE.test(q) || LEGAL_QUESTION.test(q) || isLegalQuestion(q, f.kind) || isHealthQuestion(q)) continue;
       // The labels around it (087 T209): the page's words, sanitized in boxContext.js.
-      const near = [list[at - 1], list[at + 1]].filter(Boolean).map((x) => x.question);
+      const near = [list[at - 1], list[at + 1], list[at - 2], list[at + 2]].filter(Boolean).map((x) => x.question);
+      // 091 FR-103: a box of a job, school or reference entry is the résumé's
+      // to fill. A past answer to another question is never offered there
+      // ("Title" under Experience is not "How did you hear about this position?").
+      if (entrySections.get(f.id) || inEntry(f.question, f.hints?.section, near)) continue;
       const row = onceRow(f, realOptions(f), near);
       if (row) rows.push({ f, row });
     }

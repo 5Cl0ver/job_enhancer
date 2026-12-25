@@ -323,12 +323,22 @@ def entry_label(r: Reading) -> bool:
     return is_entry_label(r.q or r.text)
 
 
+_ENTRY_HEADING = re.compile(
+    r"\b(?:work experience|experience|employment(?: history)?|work history|"
+    r"job history|previous (?:employer|job)|education|school|reference|position)\b",
+    re.I,
+)
+
+
 def in_entry(question: str, ctx: Ctx) -> bool:
-    """091 FR-103: an entry label whose neighbours are entry labels too sits
-    in a job or school entry, whatever its heading says ("Title" between
-    "Company" and "Start date"). Its answer is that entry's, from the résumé."""
-    return is_entry_label(question) and (
-        sum(is_entry_label(n) for n in ctx.neighbours) >= 2
+    """091 FR-103: an entry label under a heading that names past jobs or
+    schools (numbered or not), or beside another entry label ("Title" next to
+    "Company"), sits in a résumé entry. Its answer is that entry's, from the
+    résumé (the same test as the extension's ``boxContext.js`` ``inEntry``)."""
+    if not is_entry_label(question):
+        return False
+    return bool(_ENTRY_HEADING.search(ctx.section or "")) or any(
+        is_entry_label(n) for n in ctx.neighbours
     )
 
 
