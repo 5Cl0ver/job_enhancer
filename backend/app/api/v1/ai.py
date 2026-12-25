@@ -444,7 +444,13 @@ async def build_document_prompt(
         job_title,
         company,
     )
-    return PromptResponse(prompt=prompt, job_title=job_title, company=company)
+    # Spec 093: a number an older upload kept in the resume's text never
+    # leaves in a prompt either (the rest of the text is kept).
+    from app.services.ssn_guard import scrub_ssn
+
+    return PromptResponse(
+        prompt=scrub_ssn(prompt), job_title=job_title, company=company
+    )
 
 
 AI_PAUSED = (

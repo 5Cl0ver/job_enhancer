@@ -9,6 +9,7 @@ import { noWriteSays, send } from "@/lib/chrome";
 import { UPDATE_TO_FILL } from "@/lib/update";
 import { usePanel, type Pick } from "@/lib/store";
 import { profileValues } from "../../../src/autofill/classify/profileKeys.js";
+import { typedRefusal } from "../../../src/autofill/shownValue.js";
 
 /** The profile answers a box can take, in the order people look for them. */
 const ANSWERS: [key: string, label: string][] = [
@@ -139,7 +140,10 @@ function WhatGoesHere({ pick, onDone }: { pick: Pick; onDone: () => void }) {
   const options = pick.field?.options || [];
   const q = query.trim().toLowerCase();
   const choices = ANSWERS.filter(([key, name]) => values[key]?.length && (!q || name.toLowerCase().includes(q) || String(values[key][0]).toLowerCase().includes(q)));
-  const answer = text.trim();
+  // Spec 093: a Social Security number typed here is refused as it is typed
+  // (never written to the page, never kept), in plain words.
+  const refusedSay = typedRefusal(text, pick.field?.label);
+  const answer = refusedSay ? "" : text.trim();
   // Spec 020: a saved answer is used for this question on every site, unless
   // it's about this company only (or a box inside a past job's block).
   const everywhere = pick.learn?.scope === "all";
@@ -266,6 +270,7 @@ function WhatGoesHere({ pick, onDone }: { pick: Pick; onDone: () => void }) {
               </label>
             </>
           )}
+          {refusedSay && <Alert tone="warning">{refusedSay}</Alert>}
           {failed && <Alert tone="warning">{failed}</Alert>}
           {notSaved && <Alert tone="warning">Filled, but Job Catcher couldn't remember it this time (check you're signed in). Point at it again later to teach it.</Alert>}
           <Button variant="ghost" size="sm" className="self-start" onClick={() => startPointing(tab.id)}>

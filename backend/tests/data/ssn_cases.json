@@ -19737,5 +19737,433 @@
    "Yes",
    "SSN"
   ]
+ ],
+ "pages": [
+  {
+   "name": "CONTROL: label 'Social Security Number', nine bare digits",
+   "html": "<label for='a'>Social Security Number</label><input id='a'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "CONTROL: label 'Identification Number', nine bare digits",
+   "html": "<label for='a'>Identification Number</label><input id='a'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "CONTROL: label 'Favourite number', dashed",
+   "html": "<label for='a'>Favourite number</label><input id='a'>",
+   "values": {
+    "a": "123-45-6789"
+   }
+  },
+  {
+   "name": "label 'S.S. #', nine bare digits",
+   "html": "<label for='a'>S.S. #</label><input id='a'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "label 'Soc. #', nine bare digits",
+   "html": "<label for='a'>Soc. #</label><input id='a'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "label 'Social-Security-Number' (hyphens), nine bare digits",
+   "html": "<label for='a'>Social-Security-Number</label><input id='a'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "typo 'Socal Security Number', nine bare digits",
+   "html": "<label for='a'>Socal Security Number</label><input id='a'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "typo 'Social Secuirty Number', nine bare digits",
+   "html": "<label for='a'>Social Secuirty Number</label><input id='a'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "label 'SSA Number', nine bare digits",
+   "html": "<label for='a'>SSA Number</label><input id='a'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "label 'Full social', nine bare digits",
+   "html": "<label for='a'>Full social</label><input id='a'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "French 'Num\u00e9ro de s\u00e9curit\u00e9 sociale', nine bare digits",
+   "html": "<label for='a'>Num\u00e9ro de s\u00e9curit\u00e9 sociale</label><input id='a'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "Spanish 'N\u00famero de Seguridad Social', nine bare digits",
+   "html": "<label for='a'>N\u00famero de Seguridad Social</label><input id='a'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "German 'Sozialversicherungsnummer', nine bare digits",
+   "html": "<label for='a'>Sozialversicherungsnummer</label><input id='a'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "Portuguese 'N\u00famero de Seguran\u00e7a Social', nine bare digits",
+   "html": "<label for='a'>N\u00famero de Seguran\u00e7a Social</label><input id='a'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "label 'EIN', nine bare digits",
+   "html": "<label for='a'>EIN</label><input id='a'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "label 'Please enter your 9-digit number', nine bare digits",
+   "html": "<label for='a'>Please enter your 9-digit number</label><input id='a'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "label 'Last 4', four digits",
+   "html": "<label for='a'>Last 4</label><input id='a'>",
+   "values": {
+    "a": "6789"
+   }
+  },
+  {
+   "name": "label 'Last four digits', four digits",
+   "html": "<label for='a'>Last four digits</label><input id='a'>",
+   "values": {
+    "a": "6789"
+   }
+  },
+  {
+   "name": "label 'Last 4 of SSN' (words caught), four digits",
+   "html": "<label for='a'>Last 4 of SSN</label><input id='a'>",
+   "values": {
+    "a": "6789"
+   }
+  },
+  {
+   "name": "label 'Final four of your social', four digits",
+   "html": "<label for='a'>Final four of your social</label><input id='a'>",
+   "values": {
+    "a": "6789"
+   }
+  },
+  {
+   "name": "label 'Last 4 of S.S.', four digits",
+   "html": "<label for='a'>Last 4 of S.S.</label><input id='a'>",
+   "values": {
+    "a": "6789"
+   }
+  },
+  {
+   "name": "label 'First five of SSN' (words caught), five digits",
+   "html": "<label for='a'>First five of SSN</label><input id='a'>",
+   "values": {
+    "a": "12345"
+   }
+  },
+  {
+   "name": "name=socialSecurityNumber under label 'Number', nine bare digits",
+   "html": "<label for='a'>Number</label><input id='a' name='socialSecurityNumber'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "name=ssn under label 'Number' (name caught), nine bare digits",
+   "html": "<label for='a'>Number</label><input id='a' name='ssn'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "name=social under label 'Number', nine bare digits",
+   "html": "<label for='a'>Number</label><input id='a' name='social'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "name=tin under label 'Number', nine bare digits",
+   "html": "<label for='a'>Number</label><input id='a' name='tin'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "name=govId under label 'Number', nine bare digits",
+   "html": "<label for='a'>Number</label><input id='a' name='govId'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "name=taxId under label 'Number', nine bare digits",
+   "html": "<label for='a'>Number</label><input id='a' name='taxId'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "name=ssn4 under label 'Last 4', four digits",
+   "html": "<label for='a'>Last 4</label><input id='a' name='ssn4'>",
+   "values": {
+    "a": "6789"
+   }
+  },
+  {
+   "name": "name=SSNumber under label 'Number', nine bare digits",
+   "html": "<label for='a'>Number</label><input id='a' name='SSNumber'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "data-testid=ssn-input, class=ssn under label 'Number', nine bare digits",
+   "html": "<label for='a'>Number</label><input id='a' class='ssn-field' data-testid='ssn-input'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "aria-label 'Social Security Number' but label[for] says 'Number', nine bare digits",
+   "html": "<label for='a'>Number</label><input id='a' aria-label='Social Security Number'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "title='Social Security Number', label 'Number', nine bare digits",
+   "html": "<label for='a'>Number</label><input id='a' title='Social Security Number'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "no label, placeholder '###-##-####', nine bare digits",
+   "html": "<div><input id='a' placeholder='###-##-####'></div>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "no label, placeholder '000-00-0000', nine bare digits",
+   "html": "<div><input id='a' placeholder='000-00-0000'></div>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "label 'Number', placeholder 'XXX-XX-XXXX', nine bare digits",
+   "html": "<label for='a'>Number</label><input id='a' placeholder='XXX-XX-XXXX'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "label 'Number', placeholder '___-__-____', nine bare digits",
+   "html": "<label for='a'>Number</label><input id='a' placeholder='___-__-____'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "label 'Number', pattern for 3-2-4 and maxlength 11, nine bare digits",
+   "html": "<label for='a'>Number</label><input id='a' pattern='\\d{3}-?\\d{2}-?\\d{4}' maxlength='11'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "label 'Number' with help text 'Your Social Security number is used for the background check', nine bare digits",
+   "html": "<label for='a'>Number</label><input id='a' aria-describedby='h'><p id='h'>Your Social Security number is used for the background check.</p>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "section heading 'Social Security' over label 'Number', nine bare digits",
+   "html": "<section><h3>Social Security</h3><label for='a'>Number</label><input id='a'></section>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "fieldset legend 'Social Security Number', three boxes Area/Group/Serial",
+   "html": "<fieldset><legend>Social Security Number</legend><label for='a'>Area</label><input id='a' maxlength='3'><label for='b'>Group</label><input id='b' maxlength='2'><label for='c'>Serial</label><input id='c' maxlength='4'></fieldset>",
+   "values": {
+    "a": "123",
+    "b": "45",
+    "c": "6789"
+   }
+  },
+  {
+   "name": "three unlabelled boxes under legend 'Social Security Number'",
+   "html": "<fieldset><legend>Social Security Number</legend><input id='a' maxlength='3'><span>-</span><input id='b' maxlength='2'><span>-</span><input id='c' maxlength='4'></fieldset>",
+   "values": {
+    "a": "123",
+    "b": "45",
+    "c": "6789"
+   }
+  },
+  {
+   "name": "three boxes with aria-labels 'First 3 digits', 'Middle 2 digits', 'Last 4 digits' under a div heading 'SSN'",
+   "html": "<div><div class='title'>SSN</div><input id='a' aria-label='First 3 digits' maxlength='3'><input id='b' aria-label='Middle 2 digits' maxlength='2'><input id='c' aria-label='Last 4 digits' maxlength='4'></div>",
+   "values": {
+    "a": "123",
+    "b": "45",
+    "c": "6789"
+   }
+  },
+  {
+   "name": "type=password, label 'Password' (control)",
+   "html": "<label for='a'>Password</label><input id='a' type='password'>",
+   "values": {
+    "a": "hunter2-fake"
+   }
+  },
+  {
+   "name": "password shown as text (eye pressed): label 'Contrase\u00f1a'",
+   "html": "<label for='a'>Contrase\u00f1a</label><input id='a' type='text'>",
+   "values": {
+    "a": "hunter2-fake"
+   }
+  },
+  {
+   "name": "password shown as text: long label 'Choose a password to protect your saved application and return later'",
+   "html": "<label for='a'>Choose a password to protect your saved application and return later</label><input id='a' type='text'>",
+   "values": {
+    "a": "hunter2-fake"
+   }
+  },
+  {
+   "name": "password shown as text: label 'Passphrase'",
+   "html": "<label for='a'>Passphrase</label><input id='a' type='text'>",
+   "values": {
+    "a": "hunter2-fake"
+   }
+  },
+  {
+   "name": "label 'Card number' (words caught), 16 digits",
+   "html": "<label for='a'>Card number</label><input id='a'>",
+   "values": {
+    "a": "4111111111111111"
+   }
+  },
+  {
+   "name": "label 'Card No.', 16 digits",
+   "html": "<label for='a'>Card No.</label><input id='a'>",
+   "values": {
+    "a": "4111111111111111"
+   }
+  },
+  {
+   "name": "label 'N\u00famero de tarjeta', 16 digits",
+   "html": "<label for='a'>N\u00famero de tarjeta</label><input id='a'>",
+   "values": {
+    "a": "4111111111111111"
+   }
+  },
+  {
+   "name": "label 'Security code' (card), 3 digits",
+   "html": "<label for='a'>Card code</label><input id='a'>",
+   "values": {
+    "a": "737"
+   }
+  },
+  {
+   "name": "label 'IBAN'",
+   "html": "<label for='a'>IBAN</label><input id='a'>",
+   "values": {
+    "a": "GB00FAKE00000012345678"
+   }
+  },
+  {
+   "name": "label 'Account No.'",
+   "html": "<label for='a'>Account No.</label><input id='a'>",
+   "values": {
+    "a": "000123456789"
+   }
+  },
+  {
+   "name": "label 'Routing Number' (PRIVATE list)",
+   "html": "<label for='a'>Routing Number</label><input id='a'>",
+   "values": {
+    "a": "000123456"
+   }
+  },
+  {
+   "name": "label 'ABA', nine bare digits",
+   "html": "<label for='a'>ABA</label><input id='a'>",
+   "values": {
+    "a": "000123456"
+   }
+  },
+  {
+   "name": "label 'Driver's License Number' (PRIVATE list)",
+   "html": "<label for='a'>Driver's License Number</label><input id='a'>",
+   "values": {
+    "a": "D1234567"
+   }
+  },
+  {
+   "name": "label 'DL #'",
+   "html": "<label for='a'>DL #</label><input id='a'>",
+   "values": {
+    "a": "D1234567"
+   }
+  },
+  {
+   "name": "label 'Passport' (PRIVATE list)",
+   "html": "<label for='a'>Passport</label><input id='a'>",
+   "values": {
+    "a": "X1234567"
+   }
+  },
+  {
+   "name": "label 'Num\u00e9ro de passeport'",
+   "html": "<label for='a'>Num\u00e9ro de passeport</label><input id='a'>",
+   "values": {
+    "a": "X1234567"
+   }
+  },
+  {
+   "name": "autocomplete=cc-number, label 'Number' (control)",
+   "html": "<label for='a'>Number</label><input id='a' autocomplete='cc-number'>",
+   "values": {
+    "a": "4111111111111111"
+   }
+  }
  ]
 }

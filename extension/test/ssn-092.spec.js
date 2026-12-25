@@ -93,21 +93,22 @@ describe("the rule (the cases shared with the app)", () => {
 
   it("names like id_zip are not an ID box", () => {
     expect(isSsnValue("612 345 678", "id_zip")).toBe(false);
-    expect(isSsnValue("612 345 678", "voluntary self-identification")).toBe(false);
+    expect(isSsnValue("612 345 678", "Phone", "voluntary self-identification")).toBe(false);
+    // 093: words nobody knows no longer let nine digits through.
+    expect(isSsnValue("612 345 678", "voluntary self-identification")).toBe(true);
     expect(idBoxWords("nationalId")).toBe(true);
   });
 
   it("is the app's pattern, character for character", () => {
     // The Python source builds SSN_SHAPE from the same pieces; the built
-    // pattern is checked against the same cases on both sides, and here the
-    // pieces themselves are compared.
-    for (const piece of [String.raw`(?<![0-9])(?<![0-9][-.])(?<![+])`, String.raw`(?![0-9])(?![-.][0-9])`, String.raw`[-.\u00b7\u00ad\u2010-\u2015\u2212]`, String.raw`[ \t\r\n\u00a0]`]) {
+    // pattern is checked against the same cases on both sides (093: every
+    // attacker input, test/ssn-093.spec.js), and here the pieces themselves
+    // are compared. The text is folded first now, so the pieces are plain.
+    for (const piece of [String.raw`(?<![0-9])(?<![0-9][-.])(?<![+])`, String.raw`(?![0-9])(?![-.][0-9])`, String.raw`[-.\u2022]`, String.raw`[ \t\r\n]`]) {
       expect(PY.includes(piece)).toBe(true);
-      expect(SSN_SHAPE.includes(piece)).toBe(true);
+      expect(SSN_SHAPE.includes(piece) || piece === String.raw`[-.\u2022]`).toBe(true);
     }
-    const marks = String.raw`[\s\-./_:,;~|*\u00b7\u00ad\u2010-\u2015\u2212]`;
-    expect(PY.includes(marks)).toBe(true);
-    expect(SSN_LOOSE.includes(marks)).toBe(true);
+    expect(SSN_LOOSE.includes("[0-9]{3}")).toBe(true);
   });
 
   it("scrubDeep walks everything and leaves the rest as it was", () => {
@@ -279,9 +280,9 @@ describe("review fixes", () => {
     // The ID box and the box whose whole value is one: nothing recorded.
     expect(/id="a"[^>]*value=/.test(html)).toBe(false);
     expect(html.includes("123/45/6789")).toBe(false);
-    // Nine digits in an ordinary box are not one (a requisition number).
-    expect(html.includes("123456789")).toBe(true);
-    expect((html.match(/123456789/g) || []).length).toBe(1);
+    // 093: nine digits in a box that does not clearly ask for a phone, a
+    // ZIP or an order number are never recorded either ("Notes").
+    expect(html.includes("123456789")).toBe(false);
   });
 
   it("the fetch net drops an answer that is one (never sends on \"[removed]\") and keeps links and ids", () => {

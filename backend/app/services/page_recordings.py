@@ -141,11 +141,12 @@ def scrubbed(data: bytes) -> bytes:
 
 
 def _clean(page: Any) -> Any:
-    """A saved page with no number in it (spec 093): every text of it, nine
-    digits standing alone included; each frame's HTML also as it READS (a
-    number split over tags, a label and its value in two cells) and a
-    box's typed value that is nine digits."""
-    clean = scrub_deep(page, out=True)
+    """A saved page with no number in it (spec 093): every text of it, a
+    listed box's value judged with its label; each frame's HTML also as it
+    READS (a number split over tags, a label and its value in two cells,
+    nine digits standing alone) and a box's typed value that is nine
+    digits. The page's own ids and links are left whole."""
+    clean = scrub_deep(page)
     frames = clean.get("frames") if isinstance(clean, dict) else None
     if not isinstance(frames, list):
         return clean

@@ -8,7 +8,25 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DIGIT_ZEROS, REMOVED, hasSsnShape, holdsSsn, idBoxWords, idNameWords, isSsnValue, isSsnValueOf, scrubDeep, scrubHtml, scrubOut, scrubSsn } from "../src/autofill/classify/ssn.js";
-import { asksForSecret, namesASecret, neverKeep, secretKind } from "../src/autofill/classify/secrets.js";
+import { asksForSecret, namesASecret, neverKeep, secretField, secretKind } from "../src/autofill/classify/secrets.js";
+import { Window } from "happy-dom";
+import { readdirSync } from "node:fs";
+import { profileValues } from "../src/autofill/classify/profileKeys.js";
+import { createSession } from "../src/autofill/session.js";
+import { collectFields, questionFor } from "../src/autofill/scan.js";
+import { privateBoxes } from "../src/autofill/privateShown.js";
+import { privateElement, privateText } from "../src/autofill/privateBox.js";
+import { reviewBoxes } from "../src/autofill/reviewSnap.js";
+import { pageAnswers } from "../src/autofill/applyPage.js";
+import { stepBoxes } from "../src/autofill/stepSheet.js";
+import { scrub, snapshotHtml, stillHoldsSsn } from "../src/autofill/recording.js";
+import { MASKED, shownValue, typedRefusal } from "../src/autofill/shownValue.js";
+import { stepReportBody } from "../src/background/stepReport.js";
+import { maskedValue } from "../src/background/reviewLog.js";
+import { guardFetch, guardStorage, purgeStorage, scrubBody } from "../src/background/ssnNet.js";
+
+// Where Job Catcher may call fetch outside its background: nowhere.
+const FETCH_OUTSIDE_BACKGROUND = [];
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CASES = JSON.parse(readFileSync(join(HERE, "..", "..", "backend", "tests", "data", "ssn_cases.json"), "utf8"));
@@ -197,5 +215,251 @@ describe("the two copies of the rule read characters the same way", () => {
       expect(hasSsnShape(`123${cp(n)}-45-6789`), n.toString(16)).toBe(true);
     }
     for (const n of [0x1f, 0x85, 0x0b]) expect(isSsnValue(`123${cp(n)}45${cp(n)}6789`), n.toString(16)).toBe(true);
+  });
+});
+
+// ── On a real page: every reader, every way out ────────────────────────────
+const SITE = "careers.example";
+const VALUES = profileValues({ first_name: "Wren", last_name: "Calloway", phone: "555-010-4477" }, "wren@example.com");
+const ORDINARY = "Do you have experience with password resets?";
+const holds = (blob, values) => values.filter((v) => JSON.stringify(blob ?? "").includes(v));
+
+function pageOf(c) {
+  const w = new Window({ url: `https://${SITE}/apply` });
+  const doc = w.document;
+  doc.body.innerHTML = `<form>${c.html}<label for="zz">${ORDINARY}</label><input id="zz"></form>`;
+  return doc;
+}
+const typeIn = (doc, c) => {
+  for (const [id, v] of Object.entries(c.values)) doc.getElementById(id).value = v;
+  doc.getElementById("zz").value = "Yes";
+};
+
+describe("a box that only its name, its group or its neighbours call a secret", () => {
+  it.each(CASES.pages.map((c) => [c.name, c]))("%s: never learned", async (_name, c) => {
+    const doc = pageOf(c);
+    const sent = [];
+    const s = createSession({ doc, send: async (m) => (sent.push(m), { ok: true }), visible: () => true });
+    await s.fillKnown({ values: VALUES, answers: [], taught: [] });
+    typeIn(doc, c);
+    const typed = s.typedAnswers();
+    const values = Object.values(c.values);
+    expect(holds(typed, values)).toEqual([]);
+    expect(holds(sent, values)).toEqual([]);
+    expect(typed.map((a) => a.answer)).toContain("Yes"); // the ordinary box beside it still is
+  });
+
+  it.each(CASES.pages.map((c) => [c.name, c]))("%s: not in a photo, a review, a saved page, the live view or a step report", (_name, c) => {
+    const doc = pageOf(c);
+    typeIn(doc, c);
+    const values = Object.values(c.values);
+    const fields = collectFields(doc);
+    const boxes = Object.keys(c.values).map((id) => doc.getElementById(id));
+    // The photo: every such box is hidden first.
+    const hidden = privateBoxes(fields, doc, questionFor);
+    expect(boxes.filter((el) => !hidden.includes(el) && el.getAttribute("type") !== "password")).toEqual([]);
+    // The review list.
+    const review = reviewBoxes(fields, { read: (f) => String(f.el?.value ?? ""), filledEntry: () => null, secret: (f) => !!secretField(f), sensitive: () => false });
+    expect(holds(review, values)).toEqual([]);
+    // The saved page (as recorded, before any later scrub).
+    expect(holds(snapshotHtml(doc, { questionOf: (el) => questionFor(el) }), values)).toEqual([]);
+    // Apply with Claude's live view, and Apply for me's step report.
+    const live = pageAnswers(fields, (f) => String(f.el?.value ?? ""));
+    expect(holds(live, values)).toEqual([]);
+    const report = stepReportBody({ url: `https://${SITE}/apply`, frames: [{ boxes: stepBoxes(fields, (f) => String(f.el?.value ?? "")) }] });
+    expect(holds(report, values)).toEqual([]);
+    // The typed-box memory.
+    for (const el of boxes) expect(!!privateElement(el, questionFor) || el.getAttribute("type") === "password").toBe(true);
+  });
+
+  it("an ordinary box beside them is none of that", () => {
+    const doc = pageOf({ html: `<label for="a">Mobile</label><input id="a" type="tel"><label for="b">ZIP code</label><input id="b"><label for="c">Employee ID</label><input id="c">` });
+    doc.getElementById("a").value = "612345678";
+    doc.getElementById("b").value = "97201-1234";
+    doc.getElementById("c").value = "123456789";
+    const fields = collectFields(doc);
+    expect(fields.filter((f) => secretField(f))).toEqual([]);
+    expect(privateBoxes(fields, doc, questionFor)).toEqual([]);
+    expect(snapshotHtml(doc, { questionOf: (el) => questionFor(el) })).toContain("612345678");
+  });
+
+  it("a box under a Security question heading is private, whatever it asks", () => {
+    const doc = pageOf({ html: `<fieldset><legend>Security question</legend><label for="a">What was the name of your first pet?</label><input id="a"></fieldset>` });
+    doc.getElementById("a").value = "Biscuit-fake";
+    expect(collectFields(doc).filter((f) => f.el.id === "a").map((f) => secretField(f))).toEqual(["private"]);
+  });
+
+  it("a photo hides a number the page itself prints, and a box in an open shadow root", () => {
+    const doc = pageOf({ html: `<dl><dt>Social Security Number</dt><dd id="p">123-45-6789</dd><dt>SSN</dt><dd id="q">123456789</dd><dt>Phone</dt><dd id="r">503-555-0199</dd></dl><div id="host"></div><div id="e" contenteditable="plaintext-only">123-45-6789</div>` });
+    const root = doc.getElementById("host").attachShadow({ mode: "open" });
+    root.innerHTML = `<input id="s" readonly value="123-45-6789">`;
+    const hidden = privateBoxes(collectFields(doc), doc, questionFor);
+    for (const id of ["p", "q", "e"]) expect(hidden.includes(doc.getElementById(id)), id).toBe(true);
+    expect(hidden.includes(root.getElementById("s"))).toBe(true);
+    expect(hidden.includes(doc.getElementById("r"))).toBe(false);
+    expect(privateText(doc).includes(doc.getElementById("r"))).toBe(false);
+  });
+
+  it("a saved page: hidden boxes, review text, split text and encoded forms are scrubbed before it is packed", () => {
+    const doc = pageOf({
+      html:
+        `<input type="hidden" name="applicant[ssn]" id="field_42" value="123456789"><input type="hidden" name="ssn_raw" value="123456789"><input type="hidden" name="job_id" value="987654321">` +
+        `<dt class="css-1q2w3e">Social Security Number</dt><dd class="css-9z8y7x">123456789</dd><span>123</span>-<span>45</span>-<span>6789</span>` +
+        `<label for="t">Notes</label><textarea id="t"></textarea><label for="n">SS</label><input id="n">`,
+    });
+    doc.getElementById("t").value = "my SSN is 123 456 789";
+    doc.getElementById("n").value = "123456789";
+    const html = snapshotHtml(doc, { questionOf: (el) => questionFor(el) });
+    const { recording } = scrub({ kind: "job_catcher_recording", url: "https://careers.example/apply", frames: [{ frameId: 0, html, boxes: [{ label: "Number", value: "123456789" }, { label: "Phone", value: "612345678" }] }] }, []);
+    const text = JSON.stringify(recording);
+    expect(text).not.toContain("123456789");
+    expect(text).not.toContain("6789");
+    expect(text).toContain("612345678"); // and a phone
+    expect(stillHoldsSsn(recording)).toBe(false);
+    expect(stillHoldsSsn({ frames: [{ html: "<p>SSN 123-45-6789</p>" }] })).toBe(true);
+  });
+});
+
+describe("the panel's own typing: never written to the page, never kept", () => {
+  it("a number typed in What goes here? is not written into the box", async () => {
+    const doc = pageOf({ html: `<label for="a">Favourite number</label><input id="a"><label for="b">Applicant number</label><input id="b">` });
+    const s = createSession({ doc, send: async () => ({ ok: true }), visible: () => true });
+    await s.fillKnown({ values: VALUES, answers: [], taught: [] });
+    for (const f of s.scan().filter((x) => ["a", "b"].includes(x.el.id))) {
+      const res = await s.fillPicked(f, ["123-45-6789"], "learned");
+      expect(res).toMatchObject({ ok: false, reason: "secret" });
+      expect((await s.fillPicked(f, ["123456789"], "learned")).ok).toBe(false);
+      expect(f.el.value).toBe("");
+    }
+  });
+});
+
+describe("the nets under every path", () => {
+  const send = (body) => scrubBody(JSON.stringify(body));
+  it.each([
+    [{ question: "National ID", value: "123456789" }],
+    [{ fingerprint: { label: "SSN" }, answer: "123456789", site: "x.example" }],
+    [{ fingerprint: { label: "", name: "ssn" }, answer: "6789", site: "x.example" }],
+    [{ boxes: [{ q: "National ID", a: "123456789" }] }],
+    [{ boxes: [{ q: "Applicant number", a: "123456789" }] }],
+    [{ boxes: [{ q: "Favourite number", a: "123-45-6789" }] }],
+    [{ boxes: [{ q: "Routing Number", a: "000123456" }] }],
+    [{ answers: [{ question_text: "Number", question_key: "number", answer: "123456789" }] }],
+    [{ answers: [{ question_text: "Last 4", question_key: "last 4", answer: "6789" }] }],
+    [{ context: { fields: [{ name: "ssn", val: "123456789" }] } }],
+    [{ ssn: 123456789 }],
+    [{ question_text: "SSN", answer: 123456789.0 }],
+    [{ note: "my number is 123456789" }],
+    [{ a: { b: { c: { d: { e: { f: { g: { h: { i: { j: { k: { l: { m: { n: "123-45-6789" } } } } } } } } } } } } } }],
+  ])("%j never leaves with its number", (body) => {
+    const out = send(body);
+    expect(out).not.toContain("123456789");
+    expect(out).not.toContain("123-45-6789");
+    expect(out).not.toContain("000123456");
+    expect(/"(a|answer|val)":\s*"6789"/.test(out)).toBe(false);
+  });
+  it("ordinary bodies are sent exactly as they were", () => {
+    for (const body of [
+      { answers: [{ question_text: "Phone", question_key: "phone", answer: "612345678" }] },
+      { boxes: [{ q: "ZIP code", a: "97201-1234" }, { q: "Employee ID", a: "123456789" }] },
+      { id: "123456789", job_id: 123456789, url: "https://x.example/u/123456789" },
+      { profile: { phone: "612345678", postal_code: "972011234" } },
+      { text: "Call 503-555-0199 about order #123456789" },
+    ]) {
+      const text = JSON.stringify(body);
+      expect(scrubBody(text)).toBe(text);
+    }
+  });
+  it("a text body, a form, an address: all read; bytes go only where their sender checks them", async () => {
+    const calls = [];
+    const scope = { fetch: async (input, init) => (calls.push([typeof input === "string" ? input : input.url, init]), { ok: true }), Request: globalThis.Request };
+    guardFetch(scope, "https://api.example");
+    await scope.fetch("https://api.example/v1/x", { method: "POST", body: "social_security_number=123456789" });
+    await scope.fetch("https://api.example/v1/jobs/search?q=123%2D45%2D6789", { method: "GET" });
+    await scope.fetch("https://api.example/v1/x", { method: "POST", body: new URLSearchParams({ ssn: "123-45-6789", city: "Bend" }) });
+    const form = new FormData();
+    form.append("ssn", "6789");
+    form.append("note", "it is 123-45-6789");
+    form.append("city", "Bend");
+    await scope.fetch("https://api.example/v1/x", { method: "POST", body: form });
+    const text = JSON.stringify(calls.map(([u, i]) => [u, typeof i?.body === "string" ? i.body : i?.body instanceof FormData ? [...i.body.entries()] : null]));
+    expect(text).not.toContain("123456789");
+    expect(text).not.toContain("6789");
+    expect(text).not.toContain("123%2D45");
+    expect(text).toContain("Bend");
+    // Bytes: a saved page and a photo go; anything else is refused.
+    const bytes = new Uint8Array([1, 2, 3]);
+    await expect(scope.fetch("https://api.example/v1/custom", { method: "POST", body: bytes })).rejects.toThrow(/could not be checked/);
+    await expect(scope.fetch("https://api.example/v1/recordings", { method: "POST", body: bytes })).resolves.toEqual({ ok: true });
+    await expect(scope.fetch("https://api.example/v1/apply/requests/r1/photo?part=0", { method: "POST", body: new Blob(["x"]) })).resolves.toEqual({ ok: true });
+    await expect(scope.fetch("https://api.example/v1/admin/bugs/b1/shots", { method: "POST", body: new Blob(["x"]) })).resolves.toEqual({ ok: true });
+    // Another host is never touched.
+    await expect(scope.fetch("https://other.example/x", { method: "POST", body: bytes })).resolves.toEqual({ ok: true });
+  });
+  it("storage: what the start-up scrub used to leave, and every write from now on", async () => {
+    const store = {
+      je_answers: [{ question_text: "Number", question_key: "number", answer: "123456789" }, { question_text: "Phone", question_key: "phone", answer: "612345678" }],
+      je_queue: [{ question_text: "Notes", question_key: "notes", answer: "SSN 123 456 789" }],
+      je_review: { rows: [{ field: { label: "Number" }, value: "123456789" }, { label: "SSN", shown_value: "•••••6789" }, { question: "Identification Number", shown_value: "123456789" }] },
+      je_focus: { field: { label: "Number" }, value: "123456789" },
+      "je_edits:7": { site: "x.example", edits: { "form>input": "my number is 123456789", "form>b": "Bend" } },
+      je_link: "https://x.example/?social_security_number=123456789",
+    };
+    const area = {
+      get: async () => structuredClone(store),
+      set: async (items) => Object.assign(store, items),
+      remove: async (keys) => keys.forEach((k) => delete store[k]),
+    };
+    expect(await purgeStorage(area)).toBeGreaterThan(0);
+    const left = JSON.stringify(store);
+    expect(left).not.toContain("123456789");
+    expect(left).not.toContain("6789");
+    expect(left).not.toContain("123 456 789");
+    expect(left).toContain("612345678");
+    expect(left).toContain("Bend");
+    guardStorage(area);
+    await area.set({ je_answers: [{ question_text: "Number", question_key: "number", answer: "123456789" }, { question_text: "City", question_key: "city", answer: "Bend" }], lucky: "123-45-6789", je_session_token: "123456789" });
+    expect(store.je_answers).toEqual([{ question_text: "City", question_key: "city", answer: "Bend" }]);
+    expect(store.lucky).toBeUndefined();
+    expect(store.je_session_token).toBe("123456789"); // sign-in state is never read as an answer
+  });
+  it("the background checks again whatever the page's reader said", () => {
+    expect(maskedValue({ question: "Favourite number", value: "123-45-6789" })).not.toContain("6789");
+    expect(maskedValue({ question: "Identification Number", value: "123456789" })).not.toContain("123456789");
+    expect(maskedValue({ question: "Phone", value: "612345678" })).toBe("612345678");
+    const report = stepReportBody({ url: "https://x.example", frames: [{ boxes: [{ q: "Favourite number", a: "123-45-6789" }, { q: "Applicant number", a: "123456789" }, { q: "City", a: "Bend" }] }] });
+    expect(JSON.stringify(report)).not.toContain("6789");
+    expect(JSON.stringify(report)).toContain("Bend");
+  });
+});
+
+describe("no way out that nobody checks", () => {
+  const SRC = join(HERE, "..", "src");
+  const PANEL = join(HERE, "..", "panel", "src");
+  const files = (dir) =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? files(join(dir, d.name)) : /\.(js|jsx|ts|tsx)$/.test(d.name) ? [join(dir, d.name)] : []));
+  const code = (f) =>
+    readFileSync(f, "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/^\s*\/\/.*$/gm, "");
+  it("Job Catcher talks to the app with fetch from its background only", () => {
+    const all = [...files(SRC), ...files(PANEL)];
+    const other = all.filter((f) => /\bXMLHttpRequest\b|\bnew WebSocket\b|\bsendBeacon\b|\bnew EventSource\b/.test(code(f)));
+    expect(other.map((f) => f.slice(SRC.length - 3))).toEqual([]);
+    const outside = files(SRC)
+      .filter((f) => !/[\\/]src[\\/]background([\\/]|\.entry\.js$)/.test(f))
+      .filter((f) => /(?<![.\w])fetch\(/.test(code(f)));
+    expect(outside.map((f) => f.slice(SRC.length + 1).replace(/\\/g, "/"))).toEqual(FETCH_OUTSIDE_BACKGROUND);
+    expect(files(PANEL).filter((f) => /(?<![.\w])fetch\(/.test(code(f)))).toEqual([]);
+  });
+  it("the panel masks every value it draws", () => {
+    expect(shownValue("123-45-6789")).toBe(MASKED);
+    expect(shownValue("123456789", "Number")).toBe(MASKED);
+    expect(shownValue("hunter2-fake", "Password")).toBe(MASKED);
+    expect(shownValue("612345678", "Phone")).toBe("612345678");
+    expect(shownValue("Bend", "City")).toBe("Bend");
+    expect(typedRefusal("123-45-6789")).toMatch(/Social Security number/);
+    expect(typedRefusal("123456789", "Applicant number")).toMatch(/never keeps or fills/);
+    expect(typedRefusal("612345678", "Phone")).toBe("");
   });
 });

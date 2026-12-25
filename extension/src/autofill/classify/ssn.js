@@ -898,24 +898,32 @@ export const holdsSsn = (value) => scrubDeep(value) !== value;
 
 // ── HTML (a saved page) ─────────────────────────────────────────────────
 const tagRe = () => /<[^>]{0,2000}>/g;
-const INPUT_VALUE = /(<(?:input|textarea|option)\b[^>]{0,2000}?\svalue\s*=\s*)("[^"]*"|'[^']*'|[^\s>]+)/gi;
+const INPUT_VALUE = /(<(?:input|textarea)\b[^>]{0,2000}?\svalue\s*=\s*)("[^"]*"|'[^']*'|[^\s>]+)/gi;
+const tagNames = () => /\s(?:name|id)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi;
 const undo = (text) => {
   const list = items(text, true);
   return list ? list.map((i) => i[0]).join("") : text;
 };
 
 /**
- * A saved page with no number in it: the text as it is written, the text as
- * it reads with its tags taken out (a number split over three tags, a label
- * and its value in two cells), and a box's typed value that is nine digits.
+ * A saved page with no number in it: the page as it is written (the exact
+ * scrub, so the page's own ids and links stay whole), a box's typed value
+ * (nine digits, unless the box's name says a phone or an order number;
+ * anything at all when its name says "ssn"), and the page as it READS with
+ * its tags taken out (a number split over three tags, a label and its value
+ * in two cells, nine digits standing alone in the text).
  */
 export function scrubHtml(page, mark = REMOVED) {
-  let t = scrubOut(page, mark);
-  if (!t.includes("<") || !/[0-9]/.test(t)) return t;
-  t = t.replace(INPUT_VALUE, (all, head, raw) => {
+  let t = scrubSsn(page, mark);
+  if (!t.includes("<") || !/[0-9]/.test(t)) return scrubOut(t, mark);
+  t = t.replace(INPUT_VALUE, (all, head, raw, at, whole) => {
     const q = raw[0] === '"' || raw[0] === "'";
     const inner = undo(q ? raw.slice(1, -1) : raw);
-    return inner && isSsnValueOf(inner) ? `${head}"${mark}"` : all;
+    if (!inner || inner === mark) return all;
+    const end = whole.indexOf(">", at + all.length);
+    const tag = whole.slice(at, end !== -1 ? end : at + all.length);
+    const names = [...tag.matchAll(tagNames())].map((m) => m[1].replace(/^["']|["']$/g, ""));
+    return idNameWords(names) || isSsnValueOf(inner, [], names.length ? names : null) ? `${head}"${mark}"` : all;
   });
   // The page as it reads: each tag is one blank, so places stay the same.
   const flatText = t.replace(tagRe(), (m) => " ".repeat(m.length));

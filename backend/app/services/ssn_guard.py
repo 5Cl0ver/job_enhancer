@@ -1299,26 +1299,34 @@ def holds_ssn(value: Any) -> bool:
 # ── HTML (a saved page) ───────────────────────────────────────────────────
 _TAG = re.compile(r"<[^>]{0,2000}>")
 _INPUT_VALUE = re.compile(
-    r"(<(?:input|textarea|option)\b[^>]{0,2000}?\svalue\s*=\s*)(\"[^\"]*\"|'[^']*'|[^\s>]+)",
+    r"(<(?:input|textarea)\b[^>]{0,2000}?\svalue\s*=\s*)(\"[^\"]*\"|'[^']*'|[^\s>]+)",
     re.I,
 )
+_TAG_NAMES = re.compile(r"\s(?:name|id)\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)", re.I)
 
 
 def scrub_html(page: Any, mark: str = REMOVED) -> str:
-    """A saved page with no number in it: the text as it is written, the
-    text as it reads with its tags taken out (a number split over three
-    tags, a label and its value in two cells), and a box's typed value that
-    is nine digits."""
-    t = scrub_out(page, mark)
+    """A saved page with no number in it: the page as it is written (the
+    exact scrub, so the page's own ids and links stay whole), a box's typed
+    value (nine digits, unless the box's name says a phone or an order
+    number; anything at all when its name says "ssn"), and the page as it
+    READS with its tags taken out (a number split over three tags, a label
+    and its value in two cells, nine digits standing alone in the text)."""
+    t = scrub_ssn(page, mark)
     if "<" not in t or not re.search(r"[0-9]", t):
-        return t
+        return scrub_out(t, mark)
 
     def value(m: re.Match[str]) -> str:
         raw = m.group(2)
         q = raw[0] if raw[:1] in "\"'" else ""
         inner = raw[1:-1] if q else raw
         inner = (_decoded(inner) or (inner,))[0]
-        if inner and is_ssn_value(inner):
+        if not inner or inner == mark:
+            return m.group(0)
+        end = m.string.find(">", m.end())
+        tag = m.string[m.start() : end if end != -1 else m.end()]
+        names = [n.strip("\"'") for n in _TAG_NAMES.findall(tag)]
+        if id_name_words(names) or is_ssn_value(inner, kind=names or None):
             return f'{m.group(1)}"{mark}"'
         return m.group(0)
 

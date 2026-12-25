@@ -1,7 +1,8 @@
 // Apply with Claude (spec 022), the page side's pure helpers: which button is
 // an application's final Submit (blocked until the user's OK), where to stop
 // to photograph a long page, and every question on the page with its answer.
-import { secretField, secretText } from "./classify/secrets.js";
+import { secretField, secretText, secretValueIn } from "./classify/secrets.js";
+import { PRIVATE } from "./classify/profileKeys.js";
 
 // A final send, in the words sites use. Never a step button ("Next",
 // "Continue", "Save and continue", "Review") and never a sub-form's own
@@ -65,6 +66,9 @@ export function shotPlan(height, view, max = 8) {
 // Never shown to the app or Claude: the one rule for codes, passwords, PINs,
 // cards and SSNs (spec 055, classify/secrets.js).
 export { secretText };
+/** What stands in for a private value the user typed (never the value). */
+export const BY_YOU = "(filled in by you)";
+const BIRTH = /date of birth|birth ?date|birthday|\bdob\b|when were you born/i;
 /** A box whose answer is never read out: a secret by its words or its HTML. */
 export const privateBox = (f, q = f?.question) => secretText(q) || !!secretField(f);
 
@@ -119,6 +123,11 @@ export function pageAnswers(fields, read, filled = null, more = {}) {
     if (Array.isArray(a)) a = a.join(", ");
     if (typeof a === "boolean") a = a ? "Yes" : "No";
     a = String(a ?? "").replace(/\s+/g, " ").trim().slice(0, 2000);
+    // Spec 093: what the box holds is checked too (a Social Security number
+    // typed into a box nobody would call one), and a private number or a
+    // birth date the user typed is said to be there, never read out.
+    if (a && secretValueIn(f, a)) continue;
+    if (a && !filled?.has(f.id) && (PRIVATE.test(q) || BIRTH.test(q) || /\bbday\b/i.test(String(f.hints?.autocomplete || "")))) a = BY_YOU;
     const key = `${q}\u0000${a}`;
     if (seen.has(key)) continue;
     seen.add(key);

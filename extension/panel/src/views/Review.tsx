@@ -18,6 +18,7 @@ import { Alert, Button, Card, Muted } from "@/ui";
 import { send } from "@/lib/chrome";
 import { seenForPage } from "@/lib/aiSeen";
 import { answerOffer, chipTone, reviewCounts, reviewRows, sameLinkFor, shortDate, type OncePair, type ReviewRecord, type ReviewRow } from "@/lib/sources";
+import { shownValue } from "../../../src/autofill/shownValue.js";
 import { cn } from "@/lib/utils";
 import { AiSeen } from "@/views/AiSeen";
 
@@ -195,7 +196,7 @@ function Row({ row, tabId, onSeen }: { row: ReviewRow; tabId: number; onSeen: (p
     <li className="flex flex-col gap-1 rounded-lg border px-3 py-2 text-xs" data-testid="review-row" data-origin={kind || ""}>
       <span className="font-medium text-foreground">{row.question}</span>
       <span className={cn("break-words", row.empty ? "italic text-muted-foreground" : "text-foreground")} data-testid="review-value">
-        {row.empty ? "Empty" : row.shown_value}
+        {row.empty ? "Empty" : shownValue(row.shown_value, row.question)}
       </span>
       <div className="flex flex-wrap items-center gap-1.5">
         <span className={cn("rounded-full px-2 py-0.5 text-[11px]", TONE[chipTone(row.origin, row.sure)])} data-testid="review-chip">
