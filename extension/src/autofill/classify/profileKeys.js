@@ -303,7 +303,8 @@ const RULES = [
   // A third (or later) address line (Dayforce, spec 041): never line 1's copy.
   { key: "address_line3", re: /address[\s_-]*line[\s_-]*[3-9]|\baddress[\s_-]*[3-9]\b/i },
   // "Address (line 2)" (Taleo, spec 044) and "Address 2" are never the street.
-  { key: "address_line2", re: /address[\s_-]*\(?\s*line[\s_-]*2|\baddress[\s_-]*2\b|apartment|\bapt\b|\bunit\b|suite/i },
+  // 091 FR-108: "suite" only as an address part ("Apt / Suite", "Suite number"), never "Google suite of products".
+  { key: "address_line2", re: /address[\s_-]*\(?\s*line[\s_-]*2|\baddress[\s_-]*2\b|apartment|\bapt\b|\bunit\b|\bsuite\b(?!\s+of\b)(?=\s*(?:$|[#/,)(:*]|number|no\b|or\b))|(?:apt|apartment|unit|floor)\W*(?:or\W*)?suite/i },
   { key: "address_line1", re: /address[\s_-]*\(?\s*line[\s_-]*1|street[\s_-]*address|^street|^address\b|^address line$|home address/i },
   { key: "city", re: /\bcity\b|\btown\b/i },
   { key: "postal_code", re: /postal|\bzip\b|zip[\s_-]*code|post[\s_-]*code/i },

@@ -66,3 +66,40 @@ describe("the owner guard (091 FR-104)", () => {
     expect(notMine("Email", null)).toBe(false);
   });
 });
+
+// ── 091 FR-105, FR-106, FR-108: today's path may not answer another question ──
+describe("a yes/no the profile knows is not every question that shares its word", () => {
+  const YN = [{ label: "Yes" }, { label: "No" }];
+  const ask = (question, profile = {}) => resolve({ id: "b", key: question.toLowerCase(), question, kind: "radio", options: YN, hints: {} }, { values: profileValues({ ...PROFILE, willing_to_relocate: false, requires_sponsorship: false, address_line2: "Suite 4", ...profile }, "wren@example.com", new Date("2026-12-24T12:00:00")), answers: [], taught: [] });
+
+  it("the plain relocation question is still answered", () => {
+    expect(ask("Are you willing to relocate?").values).toEqual(["No"]);
+  });
+
+  it("a named place is still the same question (the question bank's own rows)", () => {
+    expect(ask("Are you willing to relocate to Harborview if needed?").values).toEqual(["No"]);
+  });
+
+  it.each([
+    "Are you currently located within, or planning to relocate to be within, a reasonable commute of our San Francisco office?",
+    "Do you live in, or are you willing to relocate to, the Denver area?",
+  ])("%s: offered on a card, never written", (q) => {
+    const d = ask(q);
+    expect(d.values).toBeUndefined();
+    expect(d).toMatchObject({ skip: "unknown", key: "willing_to_relocate", offer: "No" });
+  });
+
+  it("sponsorship for a security clearance is not visa sponsorship", () => {
+    expect(ask("Do you need sponsorship for a security clearance?").values).toBeUndefined();
+    expect(ask("Will you now or in the future require visa sponsorship?").values).toEqual(["No"]);
+  });
+
+  it("'suite' is an address part only", () => {
+    const key = (q) => profileKeyFor({ id: "b", key: q.toLowerCase(), question: q, kind: "text", options: [], hints: {} });
+    expect(key("Experience with Google suite of products?")).not.toBe("address_line2");
+    expect(key("Apartment, suite, etc.")).toBe("address_line2");
+    expect(key("Apt / Suite")).toBe("address_line2");
+    expect(key("Suite number")).toBe("address_line2");
+    expect(key("Address line 2")).toBe("address_line2");
+  });
+});

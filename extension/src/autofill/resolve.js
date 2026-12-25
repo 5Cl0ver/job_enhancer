@@ -593,6 +593,9 @@ export function heardCard(field, answer, copy) {
   return { skip: "unknown", key: "how_heard", note: HEARD_NOTE, earlier: mine.slice(0, 120) };
 }
 
+// Where the person is AND whether they would move, in one question.
+const LIVES_OR_RELOCATES = /\b(?:located|live|living|based|resid(?:e|ing|ent))\b[^?]*\b(?:or|and)\b[^?]*\brelocat|\brelocat[^?]*\b(?:or|and)\b[^?]*\b(?:located|live|living|based|resid(?:e|ing|ent))\b|\bcommut/i;
+
 /** The earlier "How did you hear" answer as this box would take it: a list's own choice for it, or "" (none fits). */
 function keptHeard(field, answer, copy) {
   if (!CHOICE_KINDS.has(field.kind)) return answer;
@@ -809,6 +812,19 @@ function decide(field, copy) {
   // "Manager's LinkedIn", "Work email", "Country where you studied", a box
   // for one country only) never gets the user's own detail. Left empty.
   if (notMine(field.question, key)) return field.hints?.required ? { skip: "unknown" } : { skip: "unknown", quiet: true };
+  // 091 FR-105, FR-106: "willing to relocate" is the profile's answer to
+  // that question, a named place included ("relocate to Austin?"). One that
+  // also asks where the person IS ("are you located within, or planning to
+  // relocate to within, a reasonable commute of our office?") is two
+  // questions in one: the profile's answer is offered on a card, never
+  // written. (Seen live: "No" was written for someone who lives there.)
+  if (key === "willing_to_relocate" && (isCompoundQuestion(field.question, field.kind) || LIVES_OR_RELOCATES.test(String(field.question || "")))) {
+    const mine = (copy.values?.willing_to_relocate || [])[0];
+    return { skip: "unknown", key, ...(typeof mine === "string" && mine ? { offer: mine } : {}) };
+  }
+  // "Do you need sponsorship for a security clearance?" is not the visa
+  // sponsorship the profile knows: never its answer.
+  if ((key === "requires_sponsorship" || key === "no_sponsorship_needed") && /\bclearance\b/i.test(String(field.question || ""))) return { skip: "unknown" };
   if (key === "how_heard") return heardAnswer(field, copy);
   // "What is your current immigration status?" for someone who needs no
   // sponsorship: Not Applicable, when the list says so (spec 053).
