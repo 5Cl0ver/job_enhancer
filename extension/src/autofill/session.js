@@ -12,6 +12,9 @@ import { PACKET_MAX, aiAskable, askRow, realOptions } from "./classify/aiPacket.
 import { combine } from "./classify/combine.js";
 import { LAYER as ONCE_LAYER, cardOf, decideBox, onceVerdicts, originOf, rowFor as onceRow } from "./answerOnce.js";
 import { inEntry } from "./boxContext.js";
+
+// 091 FR-109: an essay about this one company, job or application.
+export const ONE_APPLICATION = /\bcover letter\b|\bmotivation(?:al)? letter\b|\bwhy (?:do you want|are you interested|would you like|us\b|this\b|our\b|did you apply)|\binterest(?:ed)? in (?:this|the|our|working)\b|\b(?:about|join(?:ing)?|at|for|with) (?:us|our (?:company|team|mission))\b|\bthis (?:role|position|job|company|opportunity|team)\b/i;
 import { readBack } from "./readBack.js";
 import { FILL_KEYS as MAP_FILL_KEYS, buildMapPacket } from "./mapPacket.js";
 import { fingerprintOf, matchTaught } from "./fingerprint.js";
@@ -1140,6 +1143,11 @@ export function createSession(deps) {
     return p && (p.section === "job" || p.section === "education") ? { section: p.section, block: p.block || 0 } : {};
   }
 
+  /** An essay box whose text belongs to one application: a cover letter, "why us", "why this role". */
+  function oneApplicationEssay(field) {
+    return isCoverLetterText(field) || ONE_APPLICATION.test(String(field.question || ""));
+  }
+
   function leave(field, reason, saved, key, note, hint, earlier) {
     // A reason this list doesn't know is still listed (spec 060): the panel
     // says "left for you" in plain words, never nothing. Only what is left
@@ -1543,7 +1551,10 @@ export function createSession(deps) {
         if (marksRequired && !field.hints?.required && (QUIET_OPTIONAL.has(d.skip) || (d.skip === "no_data" && QUIET_NO_DATA.has(d.key)) || (section && d.skip === "unknown"))) return;
         // An essay answer saved before, or an answer to a near rewording, is
         // offered ("Use saved answer"), never filled.
-        const saved = d.skip === "essay" ? (copy.answers || []).find((a) => a.question_key === answerKey("essay", "", field.key))?.answer : d.offer;
+        // 091 FR-109: never on a cover letter or a question about this one
+        // company or job: text written for another employer is not offered
+        // here (that row has "Write a draft").
+        const saved = d.skip === "essay" ? (oneApplicationEssay(field) ? undefined : (copy.answers || []).find((a) => a.question_key === answerKey("essay", "", field.key))?.answer) : d.offer;
         leave(field, d.skip, saved, d.key, d.note, d.hint, d.earlier);
         // The matcher's own reasons name the catalog field, and "Which is this?" its two choices (084 contracts 4).
         const left = viaMatcher && d.matchLayer !== "legacy" ? needYou.get(field.id) : null;
