@@ -39,6 +39,7 @@ describe("the one choice that is the answer's group", () => {
     expect(sameGroupChoice("race", "Hispanic or Latino", REDDIT_RACE)).toBe(4);
     expect(sameGroupChoice("race", "Hispanic or Latino", opts("White", "Hispanic or Latino/a", "Asian"))).toBe(1);
     expect(sameGroupChoice("race", "Hispanic or Latino", opts("White", "Hispanic/Latine", "Asian"))).toBe(1);
+    expect(sameGroupChoice("race", "Hispanic or Latino", opts("Black or of African descent", "East Asian", "Hispanic, Latinx or of Spanish Origin", "White or European", "I prefer to self-describe"))).toBe(2);
     expect(mapKeptAnswer({ answer: "Hispanic or Latino" }, { kind: "race", question: "Please select up to 2 ethnicities that you most closely identify with.", options: REDDIT_RACE })?.label).toBe("Hispanic or Latinx");
   });
   it("a kept Male picks Man on a list with a choice the mapper can't read", () => {

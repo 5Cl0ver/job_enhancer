@@ -742,8 +742,12 @@ function yearsAnswer(field, copy) {
       const said = options.length ? (no.length === 1 && options.length <= 3 ? no[0].label : "") : field.kind === "combobox" ? "No" : "";
       if (said) return { skip: "unknown", key: "years_experience", offer: said, note: `Your résumé shows ${total} years of work in all, fewer than the ${need} it asks about. Check before you use it.` };
     }
-    // "How many years of relevant experience?" with ranges to pick from: the range the total falls in.
-    if (need == null && options.length && field.kind !== "text") {
+    // "How many years of relevant experience?" with ranges to pick from: the
+    // range the total falls in. Only where it asks about experience like the
+    // résumé's own ("relevant", "related", "professional"): years of one
+    // skill ("…building backend services?") may be none of them, and a card
+    // there would offer a wrong answer (seen live: "2 to 4 years").
+    if (need == null && options.length && field.kind !== "text" && /\bhow many\b/i.test(String(field.question || "")) && LIKE_THE_RESUME.test(subject)) {
       const i = yearsOption(Number(total), options);
       if (i >= 0) return { skip: "unknown", key: "years_experience", offer: options[i].label, note: `Your résumé shows ${total} years of work in all. Check it fits what this asks about.` };
     }
@@ -759,6 +763,7 @@ function yearsAnswer(field, copy) {
   return { skip: "unknown", note, ...offer };
 }
 
+const LIKE_THE_RESUME = /^(?:(?:relevant|related|applicable|similar|prior|previous|professional|work|working|overall|direct|directly|industry)\s*)+$/i;
 /** A box only typed in (never a list of choices). */
 const typedBoxOnly = (field) => ["text", "textarea", "editable"].includes(field.kind);
 

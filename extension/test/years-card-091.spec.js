@@ -34,6 +34,13 @@ describe("years of something, and the résumé's years in all", () => {
     expect(d.values).toBeUndefined();
     expect(d.offer).toBe("3-5 years");
   });
+  it("years of one skill, or a question that only mentions years: no card", () => {
+    const ranges = opts("Less than 2 years", "2 to 4 years", "5 to 7 years", "8+ years");
+    expect(resolve(box("How many years have you worked professionally building and running production backend services?", "radio", ranges), copy()).offer).toBeUndefined();
+    expect(resolve(box("How many years of experience in the software industry do you have?", "select", opts("0-2", "2-5", "5+")), copy()).offer).toBeUndefined();
+    const gpa = opts("N/A - I have more than 2 years of professional experience", "3.5 - 4.0", "3.0 - 3.4", "Below 3.0");
+    expect(resolve(box("If you have under 2 years of related professional experience, please provide your GPA.", "select", gpa), copy()).offer).toBeUndefined();
+  });
   it("a box to type in stays the user's, and its note reads plainly", () => {
     const d = resolve(box("How many years of experience do you have working in help desk, desktop support, or similar technical support roles?", "text"), copy());
     expect(d.values).toBeUndefined();

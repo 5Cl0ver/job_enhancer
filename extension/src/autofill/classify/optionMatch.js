@@ -192,7 +192,7 @@ const GENDER = [
 const ETHNICITY = [
   // (Latino, Latina, Latinx, Latine, "Latino/a": one group, however a site writes it — 091.)
   ["not_hispanic", /^(i am )?(not|non) (hispanic|latin[oaxe]( a)?|hispanic (or )?latin[oaxe]( a)?)$/],
-  ["hispanic", /^(i am )?(hispanic|latin[oaxe]( a)?|hispanic (or )?latin[oaxe]( a)?|latin[oaxe]( a)? or hispanic|hispanic latin[oaxe]( a)? or spanish origin)$/],
+  ["hispanic", /^(i am )?(hispanic|latin[oaxe]( a)?|hispanic (or )?latin[oaxe]( a)?|latin[oaxe]( a)? or hispanic|hispanic latin[oaxe]( a)? or (of )?spanish origin)$/],
   ["white", /^white( or caucasian)?$|^caucasian$/],
   ["black", /^black( or)? african american$|^black$|^african american$/],
   ["asian", /^asian$/],
