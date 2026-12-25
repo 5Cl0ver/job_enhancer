@@ -55,7 +55,8 @@ export const WHY: Record<string, string> = {
   secret: "Only you type this, on the page",
   // 090 US6: plain words, one next step.
   sensitive: "Private question: you answer it on the page.",
-  pay_range: "Your saved pay doesn't fit this job",
+  // (091: said of every pay box, it read "doesn't fit this job" beside a note that the job's pay isn't known, and a button to use it.)
+  pay_range: "Pay: yours to confirm",
   consent: "An agreement only you can tick",
   // A marketing sign-up ("Receive updates from…", 073): never filled for you.
   marketing: "A sign-up for emails: only you choose to subscribe",
@@ -1400,8 +1401,10 @@ function EntryRow({ entry }: { entry: FillEntry }) {
       {/* A choice Undo can't take back (none was chosen before), or one it
           tried and couldn't: said, so the user changes it on the page (spec 052). */}
       {(undoFailed || (!entry.can_undo && !entry.saved && UNDO_CHOICE.has(entry.kind) && !isDialCode(entry))) && (
-        <p className="mt-1 text-[11px] text-needs" data-testid="cant-undo">
-          {entry.locked ? WONT_EMPTY : `${undoFailed ? "Couldn't undo this one." : "Undo can't clear this choice."} Change it on the page if it's wrong.`}
+        // (091: a plain choice that can't be un-chosen is no warning — said quietly, in
+        // grey; only an Undo that was tried and failed, or a locked list, is orange.)
+        <p className={`mt-1 text-[11px] ${undoFailed || entry.locked ? "text-needs" : "text-muted-foreground"}`} data-testid="cant-undo">
+          {entry.locked ? WONT_EMPTY : undoFailed ? "Couldn't undo this one. Change it on the page if it's wrong." : "To change it, pick another choice on the page."}
         </p>
       )}
       {entry.unsure && (!entry.fixed || !!entry.verify) && (

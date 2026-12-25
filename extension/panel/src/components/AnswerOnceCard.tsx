@@ -9,6 +9,7 @@ import * as React from "react";
 import { Button } from "@/ui";
 import { send } from "@/lib/chrome";
 import { cardText, onceVerdictBody, shortDate } from "../../../src/autofill/answerOnce.js";
+import { siteName } from "../../../src/autofill/siteName.js";
 
 /** A past answer as the page's row carries it (session.js `answerOnce`). */
 export interface OnceCard {
@@ -119,7 +120,8 @@ export function OnceFrom({ entry }: { entry: object }) {
   const when = shortDate(o.answered_at);
   return (
     <p className="mt-1 text-[11px] text-muted-foreground" data-testid="once-from">
-      Your answer{o.site ? ` on ${o.site}` : ""}
+      {/* 091 FR-402: the site as a person says it ("Lever", "Chime (Greenhouse)"), never a raw host. */}
+      Your answer{o.site ? ` on ${siteName(o.site) || o.site}` : ""}
       {when ? ` (${when})` : ""}
     </p>
   );

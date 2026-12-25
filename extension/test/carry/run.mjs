@@ -520,10 +520,15 @@ async function visit(ctx, site) {
           const use = li.locator('[data-testid="once-use"], [data-testid="saved-use"]').first();
           const tapped = (await use.count().catch(() => 0)) > 0 && (await use.click({ timeout: 4000 }).then(() => true).catch(() => false));
           await sleep(3000);
-          const dq = r.dom ? (await readQuestions(page)).find((q) => q.id === r.dom.id) : null;
+          const domNow = await readQuestions(page);
+          const dq = r.dom ? domNow.find((q) => q.id === r.dom.id) : null;
           const s2 = await ext.bg({ type: "getFillSession", tabId }).catch(() => null);
           const listed = Object.values(s2?.frames || {}).flatMap((f) => [...(f.entries || []), ...(f.check || [])]).find((e) => same(e.label, r.label));
-          const landed = dq ? !isEmpty(dq) && rightAnswer(m, dq.value) !== false : !!listed && rightAnswer(m, listed.value) !== false;
+          // The page's box holds the answer; or Job Catcher lists it as filled and a box on the page holds
+          // exactly that (a heading over three boxes, "Desired Salary" over a currency, an amount and a
+          // period, hands this reader the wrong one of the three).
+          const onPage = (v) => domNow.some((q) => q.visible && !isEmpty(q) && norm([].concat(q.value).join(" ")) === norm([].concat(v ?? "").join(" ")));
+          const landed = (!!dq && !isEmpty(dq) && rightAnswer(m, dq.value) !== false) || (!!listed && rightAnswer(m, listed.value) !== false && (!dq || onPage(listed.value)));
           v.card.tap = !tapped ? "no_button" : landed ? "filled" : "did_not_fill";
           if (!landed) {
             // A card that leaves the box empty when tapped carried nothing.

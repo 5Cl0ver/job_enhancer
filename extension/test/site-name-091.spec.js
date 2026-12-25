@@ -38,3 +38,15 @@ describe("siteName", () => {
     expect(cardText({ site: "jobs.lever.co", company: "Kelso", value: "Yes" })).toBe("On Kelso (Lever) you answered: Yes. Use it here?");
   });
 });
+
+// 091 climb 1: a time the app sends with no zone is UTC, never this computer's own.
+import { instantOf } from "../src/autofill/answerOnce.js";
+describe("a time with no zone is the app's UTC", () => {
+  it("reads the same moment with or without a Z", () => {
+    expect(instantOf("2026-12-25T02:32:12.523272")).toBe(Date.parse("2026-12-25T02:32:12.523Z"));
+    expect(instantOf("2026-12-25 02:32:12")).toBe(Date.parse("2026-12-25T02:32:12Z"));
+    expect(instantOf("2026-12-25T02:32:12Z")).toBe(Date.parse("2026-12-25T02:32:12Z"));
+    expect(instantOf("2026-12-24T18:32:12-08:00")).toBe(Date.parse("2026-12-25T02:32:12Z"));
+    expect(Number.isNaN(instantOf("soon"))).toBe(true);
+  });
+});

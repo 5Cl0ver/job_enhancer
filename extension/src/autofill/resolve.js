@@ -732,15 +732,35 @@ function yearsAnswer(field, copy) {
     if (i >= 0) return { values: [field.options[i].label], source: "profile", key: "years_experience" };
   }
   const offer = learned?.tier === "close" || learned?.tier === "offer" ? { offer: learned.answer } : {};
+  // Years WITH something, and the résumé's years in all (091): never
+  // written, but what the total already says is one tap away on a card.
+  if (subject && total != null && !offer.offer) {
+    const options = (field.options || []).filter((o) => o?.label);
+    // "At least 5 years of IT support?" with 4 years of work in all: No.
+    if (need != null && Number(total) < need && YES_NO_KINDS.has(field.kind) && !typedBoxOnly(field)) {
+      const no = options.filter((o) => /^\s*no\b/i.test(String(o.label)));
+      const said = options.length ? (no.length === 1 && options.length <= 3 ? no[0].label : "") : field.kind === "combobox" ? "No" : "";
+      if (said) return { skip: "unknown", key: "years_experience", offer: said, note: `Your résumé shows ${total} years of work in all, fewer than the ${need} it asks about. Check before you use it.` };
+    }
+    // "How many years of relevant experience?" with ranges to pick from: the range the total falls in.
+    if (need == null && options.length && field.kind !== "text") {
+      const i = yearsOption(Number(total), options);
+      if (i >= 0) return { skip: "unknown", key: "years_experience", offer: options[i].label, note: `Your résumé shows ${total} years of work in all. Check it fits what this asks about.` };
+    }
+  }
+  const about = subject ? yearsSubject(withoutThreshold(field.question)) || subject : "";
   const note = subject
     ? total != null
-      ? `Your résumé shows ${total} years of work in all. How many with ${subject} is yours to say.`
-      : `How many years with ${subject} is yours to say.`
+      ? `Your résumé shows ${total} years of work in all. How many with ${about} is yours to say.`
+      : `How many years with ${about} is yours to say.`
     : total != null
       ? `Your résumé shows ${total} years of work, but none of its choices fit.`
       : "Your résumé has no dated jobs to count years from.";
   return { skip: "unknown", note, ...offer };
 }
+
+/** A box only typed in (never a list of choices). */
+const typedBoxOnly = (field) => ["text", "textarea", "editable"].includes(field.kind);
 
 function decide(field, copy) {
   // A job is suggested here and no files were chosen for this fill (spec

@@ -140,9 +140,21 @@ export function decideBox(box, d) {
   return fit.ok ? { action: "fill", value: fit.value } : { action: "card", why: fit.why };
 }
 
+/**
+ * A time the app sent, as a moment (091): the app keeps its times in UTC and
+ * may send one with no zone ("2026-12-25T02:32:12"); read as the computer's
+ * own time, an answer given on the evening of the 24th said "Dec 25".
+ */
+export function instantOf(iso) {
+  if (typeof iso === "number") return iso;
+  let s = String(iso || "").trim();
+  if (/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d/.test(s) && !/(?:Z|[+-]\d\d:?\d\d)$/i.test(s)) s = `${s.replace(" ", "T")}Z`;
+  return Date.parse(s);
+}
+
 /** The day an answer was given, as people write it ("Dec 2, 2026"), or "". */
 export function shortDate(iso) {
-  const t = Date.parse(String(iso || ""));
+  const t = instantOf(iso);
   if (!Number.isFinite(t)) return "";
   return new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }

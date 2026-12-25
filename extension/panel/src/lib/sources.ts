@@ -7,6 +7,7 @@
 // test/review-sources-086c.spec.js.
 
 import { siteName } from "../../../src/autofill/siteName.js";
+import { instantOf } from "../../../src/autofill/answerOnce.js";
 export const ORIGIN_KINDS = ["profile", "your_answer", "ai_guess", "ai_draft", "ai_draft_edited", "resume", "letter", "you_typed", "left_for_you"] as const;
 export type OriginKind = (typeof ORIGIN_KINDS)[number];
 
@@ -78,7 +79,8 @@ export function originOf(b: SourceFacts): Origin | null {
 /** A date for a chip: "Dec 3, 2026", or "" when there's none. */
 export function shortDate(at: number | string | undefined): string {
   if (at == null || at === "") return "";
-  const d = new Date(at);
+  // (A time with no zone is the app's UTC, never this computer's own: 091.)
+  const d = new Date(instantOf(at));
   if (Number.isNaN(d.getTime())) return "";
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
