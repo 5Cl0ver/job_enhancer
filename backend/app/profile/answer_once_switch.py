@@ -20,6 +20,10 @@ from app.config import settings
 from app.models.usage import AppSetting
 
 SETTING_KEY = "answer_once"
+# Spec 091 FR-1005: the new learning of 0.99.0 (a typed self-ID, age-gate or
+# work-status answer kept on its own catalog field). Same shape and rules:
+# a missing row reads as on for everyone; admin can turn it off.
+CARRY_KEY = "carry_091"
 MODES = ("off", "pilot", "on")
 AI_MODES = ("off", "on")
 MAX_PILOT_USERS = 50

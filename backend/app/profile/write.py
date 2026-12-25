@@ -853,6 +853,10 @@ async def _own_field(db, user_id: uuid.UUID, cleaned: str) -> str | None:
 # field (so every site's wording of the question finds it), unconfirmed until
 # their "Save for next time?" tap, never sent to the AI. Not here on purpose:
 # a criminal record, a birth date, a consent.
+# 090's four: what settles while admin has the 091 switch off (FR-1005).
+SETTLE_SENSITIVE_090 = frozenset(
+    {"auth.authorized", "auth.sponsorship", "auth.citizen", "auth.citizenship_country"}
+)
 SETTLE_SENSITIVE = frozenset(
     {
         "auth.authorized",
@@ -886,6 +890,7 @@ async def settled_field(
     value: Any,
     site: str | None = None,
     sensitive_ok: bool = False,
+    wide: bool = True,
 ) -> str | None:
     """The catalog field the rules matcher settles on for a question, when
     an answer typed under it can be kept as that field's (085-E: an answer
@@ -917,7 +922,9 @@ async def settled_field(
     f = catalog.field(m.field_key)
     if f is None or not f.store or f.reuse != "everywhere":
         return None
-    if f.sensitive and not (sensitive_ok and f.id in SETTLE_SENSITIVE):
+    # ``wide`` False: admin turned the 091 carry switch off (090's four only).
+    may = SETTLE_SENSITIVE if wide else SETTLE_SENSITIVE_090
+    if f.sensitive and not (sensitive_ok and f.id in may):
         return None
     try:
         stored, _ = coerce(f.id, f.type, value)
@@ -963,6 +970,7 @@ async def save_form_answers(
     company_key: str | None = None,
     source: Source = "form",
     settle: bool = False,
+    wide_sensitive: bool = True,
 ) -> list[FormAnswerResult]:
     """Answers the user typed into boxes on a form, in one batch (D40).
 
@@ -1013,6 +1021,7 @@ async def save_form_answers(
                         value=item.value,
                         site=site,
                         sensitive_ok=True,
+                        wide=wide_sensitive,
                     )
                     if key is not None and key in SETTLE_SENSITIVE:
                         # 090 FR-108: kept as the user's own work-rights

@@ -22,6 +22,7 @@ from app.database import get_db
 from app.middleware.auth import get_user_or_pass
 from app.models.user import User
 from app.profile import (
+    answer_once_switch,
     carry_guard,
     catalog,
     match_index,
@@ -417,6 +418,13 @@ async def form_answers(db: DB, user: Me, source: Source, body: FormAnswersIn) ->
         source=source,
         # 085-E: kept as the catalog field the rules settle on, matcher on only.
         settle=await matcher_switch.mode_for(db, user) == "on",
+        # 091 FR-1005: self-ID, age and work-status answers on their own
+        # field, unless admin turned that off.
+        wide_sensitive=(
+            await answer_once_switch.state_for(
+                db, user, key=answer_once_switch.CARRY_KEY
+            )
+        )["on"],
     )
     await db.commit()
     return {

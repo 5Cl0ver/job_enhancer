@@ -138,3 +138,43 @@ async def test_after_the_tap_another_wording_gets_the_answer(
     # The opposite question is answered with the opposite, never the same.
     m = await _resolve(client, "Are you under 18 years of age?", "radio", ["Yes", "No"])
     assert m["answer"] is None or m["transform"] == "negate"
+
+
+# ── FR-1005 (T209): on for everyone by default; admin can turn it off ─────
+@pytest.mark.asyncio
+async def test_new_learning_is_on_by_default_for_a_normal_account(client):
+    r = await client.get("/v1/answers/carry/switch")
+    assert r.status_code == 200 and r.json() == {"on": True}
+    # Only admin may change it.
+    r = await client.put("/v1/answers/carry/switch", json={"mode": "off"})
+    assert r.status_code in (401, 403)
+
+
+@pytest.mark.asyncio
+async def test_admin_off_turns_the_wider_settle_back(
+    admin_client, admin_user, db_session
+):
+    await _moved(db_session, admin_user)
+    r = await admin_client.put("/v1/answers/carry/switch", json={"mode": "off"})
+    assert r.status_code == 200 and r.json() == {"setting": {"mode": "off"}}
+    assert (await admin_client.get("/v1/answers/carry/switch")).json()["on"] is False
+    results = await _post(admin_client, [_item(row) for row in TEACH])
+    # As 0.98.x: a self-ID or age answer keeps a field of its own wording...
+    assert all(res["field_key"].startswith("custom.") for res in results), results
+    # ...and 090's work-rights answers still settle.
+    auth = (
+        "Are you legally authorized to work in the United States?",
+        "radio",
+        ["Yes", "No"],
+        "Yes",
+        "auth.authorized",
+    )
+    (res,) = await _post(admin_client, [_item(auth)])
+    assert res["field_key"] == "auth.authorized"
+    # Back on: the same answers land on their fields again.
+    await admin_client.put("/v1/answers/carry/switch", json={"mode": "on"})
+    (res,) = await _post(
+        admin_client,
+        [_item(("Are you a protected veteran?", "select", VETERAN, VETERAN[0], ""))],
+    )
+    assert res["field_key"] == "selfid.veteran"
