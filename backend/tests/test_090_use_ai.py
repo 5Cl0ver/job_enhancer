@@ -134,7 +134,11 @@ async def test_essay_retry_stays_inside_the_deadline():
     out = await ed.write(ask, msgs, ALLOW, company="Socure")
     assert out.status == ed.OK
     # 091 FR-502: both tries share the one deadline (the second gets what is left).
-    assert len(seen) == 2 and seen[0] == ed.DEADLINE_S and seen[1] <= ed.DEADLINE_S
+    # (The first try gets the whole deadline less the microseconds already
+    # spent: 19.999998 on a slow runner, never more than the deadline.)
+    assert len(seen) == 2
+    assert ed.DEADLINE_S - 1 < seen[0] <= ed.DEADLINE_S
+    assert seen[1] <= seen[0]
 
 
 # ── T201 / T202: a dead or thinking model is skipped ─────────────────────
