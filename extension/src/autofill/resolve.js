@@ -1,6 +1,7 @@
 // Decide what goes in a field: the profile, then a remembered answer, or a
 // reason to leave it. PURE: unit-tested in test/fill-engine.spec.js and
 // test/trust-044.spec.js (one ordered source per key: the profile first).
+import { notMine } from "./classify/notMine.js";
 import { answerKey, closestAnswer, isCompanySpecific, isOwnKey, isPlaceholderOption, isUsersOwn, matchOption, ownKey, ownSensitiveKey, sameWords, yesNo } from "./classify/answers.js";
 import { keptPick, mapKeptAnswer, noMatchNote } from "./classify/optionMatch.js";
 import { disabilityMeaning, veteranMeaning } from "./classify/sensitiveMeaning.js";
@@ -804,6 +805,10 @@ function decide(field, copy) {
   // never the user's own details for someone else; with several phone boxes,
   // the number in the main one only (071 A: the page's others are `otherPhones`)
   const key = mainPhoneOnly(profileKeyFor(field), field, copy);
+  // 091 FR-104: a box that names another owner or thing ("Company website",
+  // "Manager's LinkedIn", "Work email", "Country where you studied", a box
+  // for one country only) never gets the user's own detail. Left empty.
+  if (notMine(field.question, key)) return field.hints?.required ? { skip: "unknown" } : { skip: "unknown", quiet: true };
   if (key === "how_heard") return heardAnswer(field, copy);
   // "What is your current immigration status?" for someone who needs no
   // sponsorship: Not Applicable, when the list says so (spec 053).
