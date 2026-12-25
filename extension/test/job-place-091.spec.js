@@ -147,3 +147,20 @@ describe("a relocation question that hangs on another box's answer", () => {
     expect(resolve(box("Are you willing to relocate?"), mine()).values).toEqual(["No"]);
   });
 });
+
+describe("work authorization with descriptive choices (091)", () => {
+  const LIST = [{ label: "Yes, no restriction." }, { label: "Yes, but I will need sponsorship in the future." }, { label: "No, I need sponsorship now." }];
+  const Q = "Are you legally authorised to work full-time in the country where this job is based?";
+  it("authorized and no sponsorship needed: the one Yes with no restriction", () => {
+    expect(resolve(box(Q, "select", LIST), copy(HERE)).values).toEqual(["Yes, no restriction."]);
+  });
+  it("needs sponsorship, or not known: the user's", () => {
+    for (const needs of [true, null]) {
+      const c = { ...copy(HERE), values: profileValues({ ...PROFILE, requires_sponsorship: needs }, "wren@example.com", new Date("2026-12-24T12:00:00")) };
+      expect(resolve(box(Q, "select", LIST), c).values).toBeUndefined();
+    }
+  });
+  it("a job in another country: the user's", () => {
+    expect(resolve(box(Q, "select", LIST), copy(STOCKHOLM)).values).toBeUndefined();
+  });
+});

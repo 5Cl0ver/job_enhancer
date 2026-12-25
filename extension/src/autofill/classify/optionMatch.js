@@ -190,8 +190,9 @@ const GENDER = [
 
 // Race and Hispanic or Latino, one reading (a list may ask both at once).
 const ETHNICITY = [
-  ["not_hispanic", /^(i am )?(not|non) (hispanic|latino|hispanic or latino|hispanic latino)$/],
-  ["hispanic", /^(i am )?(hispanic|latino|hispanic or latino|hispanic latino|latino or hispanic)$/],
+  // (Latino, Latina, Latinx, Latine, "Latino/a": one group, however a site writes it — 091.)
+  ["not_hispanic", /^(i am )?(not|non) (hispanic|latin[oaxe]( a)?|hispanic (or )?latin[oaxe]( a)?)$/],
+  ["hispanic", /^(i am )?(hispanic|latin[oaxe]( a)?|hispanic (or )?latin[oaxe]( a)?|latin[oaxe]( a)? or hispanic|hispanic latin[oaxe]( a)? or spanish origin)$/],
   ["white", /^white( or caucasian)?$|^caucasian$/],
   ["black", /^black( or)? african american$|^black$|^african american$/],
   ["asian", /^asian$/],
@@ -304,7 +305,13 @@ export function mapKeptAnswer(kept, page) {
   const one = (hits) => (hits.length === 1 ? hits[0] : -1);
 
   const kind = page?.kind || "";
-  if (KINDS[kind]) return hit(mapByMeaning(kind, { ...kept, answer }, labels, usable, page?.question || ""), "meaning");
+  if (KINDS[kind]) {
+    const closed = mapByMeaning(kind, { ...kept, answer }, labels, usable, page?.question || "");
+    // A gender or race list with a choice the mapper can't read (091: "Man",
+    // "Non-binary/third gender (…)", "Woman", "I prefer to self-describe"):
+    // still the one choice that IS the answer's group, whole label.
+    return hit(closed >= 0 ? closed : sameGroupChoice(kind, answer, labels), "meaning");
+  }
 
   // T1) The same label.
   const mine = exactForm(answer);
@@ -326,6 +333,38 @@ export function mapKeptAnswer(kept, page) {
   if (read.filter((r) => r === other).length !== 1) return null;
   return hit(one(said.filter((_, k) => read[k] === want)), "yes_no");
 }
+
+/** Kinds where a choice either IS the group or isn't (no "protected", no "in the past"). */
+const GROUP_KINDS = new Set(["gender", "race", "hispanic"]);
+
+/**
+ * The ONE choice that says the same group as `answer`, for gender and race /
+ * ethnicity lists (091): "Male" is the list's "Man", "Hispanic or Latino" its
+ * "Hispanic or Latinx". The list's other choices need not all be read (a long
+ * "Non-binary/third gender (…)", "I prefer to self-describe", "Middle
+ * Eastern or North African"): a choice either is the answer's group, whole
+ * label, or it isn't. But a choice the mapper can't read that says the
+ * group's own word ("Male (transgender)" beside "Male", "White (Hispanic or
+ * Latino)", "East Asian" beside "Asian") may be the truer one: then -1, the
+ * user's. Two that say it, or none: -1. Never a declining choice, never for
+ * a declining answer.
+ * @param {string} kind "gender" | "race" | "hispanic"
+ * @param {string} answer
+ * @param {Array<{label: string}|string>} options
+ */
+export function sameGroupChoice(kind, answer, options) {
+  if (!GROUP_KINDS.has(kind) || isDecline(answer, { sensitive: true })) return -1;
+  const mine = meaningOf(kind, answer, "");
+  if (!mine || mine === "other" || mine === "unknown") return -1;
+  const labels = (options || []).map((o) => (typeof o === "string" ? o : String(o?.label ?? "")));
+  const read = labels.map((l) => (l.trim() && !isPlaceholderOption(l) ? meaningOf(kind, l, "") : "skip"));
+  const hits = read.map((m, i) => (m === mine ? i : -1)).filter((i) => i >= 0);
+  if (hits.length !== 1) return -1;
+  const stems = new Set(`${words(answer)} ${words(labels[hits[0]])}`.split(" ").filter((w) => w.length >= 3 && !GROUP_STOP.has(w)).map((w) => w.slice(0, 5)));
+  const rival = labels.some((l, i) => read[i] === "" && words(l).split(" ").some((w) => w.length >= 3 && stems.has(w.slice(0, 5))));
+  return rival ? -1 : hits[0];
+}
+const GROUP_STOP = new Set(["and", "the", "not", "non", "other"]);
 
 /** For a list whose choices show only when opened: (choices) → index or -1. */
 export function keptPick(kept, page = {}) {

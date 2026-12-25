@@ -1590,10 +1590,12 @@ export function createSession(deps) {
       // A list whose choices show only when opened (Workday's "Select One"):
       // the user's sensitive choices are picked by meaning there (spec 052).
       const ownPick = d.sensitive && d.choices && field.kind === "combobox" && !field.pick;
-      if (ownPick) field.pick = (opts) => sensitivePick(d.choices, opts, d.sensitiveKind);
+      if (ownPick) field.pick = (opts) => sensitivePick(d.choices, opts, d.sensitiveKind, field.question);
       // A work-authorization answer or a sponsorship follow-up in such a list:
       // the one choice that says it, by meaning, once shown (spec 053).
       else if (d.pick && field.kind === "combobox" && !field.pick) field.pick = d.pick;
+      // A list you search by typing (091): read by meaning only once the search found nothing.
+      if (d.lastPick && field.kind === "combobox") field.lastPick = d.lastPick;
       // A place box may be a typeahead (Lever's location): its suggestion is picked.
       field.place = PLACE_KEYS.has(d.key);
       // A City list's choice must be the user's town in their state (053).
@@ -1604,6 +1606,7 @@ export function createSession(deps) {
       } finally {
         field.sensitiveOk = false;
         if (ownPick) delete field.pick;
+        delete field.lastPick;
       }
       // An old remembered answer the profile overrode: offered to forget (0.55.1).
       if (res.ok && d.stale && filled.has(field.id)) filled.get(field.id).entry.stale = d.stale;

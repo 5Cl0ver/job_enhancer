@@ -2258,6 +2258,9 @@ async function writeComboNow(field, candidates, { wait = 2500, io = SCRIPT_IO } 
       await io.type(el, "");
       opts = await waitForOptions(field, 600, before);
       i = firstMatch(candidates.filter((c) => !/^\+\s?\d{1,4}$/.test(String(c).trim())), opts);
+      // Still nothing by its words: the decision's own reading of the whole
+      // list (091: "Company website" is this list's "Career Site").
+      if (i < 0 && field.lastPick && opts.length) i = field.lastPick(opts);
     }
   }
   // 3) A long list that draws only what's in view: scroll for it.

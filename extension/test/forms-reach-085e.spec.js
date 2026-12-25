@@ -150,7 +150,11 @@ describe("known answers the live run left as cards", () => {
     // Two ways to decline: never a guess between them.
     const two = [...greenhouse, { label: "Prefer not to say" }];
     expect(mapKeptAnswer(kept, { question: "Race or Ethnicity", kind: "race", options: two })).toBeNull();
-    // Any other kept answer still needs every choice read (closed world).
-    expect(mapKeptAnswer({ answer: "Asian", options: [], question: "" }, { question: "Please identify your race", kind: "race", options: rippling })).toBeNull();
+    // Any other kept answer: the one choice that IS its group, whole label
+    // (091: a choice the table doesn't know, "Middle Eastern or North
+    // African", no longer leaves "Asian" unpicked) — unless a choice the
+    // mapper can't read says the group's own word ("East Asian").
+    expect(mapKeptAnswer({ answer: "Asian", options: [], question: "" }, { question: "Please identify your race", kind: "race", options: rippling })?.label).toBe("Asian");
+    expect(mapKeptAnswer({ answer: "Asian", options: [], question: "" }, { question: "Race or Ethnicity", kind: "race", options: [...rippling, { label: "East Asian" }] })).toBeNull();
   });
 });

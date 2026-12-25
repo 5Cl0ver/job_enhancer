@@ -310,6 +310,12 @@ const NOT_BOARD_OPTION = /\bcompany|\bour\b|\bcareers? (site|page|website)|\bemp
 const COMPANY_SITE = /^\W*(the )?(company|employer|corporate|careers?)( ?'?s)?( own)?( (web ?site|site|careers?( page| site| website)?|page|portal))?\W*$/i;
 const COMPANY_SITE_OPTION = /\b(company|corporate|employer)('?s)?( own)? (web ?site|site|careers?|page|portal)\b|\bcareers? (page|site|website|portal|section)\b|\bour (web ?site|site|careers?)\b/i;
 const SITE_WORD = /\b(web ?site|site|careers?|page|portal)\b/i;
+// "<Name> Website", "<Name> Careers Site", "<Name> Careers Page" (091: "Tibber
+// Website", "Personio Website", "Persado Careers Site" where the company's
+// name isn't known here): a name, then the site — never some other kind of
+// site ("Other website", "Job website", "University website").
+const NAMED_SITE = /^\W*([\p{Lu}0-9][\w&.'’-]*)(?: [\p{Lu}0-9][\w&.'’-]*)?(?:'s|’s)? (?:[Ww]eb ?[Ss]ite|[Cc]areers? (?:[Ww]eb ?[Ss]ite|[Ss]ite|[Pp]age|[Pp]ortal)|[Cc]areers)\W*$/u;
+const NOT_A_NAME = /^(other|another|job|jobs|third|external|recruit\w*|universit\w*|school|college|government|state|online|internet|social|news|search|employment|staffing|agency|partner|diversity|niche|professional|industry|association|alumni|community|local|personal|a|an|the|my|their|any|some)$/i;
 
 /**
  * The one choice that is the company's own site, for a source that means it
@@ -327,7 +333,9 @@ export function companySitePick(source, options, company = "") {
     .map((o, k) => {
       const l = String(o?.label ?? "");
       if (COMPANY_SITE_OPTION.test(l)) return k;
-      return name && SITE_WORD.test(l) && ` ${words(l)} `.includes(` ${name} `) ? k : -1;
+      if (name && SITE_WORD.test(l) && ` ${words(l)} `.includes(` ${name} `)) return k;
+      const named = NAMED_SITE.exec(l);
+      return named && !NOT_A_NAME.test(named[1]) ? k : -1;
     })
     .filter((k) => k >= 0);
   return hits.length === 1 ? hits[0] : -1;

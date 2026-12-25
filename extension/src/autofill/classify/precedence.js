@@ -47,7 +47,8 @@ const MONEY_NOTE = "About pay: only you can answer it.";
 
 // "Yes, without requiring employer sponsorship (U.S. Citizen/Permanent
 // Resident)" vs "Yes, based on a visa or temporary status" (Workday).
-const NO_SPONSOR = /\bwithout\b[^.;]{0,60}\bsponsor|\b(do|does|will|would)(?: not|n['’]t) (require|need)\b[^.;]{0,40}\bsponsor|\bno sponsorship\b|\bcitizen\b|\bpermanent resident\b|\bgreen card\b|\blawful permanent\b/i;
+// ("Yes, no restriction." beside "Yes, but I will need sponsorship in the future.", 091.)
+const NO_SPONSOR = /\bno restrictions?\b|\bwithout (?:any )?restrictions?\b|\bunrestricted\b|\bwithout\b[^.;]{0,60}\bsponsor|\b(do|does|will|would)(?: not|n['’]t) (require|need)\b[^.;]{0,40}\bsponsor|\bno sponsorship\b|\bcitizen\b|\bpermanent resident\b|\bgreen card\b|\blawful permanent\b/i;
 // Phrases that say NO sponsorship is needed: taken out before looking for a
 // temporary status ("will not require sponsorship" is no visa).
 const NO_SPONSOR_PHRASE = /\bwithout\b[^.;]{0,60}\bsponsor\w*|\b(do|does|will|would)(?: not|n['’]t) (require|need)\w*\b[^.;]{0,40}\bsponsor\w*|\bno sponsorship\b/gi;

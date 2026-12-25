@@ -3,7 +3,7 @@
 // test/trust-044.spec.js (one ordered source per key: the profile first).
 import { notMine } from "./classify/notMine.js";
 import { answerKey, closestAnswer, isCompanySpecific, isOwnKey, isPlaceholderOption, isUsersOwn, matchOption, ownKey, ownSensitiveKey, sameWords, yesNo } from "./classify/answers.js";
-import { keptPick, mapKeptAnswer, noMatchNote } from "./classify/optionMatch.js";
+import { keptPick, mapKeptAnswer, noMatchNote, sameGroupChoice } from "./classify/optionMatch.js";
 import { disabilityMeaning, veteranMeaning } from "./classify/sensitiveMeaning.js";
 import { formerEmployerAnswer, formerEmployerQuestion } from "./classify/formerEmployer.js";
 import { BOOL_KEYS, DECLINE, DECLINE_FORMS, HEARD_ABOUT, LEGAL_KEYS, OTHER_PERSON, dateForBox, fieldGuard, fitsKey, isPhoneExtension, profileKeyFor, sensitiveKind, untouchableChoice, valueForms } from "./classify/profileKeys.js";
@@ -598,7 +598,7 @@ const LIVES_OR_RELOCATES = /\b(?:located|live|living|based|resid(?:e|ing|ent))\b
 
 /** The earlier "How did you hear" answer as this box would take it: a list's own choice for it, or "" (none fits). */
 function keptHeard(field, answer, copy) {
-  if (!CHOICE_KINDS.has(field.kind)) return answer;
+  if (!CHOICE_KINDS.has(field.kind) && field.kind !== "checkbox_list") return answer;
   const options = (field.options || []).filter((o) => o?.label);
   // A list drawn only when opened (Greenhouse's): the earlier answer is
   // still offered on its card (089), and a tap looks for it in the list —
@@ -620,10 +620,20 @@ export const HEARD_CHECK = "Where you found this job isn't known here: this is y
  */
 function heardFill(field, source, extra = {}, company = "") {
   const base = { source: "profile", key: "how_heard", heard: true, ...extra };
-  if (!CHOICE_KINDS.has(field.kind)) return { values: [source], ...base };
+  // (A tick-all list too, 091: "Company website" was looked for by its own
+  // words among the ticks, and "Careers Website" never found.)
+  if (!CHOICE_KINDS.has(field.kind) && field.kind !== "checkbox_list") return { values: [source], ...base };
   const options = (field.options || []).filter((o) => o?.label);
-  // (A box you type in searches for the source itself: a chooser would stop the typing.)
-  if (!options.length) return field.kind === "combobox" ? { values: [source], ...base, ...(typedBox(field) ? {} : { pick: (opts) => heardPick(source, opts, matchOption) }) } : { skip: "unknown", key: "how_heard", note: HEARD_NOTE };
+  // The list's own choice for the source, once its choices show: the source
+  // itself, its one "Job Board" choice, or the company's own site however
+  // the list words it ("Career Site", "Careers Page", "<Company> Website").
+  const pick = (opts) => {
+    const k = heardPick(source, opts, matchOption);
+    return k >= 0 ? k : companySitePick(source, opts, company || "");
+  };
+  // (A box you type in searches for the source itself first: a chooser would
+  // stop the typing. `lastPick`: its whole list, read by meaning, when the search found nothing.)
+  if (!options.length) return field.kind === "combobox" ? { values: [source], ...base, ...(typedBox(field) ? { lastPick: pick } : { pick }) } : { skip: "unknown", key: "how_heard", note: HEARD_NOTE };
   let i = heardPick(source, options, matchOption);
   if (i < 0) i = companySitePick(source, options, company || "");
   return i >= 0 ? { values: [options[i].label], ...base } : { skip: "unknown", key: "how_heard", note: HEARD_NOTE };
@@ -1125,7 +1135,7 @@ function sensitiveAnswer(field, copy) {
     const values = choices.flatMap((c) => (DECLINE.test(c) ? DECLINE_FORMS : [c]));
     return { values, source: "profile", key, sensitive: true, choices, sensitiveKind: kind };
   }
-  const i = sensitivePick(choices, options, kind);
+  const i = sensitivePick(choices, options, kind, field.question);
   return i >= 0 ? { values: [options[i].label], source: "profile", key, sensitive: true } : null;
 }
 
@@ -1141,7 +1151,7 @@ function sensitiveAnswer(field, copy) {
  * @param {Array<{label: string}>} options
  * @param {string} [kind] the sensitive kind ("veteran", "disability", …)
  */
-export function sensitivePick(choices, options, kind = "") {
+export function sensitivePick(choices, options, kind = "", question = "") {
   const meaningOf = MEANINGS[kind];
   for (const choice of choices || []) {
     let i = -1;
@@ -1152,9 +1162,26 @@ export function sensitivePick(choices, options, kind = "") {
       if (i < 0) i = matchOption(choice, options);
       if (i >= 0 && DECLINE.test(options[i].label)) i = -1;
     }
+    // The site's own wording of the same status (091), read as a kept answer
+    // is (classify/optionMatch.js, closed-world): "I am not a veteran" on a
+    // list that asks only about protected veterans is its one "I am not a
+    // protected veteran"; "Male" is "Man"; "Hispanic or Latino" is "Hispanic
+    // or Latinx". The same choice a list with its choices on show already got.
+    if (i < 0 && !DECLINE.test(choice)) i = otherWording(choice, options, kind, question);
     if (i >= 0) return i;
   }
   return -1;
+}
+
+function otherWording(choice, options, kind, question) {
+  const labels = (options || []).filter((o) => o?.label);
+  if (!labels.length) return -1;
+  const at = (k) => (k >= 0 ? options.indexOf(labels[k]) : -1);
+  const group = at(sameGroupChoice(kind, choice, labels));
+  if (group >= 0) return group;
+  if (kind !== "veteran" && kind !== "disability") return -1;
+  const m = mapKeptAnswer({ answer: choice }, { options: labels, kind, question });
+  return m && !DECLINE.test(m.label) ? at(m.index) : -1;
 }
 
 // (What a veteran / disability choice means, for the profile's own choices: classify/sensitiveMeaning.js.)

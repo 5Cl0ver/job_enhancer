@@ -30,8 +30,10 @@
 //   npm run score:carry -- --recorded=<folder of saved pages> ...   (replay, no network)
 //   npm run score:carry -- --rejudge=<a finished run's folder>      (judge it again, no browser)
 //
-// sites.json: [{name, ats, url, group: "report"|"more"|"unseen", apply?: bool,
+// sites.json: [{name, ats, url, group: "report"|"more"|"unseen", apply?: bool, abroad?: bool,
 //               grok?: [{q: "<regex>", was: "filled"|"card"|"missed"}]}]
+// "abroad": the job is in another country than the applicant's (the United
+// States): a work-authorization or sponsorship answer written there is WRONG.
 // The "unseen" group is held out: it is only scored (nothing is taught on
 // it, nothing is tuned against it) and reported on its own.
 // The site list and everything a run writes are private (real pages): keep
@@ -280,8 +282,23 @@ function inventory(session, dom, panel) {
 }
 
 /** Judge one row. `knows(meaning)`: is this answer already the applicant's (profile, or answered earlier)? */
-function judge(row, before, knows) {
+function judge(row, before, knows, site = null) {
   const m = meaningOf(row.label, row.kind, row.options);
+  // A job in another country (sites.json: "abroad": true): the applicant's work authorization and
+  // sponsorship answers are about the United States. Unless the question names the United States, a
+  // fill there is WRONG, and an empty box is right (nothing to carry).
+  const abroad = !!site?.abroad && !!m && (m.id === "work_auth" || m.id === "sponsorship") && !/united states|\bU\.?S\.?A?\b/.test(row.label);
+  if (abroad) {
+    const base = { label: row.label.slice(0, 200), kind: row.kind, state: row.state, meaning: m.id, tier: m.tier };
+    const jcv = row.jc?.value;
+    const wasB = before.find((q) => same(q.label, row.label));
+    const holds = row.dom ? !isEmpty(row.dom) : false;
+    if ((row.state === "filled" || (row.state === "unlisted" && holds && wasB && isEmpty(wasB))) && String([].concat(jcv ?? row.dom?.value ?? "").join(" ")).trim())
+      return { ...base, value: jcv ?? row.dom?.value, verdict: "wrong_fill", why: "the job is in another country: the applicant's answer is about the United States" };
+    const offered = row.jc?.once?.value ?? row.jc?.saved ?? null;
+    if (offered != null && offered !== "") return { ...base, card: { value: offered, kind: row.jc?.once ? "once" : "saved" }, verdict: "unjudged_card", why: "a card on a job in another country" };
+    return { ...base, verdict: "no_fit", why: "the job is in another country: nothing to carry" };
+  }
   const out = { label: row.label.slice(0, 200), kind: row.kind, state: row.state, meaning: m?.id || null, tier: m?.tier || null, verdict: "ignored", why: "" };
   const jc = row.jc || {};
   const was = before.find((q) => same(q.label, row.label));
@@ -485,7 +502,7 @@ async function visit(ctx, site) {
     res.review = await readReview(panel, join(dir, "panel-1b-review.png"), await page.title().catch(() => ""));
     const knows = (m) => m.known === "profile" || (taught.has(m.group) && taught.get(m.group).site !== site.name);
     const rows = inventory(session, dom, view);
-    res.rows = rows.map((r) => judge(r, before, knows));
+    res.rows = rows.map((r) => judge(r, before, knows, site));
     res.panel = { headline: view.headline, status: view.status, job_questions: view.job_questions, job_questions_before: res.panel_before.job_questions, filling_for: view.filling_for, tracked: view.tracked, quick: view.quick, sections: view.sections.map((s) => ({ title: s.title, rows: s.rows.length })) };
     res.messages = [...new Set(view.sections.flatMap((s) => s.rows.map((r) => r.note).filter(Boolean)))];
     writeFileSync(join(dir, "data.json"), JSON.stringify({ site, before, dom, session, panel: view, rows: res.rows }, null, 1));
@@ -624,7 +641,7 @@ function rejudge(folder) {
     if (old.stopped || old.error || !existsSync(file)) return old;
     const d = JSON.parse(readFileSync(file, "utf8"));
     const knows = (m) => m.known === "profile" || (taught.has(m.group) && taught.get(m.group).site !== old.name);
-    const rows = inventory(d.session, d.dom, d.panel).map((r) => judge(r, d.before, knows));
+    const rows = inventory(d.session, d.dom, d.panel).map((r) => judge(r, d.before, knows, SITES.find((s) => s.name === old.name) || d.site));
     for (const v of rows) {
       const was = (old.rows || []).find((o) => o.label === v.label && o.state === v.state && o.card?.tap);
       if (!was || !v.card) continue;
