@@ -124,7 +124,7 @@ function CarryRow() {
       detail="A self-ID, age or work-status answer typed on a form is kept on its profile field (after the user's Save for next time tap). Job Catcher also offers cards for years from the résumé, relocating and How did you hear, picks a gender or race choice worded another way, and picks the phone's country. Never sent to the AI. Off: as before 0.99.0, at each browser's next check."
       trailing={
         <InstantSwitch
-          label="Keep private answers on their own field"
+          label="Carry answers further (0.99.0)"
           checked={data.setting.mode === "on"}
           onSave={async (on: boolean) => {
             const r = await api.put<{ setting: { mode: "off" | "on" } }>(
