@@ -176,6 +176,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Boxes a page can quietly empty after taking a choice (Workday's search
 // prompt, a typeahead): read again after leaving them (spec 036).
 const RECHECK = new Set(["combobox", "chips"]);
+// Choices a page may tick by its own code a moment after the click (091).
+const LATE_KINDS = new Set(["radio", "buttons", "checkbox", "checkbox_list"]);
 // Boxes whose emptiness after a fill means it didn't stick (never a tick box:
 // unticked is an answer; never a file: Workday re-draws its box empty).
 const MUST_HOLD = new Set(["combobox", "chips", "select", "text", "textarea", "editable"]);
@@ -623,6 +625,11 @@ export function createSession(deps) {
   const declined = new Set();
   /** id → the source of an answer the page didn't take (for the fill record, spec 060). */
   const triedWith = new Map();
+  // Choices Job Catcher clicked that read as refused (091, Workable's radios:
+  // ticked by the page's own code a moment later, after the read): what was
+  // tried, so a box that holds it after all is listed as filled, with its
+  // Undo — never a tick on the page that no list names.
+  const lateTry = new Map();
   /** id → field: boxes Job Catcher filled that the user then emptied (the fill record's "changed by you"). */
   const emptiedByUser = new Map();
   /** The résumé on this page: attached / unverified / no_box / no_file / failed (spec 026, 037). */
@@ -745,6 +752,7 @@ export function createSession(deps) {
     already.clear();
     differs.clear();
     triedWith.clear();
+    lateTry.clear();
     emptiedByUser.clear();
     reviewed = { url: "", items: [] };
     stepKeys = new Set();
@@ -1022,6 +1030,8 @@ export function createSession(deps) {
     if (!res.ok) {
       // Job Catcher had an answer here and the page didn't take it (the fill record says so).
       triedWith.set(field.id, source);
+      // A choice the page may still take a moment later (091): looked at again in report().
+      if (LATE_KINDS.has(field.kind) && values?.length) lateTry.set(field.id, { values, source, snap });
       // A file the page may have taken (spec 037): never undone.
       if (res.reason === "unverified") return res;
       // A wrong choice the list wouldn't give back (090 FR-403): blocked for this page, said plainly.
@@ -2639,10 +2649,36 @@ export function createSession(deps) {
       .filter((f) => els.has(f.el) && f.hints?.required && !taken.has(f.id) && !said(f.id) && shown(f) && !hasValue(f));
   }
 
+  /**
+   * A choice Job Catcher clicked that read as refused and holds the answer
+   * after all (091): listed as filled. One that holds something else is
+   * listed as it is ("check this box"), never passed over because it isn't empty.
+   */
+  function lateTaken() {
+    for (const [id, t] of lateTry) {
+      const left = needYou.get(id);
+      if (!left || filled.has(id) || !left.field.el?.isConnected) {
+        lateTry.delete(id);
+        continue;
+      }
+      const field = left.field;
+      if (!hasValue(field)) continue;
+      lateTry.delete(id);
+      if (userEdited(field.el)) continue; // the user's own pick since
+      const now = readField(field);
+      if (t.values.some((v) => agrees(field, now, v))) {
+        needYou.delete(id);
+        filled.set(id, { field, snap: t.snap, values: t.values, fill: left.fill ?? fillNo, entry: entryFor(field, t.source, now, t.snap), method: "set", fresh: true });
+        mark(field, t.source);
+      } else left.item.page_value = true;
+    }
+  }
+
   /** The review the side panel shows (serializable): the boxes on the page
    * NOW. A one-address application (Workday) swaps its steps in place, and
    * the last step's boxes must never be reported again (spec 029). */
   function report() {
+    lateTaken();
     // A box Job Catcher filled that the page has emptied since (spec 036): not
     // filled — it still needs an answer ("didnt_stick"). One the user emptied
     // is theirs: no longer listed as Job Catcher's.

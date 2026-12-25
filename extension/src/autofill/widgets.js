@@ -1725,8 +1725,13 @@ async function writeChoice(field, candidates) {
   if (i < 0) return { ok: false, reason: "no_option" };
   if (!field.sensitiveOk && untouchableChoice(options[i].label, field.kind, field.question)) return { ok: false, reason: "consent" };
   const pick = options[i].el;
-  if (pick.tagName === "INPUT") clickChoice(pick);
-  else {
+  if (pick.tagName === "INPUT") {
+    clickChoice(pick);
+    // A radio the page itself keeps (Workable's, 091): it reads unticked
+    // until the page's own code agrees, a moment after the click. Read too
+    // soon it looked refused, was never listed, and showed ticked after all.
+    if (!isOn(pick)) await until(() => isOn(pick), CHOICE_SETTLE_MS);
+  } else {
     // A drawn choice (a <button> with aria-pressed: Ashby's Yes/No, 073):
     // already chosen, it's never pressed again — a second press un-chooses
     // it. The page may mark it chosen a moment after the click (Ashby: a

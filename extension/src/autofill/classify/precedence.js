@@ -16,6 +16,7 @@
 // fill, session.js for taught boxes), so no path skips these checks.
 import { isPlaceholderOption, yesNo } from "./answers.js";
 import { countriesIn, otherCountry } from "./choiceSafety.js";
+import { jobCountry, readJobPlace } from "./jobPlace.js";
 import { cleanQuestion } from "./question.js";
 import { askedCurrency, askedUnit, payAmount, payDecision } from "./pay.js";
 import { ownDial, pickerDial } from "./dial.js";
@@ -311,10 +312,22 @@ export function gate(field, copy, d) {
     }
     return { skip: "pay_range", ...(d.key ? { key: d.key } : {}), note: MONEY_NOTE, ...(payOfferFits(field, copy, d) ? offer : {}) };
   }
+  // "If you answered no to the above question, are you open to relocating?"
+  // (091): its answer hangs on another box's, so the profile's is offered on
+  // a card, never written.
+  if (d.key === "willing_to_relocate" && DEPENDS_ON_ANOTHER.test(cleanQuestion(field.question))) return { skip: "unknown", key: d.key, note: DEPENDS_NOTE, ...offer };
   // Work authorization and sponsorship.
   if (LEGAL_KEYS.has(d.key)) {
     if (otherCountry(field.question, (values.country || [])[0])) return { skip: "unknown", key: d.key, note: OTHER_COUNTRY };
     if (!countrySure(field, values, d)) return { skip: "unknown", key: d.key, note: OTHER_COUNTRY };
+    // 091: a question that names no country, on a job the page puts in
+    // another one (Stockholm, Munich, Athens): the profile's answer is about
+    // its own country, so it is never written. Where the page only hints at
+    // another country (its address, its language, two places named): offered
+    // on a card, the user's to tap. A page that says nothing: as before.
+    const elsewhere = jobElsewhere(field, values, copy);
+    if (elsewhere === "other") return { skip: "unknown", key: d.key, note: JOB_ELSEWHERE };
+    if (elsewhere === "maybe") return { skip: "unknown", key: d.key, note: JOB_MAYBE_ELSEWHERE, ...offer };
     // The page's own rule for this answer ("If you are on OPT or will need
     // H-1B sponsorship in the future, select No.", in the question, a note,
     // brackets or the box's help line): for someone who needs sponsorship,
@@ -395,6 +408,42 @@ function countrySure(field, values, d) {
   // citizen?" was filled Yes for a U.S. citizen, 090's local run).
   if (!mine) return asked[0] === "united states";
   return true;
+}
+
+const DEPENDS_ON_ANOTHER = /^\W*if (?:you|not|no|so|yes)\b|\bif (?:you )?(?:answered|selected|said|chose|responded)\b|\b(?:the|your) (?:above|previous|last|prior) (?:question|answer)\b/i;
+export const DEPENDS_NOTE = "Its answer depends on another question: yours to check.";
+export const JOB_ELSEWHERE = "This job looks to be in another country than your profile's: yours to answer.";
+export const JOB_MAYBE_ELSEWHERE = "This job may be in another country than your profile's: check before you use it.";
+const placeSeen = new WeakMap();
+const OWN_PLACE = /\byour current (?:location|country)\b|\b(?:country|location|place) (?:where|in which) you (?:currently |now )?(?:live|reside|are based|are located)\b|\byour (?:country of residence|home country)\b|\bwhere you (?:currently |now )?(?:live|reside)\b/i;
+
+/** What the box's page says about where its job is (read at most every 3 s per page). */
+function placeOf(field, copy) {
+  if (copy && "jobPlace" in copy) return copy.jobPlace;
+  const doc = field?.el?.ownerDocument;
+  if (!doc?.querySelectorAll) return null;
+  const had = placeSeen.get(doc);
+  if (had && Date.now() - had.at < 3000) return had.place;
+  const place = readJobPlace(doc);
+  placeSeen.set(doc, { at: Date.now(), place });
+  return place;
+}
+
+/**
+ * A legal question that names no country, on a page whose job is not in the
+ * profile's (091): "other" (the page names another country or its town),
+ * "maybe" (only a weak sign of one, or both named), or "" (as before).
+ */
+function jobElsewhere(field, values, copy) {
+  const q = cleanQuestion(field.question);
+  if (countriesIn(q).length) return "";
+  // About where the person lives now ("…a visa to remain in your current
+  // location?"): the profile's own country, wherever the job is.
+  if (OWN_PLACE.test(q)) return "";
+  const mine = countriesIn((values.country || [])[0] || "")[0] || "united states";
+  const where = jobCountry(placeOf(field, copy), mine);
+  if (where === "other") return "other";
+  return where === "maybe_other" ? "maybe" : "";
 }
 
 /** The legal answer as the decision has it (a remembered one the profile

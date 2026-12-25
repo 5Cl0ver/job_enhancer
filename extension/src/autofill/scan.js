@@ -346,6 +346,36 @@ export function isNotice(text) {
   return NOTICE.test(t) && !t.includes("?");
 }
 
+// A help line by its class ("…question-description", "help-text", "field-hint").
+const HELP_LINE = /(^|[\s_-])(description|help-?text|helper-?text|hint|instructions?)([\s_-]|$)/i;
+
+/**
+ * The words just above a group of choices (091). A help line under the
+ * question ("*if open to relocation in order to accommodate, please select
+ * Yes.", Ashby's description between the question and its Yes / No) is not
+ * the question: the label above it is. Read as the question, that line made
+ * "Are you able to work from our HQ 3 days per week?" a relocation question,
+ * and it was answered "No". A help line with no question above it is still
+ * all the group has.
+ */
+function questionAbove(box) {
+  let help = "";
+  for (let sib = box.previousElementSibling; sib; sib = sib.previousElementSibling) {
+    if (holdsValue(sib)) continue;
+    if (sib.matches?.(CONTROL) || sib.querySelector?.(CONTROL)) return help;
+    const t = textOf(sib);
+    if (!t) continue;
+    if (!help && HELP_LINE.test(sib.getAttribute?.("class") || "")) {
+      help = t.length <= 300 ? t : "";
+      continue;
+    }
+    return t.length <= 300 ? t : help;
+  }
+  if (help) return help;
+  const legend = box.tagName === "FIELDSET" && box.querySelector(":scope > legend");
+  return legend ? textOf(legend) : "";
+}
+
 function groupQuestionNear(members, optionLabels) {
   const first = members[0];
   const outer = outerLegend(members);
@@ -370,7 +400,7 @@ function groupQuestionNear(members, optionLabels) {
   let box = first.parentElement;
   while (box && !members.every((m) => box.contains(m))) box = box.parentElement;
   for (let hop = 0; box && hop < 4; hop++, box = box.parentElement) {
-    const above = nearbyText(box, 1);
+    const above = questionAbove(box);
     if (above) return above;
     // Every choice's own label is left out whole (Lever's "Custom" pronoun
     // box beside the list too); an option of this group named some other way
