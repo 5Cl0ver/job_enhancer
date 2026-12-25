@@ -115,7 +115,10 @@ export function setNativeValue(el, value, { blur = true } = {}) {
 
 /** A real-looking click: pointer + mouse down/up, then click. */
 export function pointerClick(el) {
-  const opts = { button: 0 };
+  // `detail: 1` is one real click. A list that opens only for a counted
+  // click (BambooHR's State list checks `event.detail >= 1`, 091 FR-801)
+  // ignored the old `detail: 0`, which is what a keyboard "click" sends.
+  const opts = { button: 0, detail: 1 };
   const P = win(el).PointerEvent ? "PointerEvent" : "MouseEvent";
   fire(el, P, "pointerdown", opts);
   fire(el, "MouseEvent", "mousedown", opts);
@@ -1101,8 +1104,25 @@ const TYPED_IN = "input:not([type=hidden]):not([type=checkbox]):not([type=radio]
  * holds this box alone. Never a list that already shows choices before
  * anything is typed (an always-open list elsewhere in the form).
  */
+const NEVER_SEARCHED = new Set(["tel", "email", "url", "number"]);
+
+/** Does another control say this list is its own (aria-controls / aria-owns)? */
+function ownedByAnother(box, el) {
+  if (!box.id) return false;
+  const root = el.getRootNode?.() || el.ownerDocument;
+  for (const o of root.querySelectorAll?.("[aria-controls], [aria-owns]") || []) {
+    if (o === el) continue;
+    const ids = `${o.getAttribute("aria-controls") || ""} ${o.getAttribute("aria-owns") || ""}`.split(/\s+/);
+    if (ids.includes(box.id)) return true;
+  }
+  return false;
+}
+
 function ownSuggestions(el) {
   if (el?.tagName !== "INPUT" || el.hasAttribute("list")) return null;
+  // 091 FR-810: a phone, email, link or number box is typed, never searched.
+  // (A phone's country picker draws an empty list beside it: not the phone's.)
+  if (NEVER_SEARCHED.has(String(el.getAttribute("type") || "").toLowerCase()) || /^(?:tel|email|url)/.test(String(el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/).pop() || "")) return null;
   const root = el.getRootNode?.() || el.ownerDocument;
   const ids = [el.getAttribute("aria-controls"), el.getAttribute("aria-owns")].flatMap((v) => String(v || "").split(/\s+/)).filter(Boolean);
   for (const id of ids) {
@@ -1113,7 +1133,7 @@ function ownSuggestions(el) {
   for (let i = 0; n && i < 2; i++, n = n.parentElement) {
     if (n.matches("form, fieldset, body") || n.querySelectorAll(TYPED_IN).length > 1) break;
     const box = n.querySelector(SUGGEST_BOX);
-    if (box && !box.contains(el) && !suggestionsIn(box).length) return box;
+    if (box && !box.contains(el) && !suggestionsIn(box).length && !ownedByAnother(box, el)) return box;
   }
   return null;
 }
@@ -1909,6 +1929,20 @@ function optionScopes(field) {
 /** The options a dropdown is showing right now (minus `before`: options
  *  that were already open elsewhere on the page before we opened this one).
  *  Each: {el, label, click} — `click` is Workday's leaf node when there is one. */
+/**
+ * 091 FR-803: a row that takes up room and is still `visibility: hidden` (a
+ * menu fading in, BambooHR) is not on screen yet: a click there lands on
+ * whatever is under it.
+ */
+function hiddenByStyle(el) {
+  try {
+    const v = win(el).getComputedStyle?.(el)?.visibility;
+    return v === "hidden" || v === "collapse";
+  } catch {
+    return false;
+  }
+}
+
 export function visibleOptions(field, before = null) {
   const { scopes, owned } = optionScopes(field);
   const seen = new Set();
@@ -1926,7 +1960,7 @@ export function visibleOptions(field, before = null) {
     const top = rc || o.closest('[role="option"]') || o.closest(OPTION_BODY) || o;
     if (seen.has(top) || top.getAttribute("aria-disabled") === "true" || RC_DISABLED.test(top.className || "")) return;
     if (before?.has(top) && !own) return;
-    if (!shown(top)) return; // a closed menu's options
+    if (!shown(top) || hiddenByStyle(top)) return; // a closed menu's options
     seen.add(top);
     // Click the innermost part that listens: Workday's leaf node, else its option body.
     const leaf = top.matches(LEAF) ? top : top.querySelector(LEAF);
