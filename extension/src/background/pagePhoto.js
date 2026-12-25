@@ -10,6 +10,30 @@ const MAX_BYTES = 390_000;
 
 let nextFree = 0;
 
+/** Ask every frame of a tab's content script for something (hidePrivate / showPrivate): the total, or null when it could not be asked. */
+async function inFrames(c, tabId, name) {
+  if (tabId == null || !c?.scripting?.executeScript) return null;
+  try {
+    const res = await c.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      func: (n) => globalThis.__jecAutofill?.[n]?.() ?? null,
+      args: [name],
+    });
+    return (res || []).reduce((sum, r) => sum + (Number(r?.result) || 0), 0);
+  } catch {
+    return null; // a page Job Catcher cannot run in
+  }
+}
+
+async function shownTab(c, windowId) {
+  try {
+    const tabs = await c?.tabs?.query?.({ active: true, windowId });
+    return tabs?.[0]?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Reserve the next capture slot now; resolves when it comes. */
 export function captureSlot() {
   const now = Date.now();
@@ -19,14 +43,23 @@ export function captureSlot() {
   return wait > 0 ? new Promise((r) => setTimeout(r, wait)) : Promise.resolve();
 }
 
-/** The window's visible tab as a JPEG under 400 KB, or null (hidden, minimised). */
+/**
+ * The window's visible tab as a JPEG under 400 KB, or null (hidden,
+ * minimised). A private box's text is never in the picture (spec 092): each
+ * frame hides it right before (a Social Security number whatever its box is
+ * called, a code, a card number) and puts it back right after.
+ */
 export async function capture(c, windowId) {
   await captureSlot();
+  const tabId = await shownTab(c, windowId);
+  const hid = await inFrames(c, tabId, "hidePrivate");
   let url;
   try {
     url = await c.tabs.captureVisibleTab(windowId, { format: "jpeg", quality: 70 });
   } catch {
     return null; // the window is hidden or minimised
+  } finally {
+    if (hid !== 0) await inFrames(c, tabId, "showPrivate");
   }
   const blob = await (await fetch(url)).blob();
   return shrink(blob);

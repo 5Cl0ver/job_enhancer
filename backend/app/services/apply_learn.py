@@ -45,6 +45,7 @@ from app.models.job_listing import JobListing
 from app.models.saved_job import SavedJob
 from app.models.user import User
 from app.services.secret_answers import is_secret_question
+from app.services.ssn_guard import is_ssn_value
 
 SOURCE = "claude"
 MAX_ANSWER = 300
@@ -148,6 +149,7 @@ def _never(question: str, answer: str, company: str) -> bool:
         or _SELF_ID.search(question)
         or _PRIVATE.search(question)
         or is_secret_question(question)  # a one-time code… (spec 055)
+        or is_ssn_value(answer, question)  # an SSN by its shape (spec 092)
         or _CONSENT.search(question)
         or _ESSAY.search(question)
         or _LEGAL.search(question)

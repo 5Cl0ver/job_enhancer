@@ -25,6 +25,7 @@ from app.config import settings
 from app.database import get_db
 from app.middleware.auth import get_current_user, get_user_or_pass
 from app.models.resume import Resume
+from app.models.ssn_events import ssn_removed
 from app.models.taught_field import TaughtField
 from app.models.user import User
 from app.profile import legacy, switch
@@ -41,6 +42,7 @@ from app.services import (
 from app.services import autofill_bundle as svc
 from app.services.extension_connect import TOKEN_PREFIX
 from app.services.fill_rules import service as fill_rules
+from app.services.ssn_guard import is_ssn_value
 from app.utils.content_disposition import file_headers
 
 logger = logging.getLogger(__name__)
@@ -214,7 +216,11 @@ async def teach(
     user: User = Depends(get_user_or_pass),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Remember a taught box (re-teaching the same box replaces it)."""
+    """Remember a taught box (re-teaching the same box replaces it). A
+    Social Security number is never an answer to keep (spec 092): the box is
+    left untaught, quietly."""
+    if is_ssn_value(body.answer, (body.fingerprint or {}).get("label")):
+        return {"id": None}
     rows = list(
         await db.scalars(
             select(TaughtField)
@@ -279,6 +285,9 @@ async def list_taught(
             "created_at": r.created_at.isoformat() if r.created_at else None,
         }
         for r in rows
+        # Spec 092: never a Social Security number an older version kept.
+        if not ssn_removed(r)
+        and not is_ssn_value(r.answer, (r.fingerprint or {}).get("label"))
     ]
 
 
@@ -308,6 +317,8 @@ async def edit_taught(
     )
     if row is None:
         raise HTTPException(status_code=404, detail="Not found")
+    if is_ssn_value(body.answer, (row.fingerprint or {}).get("label")):
+        return {"id": str(row.id)}  # spec 092: never kept; left as it was
     row.profile_key = body.profile_key
     row.answer = body.answer
     if await switch.uses_store(db, user):  # spec 083, W13

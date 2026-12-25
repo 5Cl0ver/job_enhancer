@@ -13,6 +13,8 @@ class Base(DeclarativeBase):
 
 
 # Import all models so Alembic can discover them
+# Spec 092: no Social Security number is ever written or read back (always on).
+from app.models import ssn_events as _ssn_events  # noqa: E402
 from app.models.action_confirmation import ActionConfirmation  # noqa: E402, F401
 from app.models.ai_cache import AiCache  # noqa: E402, F401
 from app.models.application_profile import ApplicationProfile  # noqa: E402, F401
@@ -96,6 +98,8 @@ from app.profile.models import (  # noqa: E402, F401, I001
     SharedMeaningPair,
     SharedMeaningVote,
 )
+
+_ssn_events.register(Base)
 
 __all__ = [
     "Base",

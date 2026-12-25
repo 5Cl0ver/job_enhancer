@@ -18,8 +18,12 @@ from app.database import AsyncSessionLocal
 from app.mcp_server import build_mcp_app
 from app.services import bug_reports
 from app.services.allowance import AllowanceExceeded
+from app.utils import log_scrub
 from app.utils.rate_limit import rate_limit_key
 from app.version import api_version
+
+# Spec 092: no log line ever carries a Social Security number (always on).
+log_scrub.install()
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +63,17 @@ async def _scheduler_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         trigger="date",
         run_date=datetime.now(UTC) + timedelta(seconds=60),
         id="profile_store_apply_pending",
+        replace_existing=True,
+    )
+    from app.services import ssn_scrub
+
+    # Spec 092: any Social Security number in a saved answer is removed, at
+    # every start (always on; logs only how many).
+    scheduler.add_job(
+        ssn_scrub.scrub,
+        trigger="date",
+        run_date=datetime.now(UTC) + timedelta(seconds=20),
+        id="ssn_scrub",
         replace_existing=True,
     )
     from app.services import keep_warm

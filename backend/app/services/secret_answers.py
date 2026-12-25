@@ -15,16 +15,23 @@ sides of the answer memory (``custom_answers``):
   stored by an older version is never used again, with no row deleted and no
   data edited by hand.
 
-Only the question decides (never the answer's shape: a 6-digit number is
-also a ZIP+ or an employee id). Pure: unit-tested in
-tests/test_secret_answers_055.py.
+For codes and passwords only the question decides (a 6-digit number is
+also a ZIP+ or an employee id). A Social Security number is different (spec
+092): a site labelled its box "Identification Number" and the number typed
+there was kept as an ordinary answer. So an SSN is refused by its SHAPE too,
+whatever the box was called (``ssn_guard.is_ssn_value``), and the words for
+an ID box are wider ("Identification Number", "ID No.", "National ID", "Tax
+ID", "Taxpayer", "ITIN", "last 4 of your social"). Pure: unit-tested in
+tests/test_secret_answers_055.py and tests/test_ssn_guard_092.py.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from typing import Protocol, TypeVar
+from typing import Any, Protocol, TypeVar
+
+from app.services.ssn_guard import id_number_words, is_ssn_value, strong_id_words
 
 # STRONG signals: a secret whatever the length or first word ("Please enter
 # the 6-digit code sent to your phone…", "What is your mother's maiden name?").
@@ -86,6 +93,9 @@ def secret_kind(text: str | None) -> str:
         return ""
     if _STRONG_PRIVATE_RE.search(t):  # a card's code is the card's
         return "private"
+    # An SSN, a tax number or an ID number by name (spec 092).
+    if strong_id_words(t) or id_number_words(t):
+        return "private"
     if _STRONG_CODE_RE.search(t):
         return "code"
     if not label_like(t):
@@ -110,10 +120,16 @@ def _question_of(key: str | None) -> str:
     return k.split("|", 1)[1] if "|" in k else k
 
 
-def is_secret_answer(question_key: str | None, question_text: str | None) -> bool:
-    """Is a remembered answer (by its key or its question) a secret?"""
-    return is_secret_question(question_text) or is_secret_question(
-        _question_of(question_key)
+def is_secret_answer(
+    question_key: str | None, question_text: str | None, answer: Any = None
+) -> bool:
+    """Is a remembered answer a secret: by its key or its question, or
+    (spec 092) because the answer itself is a Social Security number?"""
+    question = _question_of(question_key)
+    return (
+        is_secret_question(question_text)
+        or is_secret_question(question)
+        or is_ssn_value(answer, question_text, question)
     )
 
 
@@ -127,4 +143,11 @@ A = TypeVar("A", bound=_Answer)
 
 def without_secrets(answers: Iterable[A]) -> list[A]:
     """The remembered answers that may be used, kept, or shown to the AI."""
-    return [a for a in answers if not is_secret_answer(a.question_key, a.question_text)]
+    return [
+        a
+        for a in answers
+        if not getattr(a, "__dict__", {}).get("_ssn_removed")
+        and not is_secret_answer(
+            a.question_key, a.question_text, getattr(a, "answer", None)
+        )
+    ]

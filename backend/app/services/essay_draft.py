@@ -66,6 +66,7 @@ from app.models.saved_job import SavedJob
 from app.models.user import User
 from app.services import ai_boost, ai_never, allowance, boost_rules, essay_switch
 from app.services import fill_assist as fa
+from app.services.ssn_guard import is_ssn_value
 
 logger = logging.getLogger(__name__)
 
@@ -920,7 +921,8 @@ async def save_used(
 
     if not essay_switch.on_for_setting(await essay_switch.setting(db), user):
         return UsedOut(OFF)
-    if refuse_reason(question):
+    # (Spec 092: a text holding a Social Security number is never kept.)
+    if refuse_reason(question) or is_ssn_value(text, question):
         return UsedOut(REFUSED)
     saved, _ = await _own_job(db, user, saved_job_id)
     if not await profile_switch.uses_store(db, user):

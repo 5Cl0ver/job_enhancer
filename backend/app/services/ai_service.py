@@ -212,7 +212,11 @@ async def _invoke_with_model(
     queued model ends in a plain 503 "timed out", never a request that hangs
     (spec 069 B: "Tailor résumé" waited 9 minutes)."""
     from app.services import ai_boost
+    from app.services.ssn_guard import scrub_deep
 
+    # Spec 092, the last line before the wire: nothing shaped like a Social
+    # Security number ever leaves for the AI (a résumé's text, a posting's).
+    system, user_content = scrub_deep(system, "[id]"), scrub_deep(user_content, "[id]")
     messages = [SystemMessage(content=system), HumanMessage(content=user_content)]
     models = await ai_boost.models_in_order()
     end = time.monotonic() + budget_s

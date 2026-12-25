@@ -39,6 +39,10 @@ async def run_async_migrations() -> None:
         if url.startswith("postgresql")
         else {}
     )
+    # A Postgres on this very machine (the migration tests' throwaway
+    # database) has no TLS to ask for.
+    if "@127.0.0.1:" in url or "@localhost:" in url:
+        connect_args.pop("ssl", None)
     connectable = async_engine_from_config(
         config.get_section(config.config_ini_section),  # type: ignore[arg-type]
         prefix="sqlalchemy.",

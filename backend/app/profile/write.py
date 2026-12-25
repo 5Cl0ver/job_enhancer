@@ -12,12 +12,14 @@ nine rules of ``set_answer``:
 5. The same value again only counts.
 6. Saving a value brings a forgotten answer back (D15).
 7. A birth date works out over 18 and over 21 (D5).
-8. Secrets and résumé page-break junk are refused.
+8. Secrets, a Social Security number (by its shape, spec 092) and résumé
+   page-break junk are refused.
 9. Values are checked against the field's type; ``value_text`` is computed.
 
 Functions only flush; the caller owns the commit.
 """
 
+import contextlib
 import json
 import re
 import uuid
@@ -32,6 +34,7 @@ from app.profile.models import ProfileAnswer, ProfileWording
 from app.services.bots.config import PER_YEAR
 from app.services.resume_reader import has_page_break_words
 from app.services.secret_answers import is_secret_answer, is_secret_question
+from app.services.ssn_guard import is_ssn_value
 
 Source = Literal[
     "you", "form", "claude", "resume", "account", "import", "restore", "derived"
@@ -409,10 +412,17 @@ async def set_answer(
         raise NotSaved(spec.key)
     if is_secret_answer(legacy_key, wording) or is_secret_question(spec.label):
         raise SecretAnswer(spec.key)
+    # Spec 092: a Social Security number is never kept, whatever the box was
+    # called ("Identification Number"): refused by the answer's own shape.
+    words = (wording, spec.label, legacy_key)
+    if is_ssn_value(value, *words) or is_ssn_value(value_text, *words):
+        raise SecretAnswer(spec.key)
     stored, text = coerce(spec.key, spec.type, value)
     check_column(spec.key, stored)
     if value_text is not None and value_text.strip():
         text = value_text.strip()
+    if is_ssn_value(stored, *words) or is_ssn_value(text, *words):
+        raise SecretAnswer(spec.key)
     if isinstance(text, str) and has_page_break_words(text):
         raise JunkAnswer(spec.key)
 
@@ -429,23 +439,26 @@ async def set_answer(
         saved_job_id = None
         company_key = None
 
-    change = await store.save_answer(
-        db,
-        user_id,
-        spec.key,
-        stored,
-        value_text=text,
-        source=source,
-        scope=scope,
-        company_key=company_key,
-        saved_job_id=saved_job_id,
-        source_detail=source_detail,
-        confirmed=confirmed,
-        sensitive=spec.sensitive,
-        options=options,
-        widget=widget,
-        legacy_key=legacy_key,
-    )
+    try:
+        change = await store.save_answer(
+            db,
+            user_id,
+            spec.key,
+            stored,
+            value_text=text,
+            source=source,
+            scope=scope,
+            company_key=company_key,
+            saved_job_id=saved_job_id,
+            source_detail=source_detail,
+            confirmed=confirmed,
+            sensitive=spec.sensitive,
+            options=options,
+            widget=widget,
+            legacy_key=legacy_key,
+        )
+    except store.Refused:
+        raise SecretAnswer(spec.key) from None
     if wording and source in {"you", "form", "import"}:
         await store.upsert_wording(
             db,
@@ -666,18 +679,20 @@ async def merge_fields(db, user_id: uuid.UUID, from_key: str, into_key: str):
             (a, existing) if a.updated_at >= existing.updated_at else (existing, a)
         )
         if newer is a and a.value is not None:
-            await store.save_answer(
-                db,
-                user_id,
-                target.key,
-                a.value,
-                value_text=a.value_text,
-                source=a.source,
-                scope=existing.scope,
-                company_key=existing.company_key,
-                reason="merge",
-                confirmed=a.confirmed_at is not None,
-            )
+            # A Social Security number is never carried over (spec 092).
+            with contextlib.suppress(store.Refused):
+                await store.save_answer(
+                    db,
+                    user_id,
+                    target.key,
+                    a.value,
+                    value_text=a.value_text,
+                    source=a.source,
+                    scope=existing.scope,
+                    company_key=existing.company_key,
+                    reason="merge",
+                    confirmed=a.confirmed_at is not None,
+                )
         elif older is a and a.value is not None:
             await store.add_history(
                 db,
@@ -850,7 +865,7 @@ async def settled_field(
     from app.profile.matcher import RulesMatcher
 
     text = (wording or "").strip()
-    if not text:
+    if not text or is_ssn_value(value, text):  # never a field's answer (092)
         return None
     q = Question(
         id="0",
@@ -943,7 +958,11 @@ async def save_form_answers(
                 cleaned = clean_question(item.wording)
                 if not cleaned:
                     raise BadValue("wording", "words")
-                if is_secret_question(item.wording):
+                # A secret by its words, or (spec 092) a Social Security
+                # number by its shape, whatever the box was called.
+                if is_secret_question(item.wording) or is_ssn_value(
+                    item.value, item.wording
+                ):
                     raise SecretAnswer("custom")
                 # Checked before a field is made, so a refusal leaves nothing.
                 _, text = coerce("custom", ctype, item.value)

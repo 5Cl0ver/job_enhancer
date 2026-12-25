@@ -14,7 +14,9 @@ from app.config import settings
 # Supavisor / PgBouncer (transaction mode) requires
 # prepared_statement_cache_size=0. Pool settings only apply to Postgres —
 # tests run on in-memory SQLite, which rejects them.
-_engine_kwargs: dict[str, Any] = {"echo": settings.debug}
+# hide_parameters (spec 092): a failed statement's values (a saved answer, a
+# profile field) never reach an exception's text, a log line or a bug report.
+_engine_kwargs: dict[str, Any] = {"echo": settings.debug, "hide_parameters": True}
 if settings.database_url.startswith("postgresql"):
     _engine_kwargs.update(
         connect_args={

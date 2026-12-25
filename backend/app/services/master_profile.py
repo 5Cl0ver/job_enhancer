@@ -16,6 +16,7 @@ from app.models.application_profile import ApplicationProfile
 from app.models.apply import ProfileFact
 from app.models.custom_answer import CustomAnswer
 from app.models.resume import Resume
+from app.models.ssn_events import ssn_removed
 from app.models.user import User
 from app.services.effective_settings import (
     default_currency,
@@ -27,6 +28,7 @@ from app.services.effective_settings import (
 )
 from app.services.personal_answers import without_personal
 from app.services.secret_answers import without_secrets
+from app.services.ssn_guard import is_ssn_value, scrub_ssn
 
 MAX_FACTS = 200
 
@@ -51,9 +53,18 @@ async def facts(
     """Oldest first. With a limit, the newest ``limit`` (so fresh answers are
     never the ones left out); Settings asks for all of them."""
     q = select(ProfileFact).where(ProfileFact.user_id == user_id)
+
+    def kept(rows) -> list[ProfileFact]:
+        # Spec 092: never a Social Security number an older version kept.
+        return [
+            f
+            for f in rows
+            if not ssn_removed(f) and not is_ssn_value(f.answer, f.question)
+        ]
+
     if limit is None:
-        return list(await db.scalars(q.order_by(ProfileFact.created_at)))
-    newest = list(
+        return kept(await db.scalars(q.order_by(ProfileFact.created_at)))
+    newest = kept(
         await db.scalars(q.order_by(ProfileFact.created_at.desc()).limit(limit))
     )
     return newest[::-1]
@@ -73,7 +84,14 @@ def _labels(text: str) -> dict[str, int]:
 async def profile_text(db: AsyncSession, user: User) -> str:
     """The grounded text Claude writes from. From the career profile store
     when it serves the user (spec 083, R6); in shadow mode the store's text
-    is worked out too and the differing line labels are logged."""
+    is worked out too and the differing line labels are logged.
+
+    Whatever built it, the text leaves through one last check (spec 092):
+    anything shaped like a Social Security number says "[removed]"."""
+    return scrub_ssn(await _profile_text(db, user))
+
+
+async def _profile_text(db: AsyncSession, user: User) -> str:
     from app.profile import read as profile_read
     from app.profile import switch
 

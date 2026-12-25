@@ -9,6 +9,7 @@
 //
 // Bundled by esbuild. config.js is loaded at runtime from the extension root.
 import { friendlyApiError } from "./errors.js";
+import { guardFetch, purgeStorage } from "./background/ssnNet.js";
 import { parseSummary } from "./savedSync.js";
 import { reinjectOpenTabs } from "./background/reinject.js";
 import { createAutofillCopy } from "./background/autofillCopy.js";
@@ -52,7 +53,7 @@ import { answerKey } from "./autofill/classify/answers.js";
 import { keptOptions } from "./autofill/classify/optionMatch.js";
 import { refusedStatus, saveInChunks } from "./background/answerSaves.js";
 import { PROFILE_PREFIX, QUEUE_ALARM, createAnswerQueue, keepTimer, mergeQueued, ownerFrom, ownerlessCount, ownerlessList, signedOutCopy } from "./background/answerQueue.js";
-import { secretAnswer, withoutSecrets } from "./autofill/classify/secrets.js";
+import { secretAnswer, secretValue, withoutSecrets } from "./autofill/classify/secrets.js";
 import { applicantHost, applyFrameHost, pageId, postingKey, siteKey } from "./autofill/hosts.js";
 import { addressNamesJob, answerLasts, bestJobMatch, carriedJob, confirmKeys, confirmedJob, memoLasts } from "../panel/src/lib/context.ts";
 import { onJobBoard, pageOf, postingLevelId, sameApplication as samePosting } from "./tabJob.js";
@@ -68,6 +69,19 @@ import { chosenStepMode, migrateStepMode, readStepMode } from "./autofill/stepMo
 
 importScripts("/config.js");
 const cfg = self.JOB_ENHANCER_CONFIG;
+
+// Spec 092, always on: nothing shaped like a Social Security number leaves
+// for the app, whichever call sends it; and none stays in Job Catcher's own
+// storage (read once each time Job Catcher starts, is installed or updated;
+// only a count is ever noted).
+guardFetch(self, cfg.API_BASE);
+const purgeSsn = () =>
+  Promise.all([purgeStorage(chrome.storage.local), purgeStorage(chrome.storage.session)])
+    .then(([a, b]) => a + b)
+    .catch(() => 0);
+purgeSsn();
+chrome.runtime.onInstalled.addListener(() => void purgeSsn());
+chrome.runtime.onStartup?.addListener(() => void purgeSsn());
 
 // Clicking the toolbar icon opens the side panel (no popup).
 chrome.runtime.onInstalled.addListener(({ reason }) => {
@@ -2200,6 +2214,8 @@ async function saveTaught({ site, fingerprint, profile_key, answer }, { owner } 
   const token = await getValidToken();
   if (!token) return { error: "NOT_SIGNED_IN" };
   if (owner !== undefined && (await queueOwner()) !== owner) return { error: "OWNER_CHANGED" };
+  // A Social Security number is never a taught answer (spec 092).
+  if (!profile_key && secretValue(answer, fingerprint?.label)) return { error: "Private. Job Catcher never keeps it." };
   const res = await fetch(`${cfg.API_BASE}/v1/autofill/taught`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
@@ -2295,6 +2311,8 @@ async function saveProfileFields(fields, { owner } = {}) {
   const token = await getValidToken();
   if (!token) return { error: "NOT_SIGNED_IN" };
   if (owner !== undefined && (await queueOwner()) !== owner) return { error: "OWNER_CHANGED" };
+  // Never a Social Security number, in any profile field (spec 092).
+  fields = Object.fromEntries(Object.entries(fields || {}).filter(([k, v]) => !secretValue(v, k)));
   // Only the chosen fields: the profile save merges, so nothing else changes.
   const res = await fetch(`${cfg.API_BASE}/v1/users/me/application-profile`, {
     method: "PUT",
@@ -3720,7 +3738,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           const { [k]: held } = await chrome.storage.session.get(k);
           const edits = held?.site === site ? { ...held.edits } : {};
           delete edits[msg.key]; // newest last
-          edits[msg.key] = String(msg.value ?? "").slice(0, 500);
+          // Never a Social Security number (spec 092): that box is forgotten.
+          const edit = String(msg.value ?? "").slice(0, 500);
+          if (!msg.forget && !secretValue(edit)) edits[msg.key] = edit;
           const keys = Object.keys(edits);
           for (const old of keys.slice(0, Math.max(0, keys.length - 300))) delete edits[old];
           await chrome.storage.session.set({ [k]: { site, edits } });
