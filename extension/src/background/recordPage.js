@@ -4,7 +4,7 @@
 // new recording of the tab) drops it.
 //
 // Pure apart from what's passed in, so it's unit-tested (test/recording.spec.js).
-import { bareUrl, kindsSaid, scrub, secretsOf } from "../autofill/recording.js";
+import { bareUrl, kindsSaid, scrub, secretsOf, stillHoldsSsn } from "../autofill/recording.js";
 
 export const KIND = "job_catcher_recording";
 export const MAX_BYTES = 3_000_000; // compressed, as the server takes it
@@ -49,6 +49,9 @@ export function createRecorder({ collect, readCopy, post, version, now = () => D
     const raw = { kind: KIND, version, url: bareUrl(url), saved_at: new Date(now()).toISOString(), frames: usable };
     const secrets = secretsOf({ ...copy, letterText: [copy.letterText, ...letters].filter(Boolean).join("\n") });
     const { recording, replaced, byKind } = scrub(raw, secrets);
+    // The upload is packed bytes: no later check can read it (spec 093). So
+    // the last look is here, and a page that still shows one is not sent.
+    if (stillHoldsSsn(recording)) return { ok: false, error: "This page still shows a number that looks like a Social Security number, so it was not saved. Clear that box, then try again." };
     const bytes = await gzipJson(recording);
     if (bytes.length > MAX_BYTES) return { ok: false, error: "This page is too big to save (over 3 MB packed)." };
     held.set(tabId, { bytes, at: now() });

@@ -20,8 +20,9 @@ import { isPlaceholderOption } from "./autofill/classify/answers.js";
 import { LEGAL_QUESTION, PRIVATE, fieldGuard, profileKeyFor, profileValues } from "./autofill/classify/profileKeys.js";
 import { isHealthQuestion, isLegalQuestion } from "./autofill/classify/learnMeaning.js";
 import { hiddenFrameCount, reviewBoxes } from "./autofill/reviewSnap.js";
-import { secretField, secretValue, withoutSecrets } from "./autofill/classify/secrets.js";
+import { secretField, withoutSecrets } from "./autofill/classify/secrets.js";
 import { hidePrivate, privateBoxes, showPrivate } from "./autofill/privateShown.js";
+import { privateEdit } from "./autofill/privateBox.js";
 import { fingerprintOf, matchTaught } from "./autofill/fingerprint.js";
 import { createPicker } from "./autofill/pick.js";
 import { frameReport } from "./autofill/report.js";
@@ -158,16 +159,6 @@ const CONTROL = 'input, textarea, select, [role="combobox"], [contenteditable="t
 // A list drawn by the page (a button that opens it, a box that says it is one).
 const DRAWN_LIST = 'button[aria-haspopup], [role="combobox"]:not(input)';
 const controlOf = (e) => (e.composedPath?.()[0] || e.target)?.closest?.(CONTROL) || null;
-
-function privateEdit(el, value) {
-  let words = "";
-  try {
-    words = questionFor(el) || "";
-  } catch {
-    words = "";
-  }
-  return secretValue(value, words, el.getAttribute?.("placeholder"), el.getAttribute?.("aria-label"));
-}
 
 function rememberEdit(el) {
   try {

@@ -132,23 +132,23 @@ class TestScreeningQuestionsKept:
 @pytest.mark.asyncio
 class TestNeverReturned:
     async def _stored_before(self, db_session, test_user):
-        """A code an older Job Catcher stored (before 0.61.0)."""
-        db_session.add(
-            CustomAnswer(
-                user_id=test_user.id,
-                question_key="verification code",
-                question_text="Verification Code",
-                answer=OLD_CODE,
+        """A code an older Job Catcher stored (before 0.61.0): written
+        straight to the table, past the net that now refuses it (spec 093)."""
+        from sqlalchemy import insert
+
+        conn = await db_session.connection()
+        for key, text in (
+            ("verification code", "Verification Code"),
+            ("enter the verification code", "Enter the Verification Code"),
+        ):
+            await conn.execute(
+                insert(CustomAnswer.__table__).values(
+                    user_id=test_user.id,
+                    question_key=key,
+                    question_text=text,
+                    answer=OLD_CODE,
+                )
             )
-        )
-        db_session.add(
-            CustomAnswer(
-                user_id=test_user.id,
-                question_key="enter the verification code",
-                question_text="Enter the Verification Code",
-                answer=OLD_CODE,
-            )
-        )
         db_session.add(CustomAnswer(user_id=test_user.id, **SHIFT))
         await db_session.commit()
 
@@ -167,7 +167,8 @@ class TestNeverReturned:
             "which shift do you prefer"
         ]
         # Nothing was deleted or edited: the rows are just never used.
-        assert len(list(await db_session.scalars(select(CustomAnswer)))) == 3
+        kept = await db_session.execute(select(CustomAnswer.__table__))
+        assert len(kept.all()) == 3
 
     async def test_saving_another_answer_never_hands_the_old_code_back(
         self, client: AsyncClient, db_session, test_user

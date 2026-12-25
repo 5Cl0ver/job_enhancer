@@ -10,16 +10,53 @@ const MAX_BYTES = 390_000;
 
 let nextFree = 0;
 
-/** Ask every frame of a tab's content script for something (hidePrivate / showPrivate): the total, or null when it could not be asked. */
+/**
+ * Run in every frame of the tab, right before and right after a picture.
+ * Where Job Catcher's reader is loaded it decides which boxes are private
+ * (privateShown.js). Where it is NOT (a frame still loading, a frame it
+ * does not read), this stands in for it and hides the text of EVERY typing
+ * box that holds something (spec 093: the guard used to fail open there).
+ * Self-contained: it is handed to the page as it is.
+ */
+function hideOrShow(name) {
+  const api = globalThis.__jecAutofill;
+  if (api?.[name]) return api[name]();
+  const KEY = "__jecHiddenForPhoto";
+  const put = () => {
+    for (const [el, css] of globalThis[KEY] || []) {
+      try {
+        el.style.cssText = css;
+      } catch {
+        /* a box gone mid-way */
+      }
+    }
+    globalThis[KEY] = [];
+  };
+  put();
+  if (name !== "hidePrivate") return 0;
+  const list = [];
+  const skip = /^(hidden|checkbox|radio|file|submit|button|reset|image|range|color)$/i;
+  for (const el of document.querySelectorAll('input, textarea, [contenteditable]:not([contenteditable="false"])')) {
+    if (el.tagName === "INPUT" && skip.test(el.getAttribute("type") || "")) continue;
+    const holds = typeof el.value === "string" ? el.value : el.textContent;
+    if (!holds) continue;
+    list.push([el, el.style.cssText]);
+    el.style.setProperty("color", "transparent", "important");
+    el.style.setProperty("-webkit-text-fill-color", "transparent", "important");
+    el.style.setProperty("text-shadow", "none", "important");
+  }
+  globalThis[KEY] = list;
+  if (list.length) setTimeout(put, 4000); // put back by itself if "done" never arrives
+  return list.length;
+}
+
+/** Ask every frame of a tab for something (hidePrivate / showPrivate): the total, or null when the tab could not be asked at all. */
 async function inFrames(c, tabId, name) {
   if (tabId == null || !c?.scripting?.executeScript) return null;
   try {
-    const res = await c.scripting.executeScript({
-      target: { tabId, allFrames: true },
-      func: (n) => globalThis.__jecAutofill?.[n]?.() ?? null,
-      args: [name],
-    });
-    return (res || []).reduce((sum, r) => sum + (Number(r?.result) || 0), 0);
+    const res = await c.scripting.executeScript({ target: { tabId, allFrames: true }, func: hideOrShow, args: [name] });
+    if (!Array.isArray(res) || !res.length) return null;
+    return res.reduce((sum, r) => sum + (Number(r?.result) || 0), 0);
   } catch {
     return null; // a page Job Catcher cannot run in
   }
@@ -47,12 +84,15 @@ export function captureSlot() {
  * The window's visible tab as a JPEG under 400 KB, or null (hidden,
  * minimised). A private box's text is never in the picture (spec 092): each
  * frame hides it right before (a Social Security number whatever its box is
- * called, a code, a card number) and puts it back right after.
+ * called, a code, a card number) and puts it back right after. No picture
+ * at all when the page could not be checked (spec 093).
  */
 export async function capture(c, windowId) {
   await captureSlot();
   const tabId = await shownTab(c, windowId);
   const hid = await inFrames(c, tabId, "hidePrivate");
+  // Spec 093: a page that could not be checked is never photographed.
+  if (hid === null) return null;
   let url;
   try {
     url = await c.tabs.captureVisibleTab(windowId, { format: "jpeg", quality: 70 });

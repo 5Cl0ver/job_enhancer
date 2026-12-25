@@ -216,7 +216,8 @@ async def _invoke_with_model(
 
     # Spec 092, the last line before the wire: nothing shaped like a Social
     # Security number ever leaves for the AI (a résumé's text, a posting's).
-    system, user_content = scrub_deep(system, "[id]"), scrub_deep(user_content, "[id]")
+    system = scrub_deep(system, "[id]", out=True)
+    user_content = scrub_deep(user_content, "[id]", out=True)
     messages = [SystemMessage(content=system), HumanMessage(content=user_content)]
     models = await ai_boost.models_in_order()
     end = time.monotonic() + budget_s

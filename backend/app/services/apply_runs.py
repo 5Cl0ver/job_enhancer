@@ -102,7 +102,7 @@ from app.services import skipped_sites as sites_svc
 from app.services import tracker as tracker_svc
 from app.services.match import match_resume
 from app.services.scout_dedupe import url_key
-from app.services.ssn_guard import is_ssn_value
+from app.services.secret_answers import never_keep
 from app.utils.web_address import public_web_url
 
 logger = logging.getLogger(__name__)
@@ -282,6 +282,10 @@ def _answers(
         # A list of choices reads "A, B", never "['A', 'B']" (spec 029).
         a = _text(apply_learn.answer_text(item.get("a") or item.get("answer")), 2000)
         if not q or SENSITIVE.search(q):
+            continue
+        # Spec 093: a box that asks for a secret, or an answer that is a
+        # Social Security number, never enters a run (Claude reads runs).
+        if never_keep(a, q):
             continue
         row: dict[str, Any] = {"q": q, "a": a}
         # Who put it there (spec 026): Claude wrote it, Claude's best guess,
@@ -650,7 +654,7 @@ async def record_answers(
         # Spec 092: a Social Security number is never kept, in the run or as
         # a thing told to Claude. The question stays exactly as it was (an
         # earlier answer is not lost); the user types it on the page.
-        if is_ssn_value(answer, q.get("question")):
+        if never_keep(answer, q.get("question")):
             continue
         guessed = item.get("guessed") is True and answer == (q.get("guess") or "")
         if item.get("skipped") or not answer or guessed:
@@ -687,7 +691,7 @@ async def record_answers(
         n += 1
     for q in questions:
         new = q.pop("_update_fact", None)
-        if new is not None and is_ssn_value(new, q.get("question")):
+        if new is not None and never_keep(new, q.get("question")):
             continue  # checked again right at the write (spec 092)
         if new is not None:
             res = await db.execute(

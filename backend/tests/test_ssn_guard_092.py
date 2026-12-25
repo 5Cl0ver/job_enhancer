@@ -33,7 +33,7 @@ def test_shape_is_an_ssn_whatever_the_box_said(value):
 @pytest.mark.parametrize("value", CASES["shape_no"])
 def test_phones_zips_dates_pay_are_never_one(value):
     assert not g.has_ssn_shape(value)
-    assert not g.is_ssn_value(value)
+    # 093: with no words at all nine digits are refused; a phone box keeps them.
     assert not g.is_ssn_value(value, "Phone")
     assert g.scrub_ssn(value) == value
 
@@ -85,7 +85,7 @@ def test_nine_digits_of_something_else(value):
 
 
 @pytest.mark.parametrize("value,words,want", CASES["nine_with_words"])
-def test_nine_digits_need_an_id_box(value, words, want):
+def test_nine_digits_under_these_words(value, words, want):
     assert g.is_ssn_value(value, words) is want
 
 
@@ -126,15 +126,18 @@ def test_the_incident():
 def test_names_like_id_zip_are_not_an_id_box():
     # Django names every input id_<field>; a section says "self-identification".
     assert not g.is_ssn_value("612 345 678", "id_zip")
-    assert not g.is_ssn_value("612 345 678", "voluntary self-identification")
+    assert not g.is_ssn_value("612 345 678", "Phone", "voluntary self-identification")
     assert not g.is_ssn_value("97201-1234", "id_zip", "zip code")
+    # 093: words nobody knows no longer let nine digits through.
+    assert g.is_ssn_value("612 345 678", "voluntary self-identification")
 
 
 def test_values_that_are_not_text():
     assert g.is_ssn_value(["a", "123-45-6789"])
     assert g.is_ssn_value({"answer": "900 12 4471"})
     assert not g.is_ssn_value(["503-555-0199", "97201-1234"])
-    assert not g.is_ssn_value(123456789)
+    assert g.is_ssn_value(123456789)  # 093: nine digits in a box nobody knows
+    assert not g.is_ssn_value(123456789, "Phone")
     assert g.is_ssn_value(123456789, "SSN")
     assert not g.is_ssn_value(None)
     assert not g.is_ssn_value(True)

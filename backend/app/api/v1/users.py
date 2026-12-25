@@ -51,7 +51,7 @@ from app.services import allowance, apply_learn
 from app.services.bots import rescore
 from app.services.profile_extract import extract_profile
 from app.services.secret_answers import is_secret_answer, without_secrets
-from app.services.ssn_guard import scrub_deep
+from app.services.ssn_guard import has_ssn_shape, scrub_deep
 from app.services.users import soft_delete_user
 from app.utils.rate_limit import rate_limit_key
 
@@ -234,6 +234,9 @@ async def upsert_custom_answers(
         a
         for a in data.answers
         if not is_secret_answer(a.question_key, a.question_text, a.answer)
+        # Spec 093: nor when the words beside it hold one (the list it was
+        # chosen from, the site).
+        and not any(has_ssn_shape(w) for w in [*(a.options or []), a.host] if w)
     ]
     if len(answers) < len(data.answers):
         logger.info(
@@ -814,7 +817,7 @@ async def export_data(
 
     # Spec 092: a Social Security number an older version kept never leaves
     # again, not even here: its place says "[removed]".
-    export = scrub_deep(export)
+    export = scrub_deep(export, out=True)
     json_bytes = json.dumps(export, indent=2).encode()
     return StreamingResponse(
         iter([json_bytes]),

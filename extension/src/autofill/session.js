@@ -7,7 +7,7 @@ import { keptOptions, noMatchNote, readsAsKind } from "./classify/optionMatch.js
 import { LEGAL_KEYS, LEGAL_QUESTION, PRIVATE, addressParts, fieldGuard, isPhoneExtension, otherPhoneBoxes, profileKeyFor } from "./classify/profileKeys.js";
 import { withKeptLocations } from "./classify/jobPlaces.js";
 import { savedValueFor } from "./savedFit.js";
-import { secretField, secretValue } from "./classify/secrets.js";
+import { neverKeep, secretField, secretValueIn } from "./classify/secrets.js";
 import { PACKET_MAX, aiAskable, askRow, realOptions } from "./classify/aiPacket.js";
 import { combine } from "./classify/combine.js";
 import { LAYER as ONCE_LAYER, cardOf, decideBox, onceVerdicts, originOf, rowFor as onceRow } from "./answerOnce.js";
@@ -547,7 +547,14 @@ export function keptAnswers(field, actual, site) {
   const kind = KIND_PROFILE.has(profileKey) ? profileKey : profileKey ? "" : questionKind(field.question, field.kind);
   if (profileKey && !kind) return [];
   if (secretField(field)) return []; // a code, a password…: never kept (spec 055)
-  if (secretValue(actual, field.question)) return []; // a Social Security number, whatever the box is called (spec 092)
+  // A Social Security number, whatever the box is called (spec 092); nine
+  // digits in any box that does not clearly ask for a phone, a ZIP or pay
+  // (spec 093: all of the box's words are read, not only its label).
+  if (secretValueIn(field, actual)) return [];
+  // The app is told the question and nothing else about the box: what it
+  // would refuse by the question alone is never learned here either, so an
+  // answer never looks kept and then is not (spec 093, second round).
+  if (neverKeep(actual, field.question)) return [];
   if (!field.key || field.kind === "file" || (PRIVATE.test(field.question) && !kind)) return [];
   if (pointRefusal(field) && !STANDING_CHOICE.has(kind)) return [];
   if (weakQuestion(field) || isJunk(actual)) return [];
@@ -976,6 +983,9 @@ export function createSession(deps) {
     // The last look before anything is written (spec 055): a code the site
     // sent, a password, a PIN, a card or an SSN — never, from any path.
     if (secretField(field)) return { ok: false, reason: "secret" };
+    // ...nor a value that IS one, into any box, from any path (spec 093: a
+    // number typed in the panel's "What goes here?" was written to the page).
+    if ((Array.isArray(values) ? values : [values]).some((v) => typeof v === "string" && secretValueIn(field, v))) return { ok: false, reason: "secret" };
     // A list that took a wrong choice here and wouldn't go back (090 FR-403).
     if (!user && wrongBlocked.has(blockKey(field))) return { ok: false, reason: "not_restored" };
     const snap = snapshot(field);
@@ -2934,7 +2944,7 @@ export function createSession(deps) {
     // A code the site sent, a password…: only ever typed on the page (spec 055).
     if (secretField(field)) return { ok: false, reason: "secret" };
     // A Social Security number is never written or kept by Job Catcher (spec 092).
-    if (secretValue(value, field.question)) return { ok: false, reason: "secret" };
+    if (secretValueIn(field, value)) return { ok: false, reason: "secret" };
     // A Workday date: its parts, each as a fill writes one (074 A1).
     if (workdayDateOf(field.el)) return writeDateParts(field, value, "learned");
     // The user's own choice: never a filler's chooser (a degree by its level, spec 050).

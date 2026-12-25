@@ -3,6 +3,7 @@
 // step-report), and what the side panel says about an open app run.
 // PURE: unit-tested in test/apply-for-me-045.spec.js.
 import { CHOICE_CHARS, MAX_CHOICES, secretText } from "../autofill/applyPage.js";
+import { neverKeep } from "../autofill/classify/secrets.js";
 import { norm } from "../autofill/stepSheet.js";
 
 // The same cleaning as the live view (spec 055, one rule): never codes, passwords or card numbers.
@@ -21,6 +22,10 @@ export function bestFileState(states) {
 /** One box, cleaned for the app. */
 function cleanBox(b) {
   if (!b?.q || secretText(b.q)) return null;
+  // Spec 093: checked again here, whatever the page's reader said: a box
+  // that asks for a secret, or an answer that is a Social Security number,
+  // never goes to the app (Claude reads these).
+  if (neverKeep(b.a, b.q)) return null;
   const row = { q: text(b.q, 300).trim(), a: text(b.a, 2000) };
   if (!row.q) return null;
   if (b.by === "job_catcher") row.by = "job_catcher";

@@ -27,8 +27,8 @@ from app.services.effective_settings import (
     years_from_history,
 )
 from app.services.personal_answers import without_personal
-from app.services.secret_answers import without_secrets
-from app.services.ssn_guard import is_ssn_value, scrub_ssn
+from app.services.secret_answers import never_keep, without_secrets
+from app.services.ssn_guard import scrub_out
 
 MAX_FACTS = 200
 
@@ -59,7 +59,7 @@ async def facts(
         return [
             f
             for f in rows
-            if not ssn_removed(f) and not is_ssn_value(f.answer, f.question)
+            if not ssn_removed(f) and not never_keep(f.answer, f.question)
         ]
 
     if limit is None:
@@ -88,7 +88,7 @@ async def profile_text(db: AsyncSession, user: User) -> str:
 
     Whatever built it, the text leaves through one last check (spec 092):
     anything shaped like a Social Security number says "[removed]"."""
-    return scrub_ssn(await _profile_text(db, user))
+    return scrub_out(await _profile_text(db, user))
 
 
 async def _profile_text(db: AsyncSession, user: User) -> str:

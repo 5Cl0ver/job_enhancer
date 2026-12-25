@@ -64,7 +64,11 @@ import sqlalchemy as sa
 
 from alembic import op
 from app.models import Base
-from app.models.ssn_events import ANSWER_COLUMNS, ECHO_COLUMNS, ROWS_GO
+from app.models.ssn_events import ANSWER_COLUMNS, ROWS_GO
+
+# Spec 093 widened the app's list to every text column; this migration keeps
+# reading the list it was written with.
+from app.models.ssn_events import ECHO_COLUMNS_092 as ECHO_COLUMNS
 from app.services.ssn_guard import (
     LONG_TEXT,
     PG_SSN_SHAPE,
@@ -219,7 +223,9 @@ def _scrub_python(bind) -> dict[str, int]:
         n = 0
         for row in rows:
             vals = dict(zip(cols, row[1:], strict=True))
-            bad = [c for c, v in vals.items() if is_ssn_value(_loaded(v))]
+            # kind="phone": the shape alone, as this migration always did
+            # (spec 093's nine-digit rule is not this migration's to apply).
+            bad = [c for c, v in vals.items() if is_ssn_value(_loaded(v), kind="phone")]
             if not bad:
                 continue
             n += 1

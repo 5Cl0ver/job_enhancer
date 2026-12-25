@@ -17,6 +17,7 @@ Mounting + the OAuth flow are documented in ``docs/mcp-connector.md``.
 from __future__ import annotations
 
 import inspect
+import json
 import logging
 import uuid
 from contextlib import asynccontextmanager
@@ -48,7 +49,7 @@ from app.services import fill_records as fill_svc
 from app.services import saved_jobs as sj_svc
 from app.services import scout_runs as scout_svc
 from app.services import tracker as tracker_svc
-from app.services.ssn_guard import scrub_deep, scrub_ssn
+from app.services.ssn_guard import scrub_deep, scrub_out
 
 log = logging.getLogger(__name__)
 
@@ -230,6 +231,21 @@ mcp = FastMCP(
 )
 
 
+def _reply_text(text: str) -> str:
+    """A tool's text reply with no number in it (spec 093). Most replies are
+    JSON: read as JSON, so a value is judged with the label beside it
+    ({"q": "National ID", "a": ...}) and a phone or a link stays whole."""
+    stripped = text.lstrip()
+    if stripped[:1] in "{[":
+        try:
+            data = json.loads(text)
+        except ValueError:
+            return scrub_out(text)
+        clean = scrub_deep(data, out=True)
+        return text if clean == data else json.dumps(clean, ensure_ascii=False)
+    return scrub_out(text)
+
+
 class _NoSsn(Middleware):
     """Spec 092: nothing shaped like a Social Security number is ever handed
     to Claude, whichever tool built the reply (the number in the incident
@@ -241,12 +257,12 @@ class _NoSsn(Middleware):
             for block in getattr(result, "content", None) or []:
                 text = getattr(block, "text", None)
                 if isinstance(text, str):
-                    clean = scrub_ssn(text)
+                    clean = _reply_text(text)
                     if clean != text:
                         block.text = clean
             structured = getattr(result, "structured_content", None)
             if structured:
-                result.structured_content = scrub_deep(structured)
+                result.structured_content = scrub_deep(structured, out=True)
         except Exception:  # noqa: BLE001
             # Fails closed: a reply that could not be checked is not handed
             # over.

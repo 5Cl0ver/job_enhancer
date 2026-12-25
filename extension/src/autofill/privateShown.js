@@ -8,7 +8,8 @@
 // see no change.
 //
 // PURE but for the document handed in: unit-tested in test/ssn-092.spec.js.
-import { secretField, secretValue } from "./classify/secrets.js";
+import { secretField } from "./classify/secrets.js";
+import { privateElement, privateText, typedBoxes } from "./privateBox.js";
 
 const HIDE = [
   ["color", "transparent"],
@@ -37,6 +38,7 @@ const valueOf = (el) => {
  * @param {Array<{el?: Element, question?: string}>} fields  the scanned boxes
  * @param {Document} doc
  * @param {(el: Element) => string} [questionOf]  a box's words, for a box the scan did not keep
+ * @returns {Element[]} boxes, and elements whose own text shows a number
  */
 export function privateBoxes(fields, doc, questionOf = () => "") {
   const out = new Set();
@@ -47,23 +49,21 @@ export function privateBoxes(fields, doc, questionOf = () => "") {
       /* a box gone mid-way */
     }
   }
-  let typed = [];
-  try {
-    typed = Array.from(doc?.querySelectorAll?.('input:not([type="hidden"]):not([type="password"]), textarea, [contenteditable="true"]') || []);
-  } catch {
-    typed = [];
-  }
-  for (const el of typed) {
+  // Spec 093: every typing box of the page, open shadow roots included,
+  // asked with ALL of its words (its name, its group, its placeholder's
+  // drawing), and whatever it holds: nine digits in a box nobody knows, a
+  // part of a number typed in three boxes.
+  for (const el of doc ? typedBoxes(doc) : []) {
     if (out.has(el)) continue;
     const v = valueOf(el);
     if (!v || v.length > 20000) continue;
-    let words = "";
-    try {
-      words = questionOf(el) || "";
-    } catch {
-      words = "";
-    }
-    if (secretValue(v, words, el.getAttribute?.("placeholder"), el.getAttribute?.("aria-label"))) out.add(el);
+    if (privateElement(el, questionOf)) out.add(el);
+  }
+  // ...and text the page itself prints (a review step showing what was typed).
+  try {
+    for (const el of doc ? privateText(doc) : []) out.add(el);
+  } catch {
+    /* a page that cannot be walked: its boxes are still hidden */
   }
   return [...out];
 }

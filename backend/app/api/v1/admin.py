@@ -12,7 +12,14 @@ from app.database import get_db
 from app.middleware.auth import require_admin
 from app.models.user import User
 from app.schemas.user import AdminUserRow, AdminUserUpdate, AllowancesIn, UserProfile
-from app.services import admin_service, ai_boost, allowance, fill_know_how, fill_score
+from app.services import (
+    admin_service,
+    ai_boost,
+    allowance,
+    fill_know_how,
+    fill_score,
+    ssn_scrub,
+)
 from app.services.fill_rules import service as fill_rules
 from app.services.users import soft_delete_user
 
@@ -46,7 +53,24 @@ async def get_health(
     # Each AI model's daily "say OK" check (spec 049 FR-018). Kept out of the
     # 15-minute health watch: a retired model is reported by the check itself.
     models = await ai_boost.model_statuses(db)
-    return statuses + [admin_service.ServiceStatus(**m) for m in models]
+    return (
+        statuses
+        + [admin_service.ServiceStatus(**m) for m in models]
+        + [admin_service.ServiceStatus(**(await ssn_scrub.health_line(db)))]
+    )
+
+
+@router.get("/ssn-check")
+async def get_ssn_check(
+    _user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Spec 093, the standing proof: how many saved answers hold a Social
+    Security number right now. A count only, never a value. Always 0: the
+    app refuses them, the database refuses them, and a clean-up runs at
+    every start and once a day."""
+    n = await ssn_scrub.count_in(db)
+    return {"stored": n, "line": ssn_scrub.line(n)}
 
 
 @router.get("/users", response_model=list[AdminUserRow])

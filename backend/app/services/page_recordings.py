@@ -31,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
 from app.models.page_recording import PageRecording
-from app.services.ssn_guard import scrub_deep
+from app.services.ssn_guard import scrub_deep, scrub_html
 
 logger = logging.getLogger(__name__)
 
@@ -116,7 +116,7 @@ def _without_ssn(data: bytes, body: dict[str, Any]) -> bytes:
     Security number, even when Job Catcher's own scrub missed it. The same
     bytes when there was none."""
     page = {k: v for k, v in body.items() if k != "_raw_size"}
-    clean = scrub_deep(page)
+    clean = _clean(page)
     if clean == page:
         return data
     packed = gzip.compress(json.dumps(clean).encode())
@@ -134,10 +134,29 @@ def scrubbed(data: bytes) -> bytes:
         body = json.loads(gzip.decompress(data))
     except (OSError, EOFError, ValueError, zlib.error):
         return data
-    clean = scrub_deep(body)
+    clean = _clean(body)
     if clean == body:
         return data
     return gzip.compress(json.dumps(clean).encode())
+
+
+def _clean(page: Any) -> Any:
+    """A saved page with no number in it (spec 093): every text of it, a
+    listed box's value judged with its label; each frame's HTML also as it
+    READS (a number split over tags, a label and its value in two cells,
+    nine digits standing alone) and a box's typed value that is nine
+    digits. The page's own ids and links are left whole."""
+    clean = scrub_deep(page)
+    frames = clean.get("frames") if isinstance(clean, dict) else None
+    if not isinstance(frames, list):
+        return clean
+    fixed = [
+        {**f, "html": scrub_html(f["html"])}
+        if isinstance(f, dict) and isinstance(f.get("html"), str)
+        else f
+        for f in frames
+    ]
+    return clean if fixed == frames else {**clean, "frames": fixed}
 
 
 def _int(v: Any) -> int:

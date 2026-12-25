@@ -52,7 +52,10 @@ async def test_admin_health_mocked(admin_client: AsyncClient):
     ]
     # Then one line per configured AI model, from the daily check (spec 049).
     models = [s for s in body[2:] if s["name"].startswith("AI model ")]
-    assert len(models) == len(body) - 2 >= 1
+    # ...and the standing proof (spec 093): "Social Security numbers stored: 0".
+    assert body[-1]["name"] == "Social Security numbers stored: 0"
+    assert body[-1]["status"] == "healthy"
+    assert len(models) == len(body) - 3 >= 1
     assert all(s["detail"] == "Not checked yet" for s in models)
 
 

@@ -34,7 +34,7 @@ from app.profile.models import ProfileAnswer, ProfileWording
 from app.services.bots.config import PER_YEAR
 from app.services.resume_reader import has_page_break_words
 from app.services.secret_answers import is_secret_answer, is_secret_question
-from app.services.ssn_guard import is_ssn_value
+from app.services.ssn_guard import has_ssn_shape, is_ssn_value
 
 Source = Literal[
     "you", "form", "claude", "resume", "account", "import", "restore", "derived"
@@ -416,6 +416,9 @@ async def set_answer(
     # called ("Identification Number"): refused by the answer's own shape.
     words = (wording, spec.label, legacy_key)
     if is_ssn_value(value, *words) or is_ssn_value(value_text, *words):
+        raise SecretAnswer(spec.key)
+    # Spec 093: nor under words that hold one ("Is 123-45-6789 correct?").
+    if any(has_ssn_shape(w) for w in words if w):
         raise SecretAnswer(spec.key)
     stored, text = coerce(spec.key, spec.type, value)
     check_column(spec.key, stored)

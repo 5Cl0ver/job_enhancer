@@ -30,7 +30,7 @@ from sqlalchemy import select
 from app.models.application_profile import ApplicationProfile
 from app.models.apply import ProfileFact
 from app.models.custom_answer import CustomAnswer
-from app.models.ssn_events import ssn_removed
+from app.models.ssn_events import number_removed
 from app.models.taught_field import TaughtField
 from app.models.user import User
 from app.profile import catalog, legacy, store, write
@@ -167,7 +167,7 @@ async def plan(db, user: User) -> list[Row]:
     for a in answers:
         # Spec 092: a Social Security number is never moved, and nothing
         # worked out from it (not even a reference tag) is kept.
-        if ssn_removed(a) or is_ssn_value(a.answer, a.question_text, a.question_key):
+        if number_removed(a) or is_ssn_value(a.answer, a.question_text, a.question_key):
             continue
         row = Row(
             ref=f"custom_answers:{a.question_key}",
@@ -207,7 +207,7 @@ async def plan(db, user: User) -> list[Row]:
         .where(ProfileFact.user_id == uid)
         .order_by(ProfileFact.created_at)
     ):
-        if ssn_removed(fact) or is_ssn_value(fact.answer, fact.question):
+        if number_removed(fact) or is_ssn_value(fact.answer, fact.question):
             continue  # spec 092
         row = Row(
             ref=f"profile_facts:{fact.id}",
@@ -237,7 +237,7 @@ async def plan(db, user: User) -> list[Row]:
         .order_by(TaughtField.created_at)
     ):
         label = str((t.fingerprint or {}).get("label") or "").strip()
-        if ssn_removed(t) or is_ssn_value(t.answer, label):
+        if number_removed(t) or is_ssn_value(t.answer, label):
             continue  # spec 092
         if t.profile_key:
             f = catalog.by_profile_key(t.profile_key)

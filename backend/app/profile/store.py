@@ -30,6 +30,7 @@ from typing import Any
 from sqlalchemy import delete, select
 
 from app.models.ssn_events import ssn_removed
+from app.profile import catalog
 from app.profile.clean import clean_question
 from app.profile.models import (
     ProfileAnswer,
@@ -90,13 +91,29 @@ def _words(answer: ProfileAnswer, labels: dict[str, str] | None = None) -> list:
     return [*(answer.legacy_keys or []), (labels or {}).get(answer.field_key)]
 
 
+def kind_of(field_key: str | None) -> list[str] | None:
+    """What a catalog field is, for the nine-digit rule (spec 093): only a
+    phone, a postal code or pay may be nine digits. Its key and its label;
+    never read as an ID box's words. None for a custom field (its label is
+    its words)."""
+    if not field_key or catalog.is_custom(field_key):
+        return None
+    try:
+        return [field_key, catalog.field(field_key).label]
+    except Exception:  # noqa: BLE001 - a key the catalog no longer has
+        return [field_key]
+
+
 def holds_ssn(answer: ProfileAnswer, labels: dict[str, str] | None = None) -> bool:
     """A stored answer that is a Social Security number (or was, and came
     back blank): never handed to any reader."""
     if ssn_removed(answer):
         return True
     words = _words(answer, labels)
-    return is_ssn_value(answer.value, *words) or is_ssn_value(answer.value_text, *words)
+    kind = kind_of(answer.field_key)
+    return is_ssn_value(answer.value, *words, kind=kind) or is_ssn_value(
+        answer.value_text, *words, kind=kind
+    )
 
 
 async def _labels(db, user_id: uuid.UUID) -> dict[str, str]:
@@ -208,9 +225,12 @@ async def add_history(
 ) -> ProfileAnswerHistory:
     # Spec 092: history never holds a Social Security number either.
     words = _words(answer, await _label_of(db, answer.user_id, answer.field_key))
-    if is_ssn_value(old_value, *words) or is_ssn_value(old_value_text, *words):
+    kind = kind_of(answer.field_key)
+    if is_ssn_value(old_value, *words, kind=kind) or is_ssn_value(
+        old_value_text, *words, kind=kind
+    ):
         old_value = old_value_text = None
-    if is_ssn_value(new_value, *words):
+    if is_ssn_value(new_value, *words, kind=kind):
         new_value = None
     row = ProfileAnswerHistory(
         id=uuid.uuid4(),
@@ -277,7 +297,10 @@ async def save_answer(
     # box's words (for the nine-digit rule): the key it came under and the
     # custom field's own label.
     words = [legacy_key, *(await _label_of(db, user_id, field_key)).values()]
-    if is_ssn_value(value, *words) or is_ssn_value(value_text, *words):
+    kind = kind_of(field_key)
+    if is_ssn_value(value, *words, kind=kind) or is_ssn_value(
+        value_text, *words, kind=kind
+    ):
         raise Refused(field_key)
     answer = await _answer_row(
         db, user_id, field_key, company_key=company_key if scope == "job" else None
