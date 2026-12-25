@@ -199,6 +199,15 @@ export const same = (actual, wanted) => {
 const tidy = (s) => String(s ?? "").replace(/[\s\u00a0]+/g, " ").trim();
 
 const PHONE_LIKE = /^[\d\s()+.-]+$/;
+// A box that asks for a phone number: by its autocomplete, its name or its label.
+const PHONE_WORD = /\b(?:phone|mobile|cell(?:ular)?|tel(?:ephone)?)\b/i;
+const NOT_PHONE_WORD = /\b(?:ext(?:ension)?|type|model|carrier|bill|allowance|stipend)\b/i;
+function phoneBox(field) {
+  const el = field?.el;
+  if (/^tel/i.test(String(el?.getAttribute?.("autocomplete") || "").trim().split(/\s+/).pop() || "")) return true;
+  const says = [field?.question, field?.label, el?.getAttribute?.("name"), el?.id, el?.getAttribute?.("aria-label"), el?.getAttribute?.("placeholder")].map((t) => String(t || "").replace(/[_-]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2")).join(" | ");
+  return PHONE_WORD.test(says) && !NOT_PHONE_WORD.test(says);
+}
 /** The same phone number in the site's own layout: "(555) 010-4477" for "555-010-4477". */
 export function samePhoneDigits(actual, wanted) {
   if (!PHONE_LIKE.test(tidy(wanted)) || !PHONE_LIKE.test(tidy(actual))) return false;
@@ -368,7 +377,10 @@ function writeText(field, [value]) {
     // Respect a field's max length (a phone box that takes 10 digits...).
     // A numbers-only box drops a phone's brackets, spaces and dashes, and
     // with them most of the number (091): it gets the digits alone.
-    const digitsOnly = el.type === "number" && PHONE_LIKE.test(tidy(value)) && digits(value).length >= 7;
+    // Only a box that asks for a phone (091 review): a pay "75000.00", a
+    // range "50000-60000" or a ZIP+4 in a numbers-only box is never run
+    // together into another number.
+    const digitsOnly = el.type === "number" && phoneBox(field) && PHONE_LIKE.test(tidy(value)) && digits(value).length >= 7;
     const v = cutTo(digitsOnly ? digits(value) : value, field.hints?.maxLength || 0);
     setNativeValue(el, v);
     // A page that drops a value set by script and keeps only typing (ADP's

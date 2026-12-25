@@ -163,3 +163,134 @@ def test_self_id_pick_is_kept_as_the_users_choice():
     # A consent kept in the same shape is never switched on by its words.
     with pytest.raises(write.BadValue):
         write.coerce("consent.sms", "self_id", "No")
+
+
+# 091 review: a question that only MENTIONS hearing or an office is not the
+# ask itself. Each row was a card "whatever the score" before the fix.
+_YN = ("Yes", "No")
+_SRC = ("LinkedIn", "Indeed", "Company website", "Referral", "Other")
+_O3 = "Are you able to work in the office 3 days per week?"
+_O4 = "Are you able to work in our office 4 days a week?"
+_H = "How did you hear about this job?"
+
+
+@pytest.mark.parametrize(
+    "past,box,kp,cp,kb,cb",
+    [
+        (
+            _O3,
+            "Have you worked in an office in the last 90 days?",
+            "radio",
+            _YN,
+            "radio",
+            _YN,
+        ),
+        (
+            _O3,
+            "Do you have experience managing on-site teams for more than 30 days?",
+            "radio",
+            _YN,
+            "radio",
+            _YN,
+        ),
+        (_O3, "Can you start in person within 30 days?", "radio", _YN, "radio", _YN),
+        (
+            _O3,
+            "Do you need accommodation to work on-site 5 days a week?",
+            "radio",
+            _YN,
+            "radio",
+            _YN,
+        ),
+        (_O4, "How many days per week can you work on-site?", "radio", _YN, "text", ()),
+        (
+            _O4,
+            "How many days per week can you work on-site?",
+            "radio",
+            _YN,
+            "select",
+            ("1", "2", "3", "4", "5"),
+        ),
+        (
+            _H,
+            "Have you heard about Acme's products before applying?",
+            "select",
+            _SRC,
+            "radio",
+            _YN,
+        ),
+        (
+            _H,
+            "Did you hear about this role from a current employee?",
+            "select",
+            _SRC,
+            "radio",
+            _YN,
+        ),
+        (_H, "Have you heard of Globex before applying?", "select", _SRC, "radio", _YN),
+        (_H, "Have you heard of Globex before applying?", "text", (), "radio", _YN),
+        (
+            _H,
+            "Did you hear about us through a recruiting agency?",
+            "select",
+            _SRC,
+            "radio",
+            _YN,
+        ),
+        (
+            _H,
+            "Did you hear about us through a recruiting agency?",
+            "text",
+            (),
+            "text",
+            (),
+        ),
+        (
+            _H,
+            "Have you heard about our hybrid work policy?",
+            "select",
+            _SRC,
+            "radio",
+            _YN,
+        ),
+    ],
+)
+def test_a_mention_of_hearing_or_an_office_is_not_the_ask(past, box, kp, cp, kb, cb):
+    d = _one(past, box, kind_p=kp, ch_p=cp, kind_b=kb, ch_b=cb)
+    assert d.outcome == "none", (past, box, d)
+
+
+@pytest.mark.parametrize(
+    "past,box,kp,cp,kb,cb",
+    [
+        (
+            _H,
+            "Where did you first hear about us?",
+            "select",
+            _SRC,
+            "select",
+            ("LinkedIn", "Job board", "Friend", "Other"),
+        ),
+        (_H, "How did you hear about us?", "text", (), "select", _SRC),
+        (_H, "Heard about us from", "text", (), "text", ()),
+        (
+            _O4,
+            "Are you able to commute to our Chicago office 3 days a week?",
+            "radio",
+            _YN,
+            "radio",
+            _YN,
+        ),
+        (
+            _O4,
+            "This role requires 5 days per week on-site. Are you willing to do that?",
+            "radio",
+            _YN,
+            "radio",
+            _YN,
+        ),
+    ],
+)
+def test_the_ask_itself_is_still_offered(past, box, kp, cp, kb, cb):
+    d = _one(past, box, kind_p=kp, ch_p=cp, kind_b=kb, ch_b=cb)
+    assert d.outcome == "card", (past, box, d)

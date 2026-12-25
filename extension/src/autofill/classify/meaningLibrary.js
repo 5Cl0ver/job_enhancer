@@ -315,6 +315,9 @@ const SITE_WORD = /\b(web ?site|site|careers?|page|portal)\b/i;
 // name isn't known here): a name, then the site — never some other kind of
 // site ("Other website", "Job website", "University website").
 const NAMED_SITE = /^\W*([\p{Lu}0-9][\w&.'’-]*)(?: [\p{Lu}0-9][\w&.'’-]*)?(?:'s|’s)? (?:[Ww]eb ?[Ss]ite|[Cc]areers? (?:[Ww]eb ?[Ss]ite|[Ss]ite|[Pp]age|[Pp]ortal)|[Cc]areers)\W*$/u;
+// A job board or social site is never the company's own site ("Indeed
+// Website", "LinkedIn Careers", "Handshake Careers": 091 review).
+const NOT_THE_COMPANY = /^(linkedin|indeed|zip ?recruiter|glassdoor|monster|dice|simply ?hired|career ?builder|wellfound|angel ?list|built|builtin|handshake|google|bing|yahoo|snagajob|idealist|usajobs|hired|craigslist|facebook|meta|twitter|x|instagram|tiktok|reddit|youtube|github|stack|otta|levels|blind|talent|jooble|adzuna|lensa|jobvite|workday|greenhouse|lever|ashby|workable|smartrecruiters|icims|taleo|joinhandshake|ladders|flexjobs|remote|remoteok|weworkremotely|themuse|muse|ycombinator|yc|hacker|welcome|xing|seek|reed|totaljobs|naukri|stepstone)$/i;
 const NOT_A_NAME = /^(other|another|job|jobs|third|external|recruit\w*|universit\w*|school|college|government|state|online|internet|social|news|search|employment|staffing|agency|partner|diversity|niche|professional|industry|association|alumni|community|local|personal|a|an|the|my|their|any|some)$/i;
 
 /**
@@ -324,8 +327,12 @@ const NOT_A_NAME = /^(other|another|job|jobs|third|external|recruit\w*|universit
  * @param {string} source
  * @param {Array<{label: string}>} options
  * @param {string} [company] this application's company, when known
+ * @param {{named?: boolean}} [how] `named: false`: only a choice that surely
+ *   is the company's own site ("Company website", "Careers page", or this
+ *   company's name) — what a fill may use. A bare "<Name> Website" with the
+ *   company's name not known here is only ever offered on a card.
  */
-export function companySitePick(source, options, company = "") {
+export function companySitePick(source, options, company = "", { named = true } = {}) {
   if (!COMPANY_SITE.test(String(source ?? "").trim()) || !options?.length) return -1;
   const words = (t) => String(t ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const name = words(company).split(" ").filter((w) => w.length >= 3 && !/^(inc|llc|ltd|corp|the|and|group|company)$/.test(w))[0] || "";
@@ -334,8 +341,11 @@ export function companySitePick(source, options, company = "") {
       const l = String(o?.label ?? "");
       if (COMPANY_SITE_OPTION.test(l)) return k;
       if (name && SITE_WORD.test(l) && ` ${words(l)} `.includes(` ${name} `)) return k;
-      const named = NAMED_SITE.exec(l);
-      return named && !NOT_A_NAME.test(named[1]) ? k : -1;
+      // A name this page can't check against its own company: good enough
+      // to OFFER (`named`), never to fill by itself, and never a job board.
+      if (!named) return -1;
+      const site = NAMED_SITE.exec(l);
+      return site && !NOT_A_NAME.test(site[1]) && !NOT_THE_COMPANY.test(site[1]) ? k : -1;
     })
     .filter((k) => k >= 0);
   return hits.length === 1 ? hits[0] : -1;

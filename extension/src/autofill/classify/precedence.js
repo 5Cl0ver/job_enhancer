@@ -177,6 +177,15 @@ export function foundOn(url) {
   return BOARDS.find(([re]) => re.test(host))?.[1] || "";
 }
 
+/**
+ * 091 FR-1005: are the 0.99.0 carry cards and fills on for this fill? Admin's
+ * "carry_091" switch, sent in the autofill bundle; on unless it says off.
+ * Off: the résumé-years, relocate and how-heard cards, the same-group self-ID
+ * pick, the phone's country picked for the user and the answer-once-only
+ * route all stand down. The guards that only withhold a fill stay on.
+ */
+export const carryOn = (copy) => copy?.carry091 !== false;
+
 export const HEARD_NOTE = "Where you found this job isn't known here: yours to pick.";
 
 // ---- Names and signatures ------------------------------------------------------

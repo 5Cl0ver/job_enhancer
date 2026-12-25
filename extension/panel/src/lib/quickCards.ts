@@ -236,6 +236,21 @@ const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` 
  * the choices is marked (or the text is offered); else the answer is said
  * and the user taps the choice that means it.
  */
+/**
+ * The line under a question that says why it's the user's (091 review).
+ * "How did you hear about us?": with an earlier answer on offer (a hint or
+ * an answer-once card) that card says it all, so the bare "isn't known
+ * here" line is dropped; with an earlier answer no choice here says, that
+ * answer is said, with what to do. Anything else: its own note.
+ */
+export function whyLine(need: { key?: string; note?: string; earlier?: string; hint?: { answer?: string } | null; once?: unknown }): string {
+  const heard = need.key === "how_heard" || !!need.earlier || (need.note || "").startsWith("Where you found this job isn't known here");
+  if (!heard) return need.note || "";
+  if (need.hint?.answer || need.once) return "";
+  if (need.earlier) return `You said “${cut(need.earlier, 80)}” before. No choice here says exactly that: pick the one that means it.`;
+  return need.note || "";
+}
+
 export function hintLine(hint: CardHint, marked = true): string {
   const q = hint.question ? cut(hint.question, 90) : "";
   const a = cut(hint.answer, 80);

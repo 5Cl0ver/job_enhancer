@@ -30,7 +30,7 @@
 // own fields, or null) and `matchLayer` for the fill record (data-model
 // 1.2). Never a value, a label or the question in either. `matchField` (the
 // full key) and `transform` stay on the page, for what it learns (save.js).
-import { gate } from "../classify/precedence.js";
+import { carryOn, gate } from "../classify/precedence.js";
 import { KEPT_EMPTY, asksForSeveral, fieldGuard, profileKeyFor } from "../classify/profileKeys.js";
 import { isCompoundQuestion } from "../classify/learnMeaning.js";
 import { heardCard, isCoverLetterText, isCoverLetterUpload, isResumeText, isResumeUpload } from "../resolve.js";
@@ -351,7 +351,7 @@ export function createResolveClient({ send, index, site = "", system = "", compa
         // to show, the matcher's answer (the user's own, from another site)
         // is offered on a card: one tap, never a fill, never a bare
         // "isn't known here" with nothing to press.
-        if (key === HOW_HEARD_FIELD) {
+        if (key === HOW_HEARD_FIELD && carryOn(copy)) {
           const l = legacyLayer(legacy, copy);
           if (l && (!l.skip || l.hint || l.offer)) return l;
           const said = heardText(m.answer || copy?.fields?.[key] || null);

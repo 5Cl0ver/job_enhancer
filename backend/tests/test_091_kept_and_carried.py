@@ -178,3 +178,21 @@ async def test_admin_off_turns_the_wider_settle_back(
         [_item(("Are you a protected veteran?", "select", VETERAN, VETERAN[0], ""))],
     )
     assert res["field_key"] == "selfid.veteran"
+
+
+# 091 review: the switch reaches Job Catcher too. The autofill bundle says it
+# on every reply (changed or not), so the new cards and fills stand down.
+@pytest.mark.asyncio
+async def test_the_bundle_tells_job_catcher_the_switch(admin_client):
+    b = (await admin_client.get("/v1/autofill/bundle")).json()
+    assert b["carry_091"] is True
+    same = (
+        await admin_client.get("/v1/autofill/bundle", params={"version": b["version"]})
+    ).json()
+    assert same["changed"] is False and same["carry_091"] is True
+    await admin_client.put("/v1/answers/carry/switch", json={"mode": "off"})
+    off = (
+        await admin_client.get("/v1/autofill/bundle", params={"version": b["version"]})
+    ).json()
+    assert off["carry_091"] is False
+    assert (await admin_client.get("/v1/autofill/bundle")).json()["carry_091"] is False

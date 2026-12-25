@@ -168,7 +168,7 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh, onRu
       // The shared rule map changed, or was turned off (072 D1): said every time.
       if (onRules && b.rules) onRules(b.rules).catch(() => {});
       if (b.changed === false) {
-        await chrome.storage.local.set({ [COPY]: { ...held, fetched_at: Date.now(), ai_writing: aiWriting, smart_boost: smartBoost, matcher: matcherOf(b), work: workOf(b) } });
+        await chrome.storage.local.set({ [COPY]: { ...held, fetched_at: Date.now(), ai_writing: aiWriting, smart_boost: smartBoost, matcher: matcherOf(b), work: workOf(b), carry_091: b.carry_091 !== false } });
         // A résumé that failed to download last time: try again.
         if (held?.resume) await fetchResume(headers, held.resume, gen).catch(() => {});
         return true;
@@ -195,6 +195,8 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh, onRu
           // the job-scoped ones, and the sensitive fields still to confirm
           // (keys only).
           matcher: matcherOf(b),
+          // 091 FR-1005: the 0.99.0 carry cards and fills, unless admin turned them off.
+          carry_091: b.carry_091 !== false,
           fields: isObject(b.fields) ? b.fields : {},
           job_fields: Array.isArray(b.job_fields) ? b.job_fields : [],
           needs_confirm: Array.isArray(b.needs_confirm) ? b.needs_confirm.filter((k) => typeof k === "string") : [],

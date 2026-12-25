@@ -119,7 +119,7 @@ Rules for every task:
   - **Status (2026-12-24):** Not built.
   - **Proof:** vitest and pytest; live on Turner the typed school start date is offered on the next site. FR-208.
 - [x] T209 Admin switch for the new learning and carry behaviour, ON by default (pattern of `answer_once_switch.py`).
-  - **Status (2026-12-24):** Done for the new sensitive settle (`carry_091`, on by default, one Admin row). The extension-side changes have no switch.
+  - **Status (2026-12-24):** Done for the new sensitive settle (`carry_091`, on by default, one Admin row). (2026-12-25, PR review) The switch now rides in the autofill bundle (`carry_091`) and Job Catcher's new cards and fills stand down with it: résumé-years, relocate and how-heard cards, the same-group self-ID pick, the phone's country pick and the answer-once-only route. The guards that only withhold a fill stay on.
   - **Proof:** pytest: default on for a fresh non-admin account; off turns T202–T208 and Phase 3's new routes back. FR-1005.
 - [ ] T210 **Round R1**: live report + more + U2 in `--stack=local`, pairs, corpus. Fill the round table. Read the app log for failed saves.
   - **Status (2026-12-24):** One live run on 0.99.0 (old judge, SQLite stand-in server): see plan.md.

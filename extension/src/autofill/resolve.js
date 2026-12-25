@@ -11,7 +11,7 @@ import { STANDING_KINDS, questionKind } from "./classify/kinds.js";
 import { isCatchAll } from "./profile/values.js";
 import { SECRET_NOTE, secretAnswer, secretField, withoutSecrets } from "./classify/secrets.js";
 import { isTiesQuestion, otherCountry } from "./classify/choiceSafety.js";
-import { HEARD_NOTE, OTHER_COUNTRY, followUpAnswer, gate, isMoneyBox } from "./classify/precedence.js";
+import { HEARD_NOTE, OTHER_COUNTRY, carryOn, followUpAnswer, gate, isMoneyBox } from "./classify/precedence.js";
 import { askedCurrency, askedUnit, payAmount } from "./classify/pay.js";
 import { companySitePick, heardPick, statusPick } from "./classify/meaningLibrary.js";
 import { yesTick } from "./classify/question.js";
@@ -646,16 +646,21 @@ function heardFill(field, source, extra = {}, company = "") {
   // The list's own choice for the source, once its choices show: the source
   // itself, its one "Job Board" choice, or the company's own site however
   // the list words it ("Career Site", "Careers Page", "<Company> Website").
+  // (091 review) A fill takes only a choice that surely is the company's
+  // site; "<Name> Website" with the company not known here is offered below.
   const pick = (opts) => {
     const k = heardPick(source, opts, matchOption);
-    return k >= 0 ? k : companySitePick(source, opts, company || "");
+    return k >= 0 ? k : companySitePick(source, opts, company || "", { named: false });
   };
   // (A box you type in searches for the source itself first: a chooser would
   // stop the typing. `lastPick`: its whole list, read by meaning, when the search found nothing.)
   if (!options.length) return field.kind === "combobox" ? { values: [source], ...base, ...(typedBox(field) ? { lastPick: pick } : { pick }) } : { skip: "unknown", key: "how_heard", note: HEARD_NOTE };
-  let i = heardPick(source, options, matchOption);
-  if (i < 0) i = companySitePick(source, options, company || "");
-  return i >= 0 ? { values: [options[i].label], ...base } : { skip: "unknown", key: "how_heard", note: HEARD_NOTE };
+  const i = pick(options);
+  if (i >= 0) return { values: [options[i].label], ...base };
+  // Its one "<Name> Website" choice, the name not checked: one tap away on a
+  // card ("You answered … before"), never written.
+  const j = companySitePick(source, options, company || "");
+  return j >= 0 ? { skip: "unknown", key: "how_heard", note: HEARD_NOTE, hint: { how: "kept", answer: options[j].label, question: "" } } : { skip: "unknown", key: "how_heard", note: HEARD_NOTE };
 }
 
 const STATUS_NOTE = "None of its choices clearly says your status: yours to pick.";
@@ -753,7 +758,7 @@ function yearsAnswer(field, copy) {
   const offer = learned?.tier === "close" || learned?.tier === "offer" ? { offer: learned.answer } : {};
   // Years WITH something, and the résumé's years in all (091): never
   // written, but what the total already says is one tap away on a card.
-  if (subject && total != null) {
+  if (subject && total != null && carryOn(copy)) {
     const options = (field.options || []).filter((o) => o?.label);
     // Years of the résumé's own kind of work (091 climb 2): "at least one
     // year of desktop support?" with a desktop support job of a year or more
@@ -902,7 +907,7 @@ function decide(field, copy) {
   // willing to relocate…?", "…open to relocating at your own expense?"):
   // the profile's answer is one tap away on a card, never written. Not where
   // the question names the place the profile says the person lives in.
-  if (!key && CHOICE_KINDS.has(field.kind) && asksToRelocate(field.question) && !namesHome(field.question, copy)) {
+  if (!key && carryOn(copy) && CHOICE_KINDS.has(field.kind) && asksToRelocate(field.question) && !namesHome(field.question, copy)) {
     const mine = (copy.values?.willing_to_relocate || [])[0];
     if (typeof mine === "string" && mine) return { skip: "unknown", key: "willing_to_relocate", offer: mine, note: RELOCATE_CHECK };
   }
@@ -1111,9 +1116,9 @@ export const OWN_SENSITIVE = new Set(["gender", "hispanic", "race", "veteran", "
  * @param {{answer: string, question_key: string, question_text?: string, options?: string[]}} kept
  * @param {{kind?: string, more?: object}} [how] the sensitive kind, and what else the decision carries
  */
-export function keptChoice(field, kept, { kind = "", more = {} } = {}) {
+export function keptChoice(field, kept, { kind = "", more = {}, wide = true } = {}) {
   const from = { answer: kept.answer, options: kept.options || [], question: kept.question_text || "" };
-  const page = { question: field.question, kind };
+  const page = { question: field.question, kind, wide };
   // (`keptQuestion`: the question it was the answer to, for the quick card's hint — spec 060 B.)
   const base = { source: "learned", learnKey: kept.question_key, kept: String(kept.answer), keptQuestion: String(kept.question_text || ""), ...more };
   const options = (field.options || []).filter((o) => o?.label);
@@ -1175,13 +1180,13 @@ function ownSensitive(field, copy) {
   // wording of the status never un-teaches this one.
   const here = ownAnswer(field, copy);
   if (here && String(here.answer ?? "").trim()) {
-    const same = keptChoice(field, here, { kind, more: { key: `sensitive_${kind}`, sensitive: true } });
+    const same = keptChoice(field, here, { kind, wide: carryOn(copy), more: { key: `sensitive_${kind}`, sensitive: true } });
     if (!same.skip) return same;
   }
   const key = ownSensitiveKey(kind);
   const kept = (copy.answers || []).find((a) => a.question_key === key && isUsersOwn(a) && String(a.answer ?? "").trim());
   if (!kept) return null;
-  return keptChoice(field, kept, { kind, more: { key: `sensitive_${kind}`, sensitive: true } });
+  return keptChoice(field, kept, { kind, wide: carryOn(copy), more: { key: `sensitive_${kind}`, sensitive: true } });
 }
 
 /**
@@ -1207,9 +1212,9 @@ function sensitiveAnswer(field, copy) {
     // the writer picks by meaning once it's open (Workday's "Not Declared",
     // "I do not wish to self-identify", spec 052).
     const values = choices.flatMap((c) => (DECLINE.test(c) ? DECLINE_FORMS : [c]));
-    return { values, source: "profile", key, sensitive: true, choices, sensitiveKind: kind };
+    return { values, source: "profile", key, sensitive: true, choices, sensitiveKind: kind, wide: carryOn(copy) };
   }
-  const i = sensitivePick(choices, options, kind, field.question);
+  const i = sensitivePick(choices, options, kind, field.question, carryOn(copy));
   return i >= 0 ? { values: [options[i].label], source: "profile", key, sensitive: true } : null;
 }
 
@@ -1225,7 +1230,7 @@ function sensitiveAnswer(field, copy) {
  * @param {Array<{label: string}>} options
  * @param {string} [kind] the sensitive kind ("veteran", "disability", …)
  */
-export function sensitivePick(choices, options, kind = "", question = "") {
+export function sensitivePick(choices, options, kind = "", question = "", wide = true) {
   const meaningOf = MEANINGS[kind];
   for (const choice of choices || []) {
     let i = -1;
@@ -1245,7 +1250,7 @@ export function sensitivePick(choices, options, kind = "", question = "") {
     // list that asks only about protected veterans is its one "I am not a
     // protected veteran"; "Male" is "Man"; "Hispanic or Latino" is "Hispanic
     // or Latinx". The same choice a list with its choices on show already got.
-    if (i < 0 && !DECLINE.test(choice)) i = otherWording(choice, options, kind, question);
+    if (i < 0 && wide && !DECLINE.test(choice)) i = otherWording(choice, options, kind, question);
     if (i >= 0) return i;
   }
   return -1;

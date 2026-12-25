@@ -24,7 +24,7 @@ import { TAP_MAX, WONT_EMPTY } from "@/lib/choices";
 import { appUrl, noWriteSays, send } from "@/lib/chrome";
 import { cn } from "@/lib/utils";
 import { UPDATE_TO_FILL } from "@/lib/update";
-import { PROFILE_LABELS, aiLine, buildCards, deckReducer, hintLine, keepValue, keyAction, sureCards, toAsk, viaOf, type AiSuggestion, type Card as QuickCard } from "@/lib/quickCards";
+import { PROFILE_LABELS, aiLine, buildCards, deckReducer, hintLine, keepValue, keyAction, sureCards, toAsk, viaOf, whyLine, type AiSuggestion, type Card as QuickCard } from "@/lib/quickCards";
 import { AiSeenLink } from "@/views/AiSeen";
 import { AnswerOnceCard } from "@/components/AnswerOnceCard";
 import { MapCard } from "@/components/MapCard";
@@ -367,9 +367,9 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
                 {card.mode === "profile" && <p className="mt-1 text-xs text-muted-foreground">Not in your profile yet: answered here, it's saved to your profile ({PROFILE_LABELS[card.need.key || ""]}).</p>}
                 {card.mode !== "profile" && card.need.required && <p className="mt-1 text-xs text-muted-foreground">The page requires this one.</p>}
                 {/* (091 climb 2) Why it is the user's, or where a suggestion comes from: said on the card too, not only in the list below. */}
-                {card.mode !== "profile" && card.need.note && (
+                {card.mode !== "profile" && whyLine(card.need) && (
                   <p className="mt-1 break-words text-xs text-muted-foreground" data-testid="quick-note">
-                    {card.need.note}
+                    {whyLine(card.need)}
                   </p>
                 )}
                 {/* 086 A: the user's own answer to this question, asked elsewhere in other words. */}

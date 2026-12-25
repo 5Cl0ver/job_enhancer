@@ -33,6 +33,9 @@ from app.profile.answer_anywhere.score import choice_overlap, similarity
 CARD = 0.60
 CATALOG_FLOOR = 0.25
 LINK_FLOOR = 0.50  # FR-8 until PR 4 keeps confirmations
+# 091 review: how-heard / office-days cards need some shared words (true
+# pairs score from 0.08).
+ASK_FLOOR = 0.05
 OPTIONS_FLOOR = 0.34
 BARE_OPTIONS = 0.90
 
@@ -74,6 +77,10 @@ def vetoes(a: Reading, b: Reading, *, same_company: bool) -> list[str]:
     # about this position?" is never a "Title" box's answer).
     if (a.heard_sure and not b.heard) or (b.heard_sure and not a.heard):
         why.append("how_heard")
+    if a.heard_sure and b.heard_sure and _heard_ask(a) != _heard_ask(b):
+        # (091 review) "How did you hear about this job?" beside a Yes/No that
+        # only mentions hearing ("Did you hear about us through an agency?").
+        why.append("how_heard")
     if a.office != b.office:
         why.append("office")
     # (091 climb 2) One side also asks where the person lives ("Are you
@@ -85,7 +92,13 @@ def vetoes(a: Reading, b: Reading, *, same_company: bool) -> list[str]:
     # count or with another verb ("commute", "work from") are still the
     # user's office days. Each difference is a reason on the card
     # (``decide``'s "office" block keeps it a card), never a veto.
-    office = a.office and b.office
+    office = _both_office(a, b)
+    if a.office and b.office and not office:
+        # (091 review) Both mention days and an office, but one is not the
+        # attendance ask itself ("Have you worked in an office in the last 90
+        # days?", "How many days per week can you work on-site?" for a past
+        # Yes/No): two questions.
+        why.append("office")
     if a.nums != b.nums and not office:
         why.append("number")
     why += [
@@ -280,9 +293,11 @@ def decide(
         return Verdict("fill", "link,sensitive", s, route, sensitive=True)  # FR-9
     if linked and not route:
         return Verdict("card", ",".join(["link_weak", *blocks]), s, None, sensitive)
-    if _both_heard(a, b) or (a.office and b.office):
-        # 091 FR-304, FR-308: the same question in other words, whatever the
-        # score. The blocks above keep it a card and say what differs.
+    if (_both_heard(a, b) or _both_office(a, b)) and s >= ASK_FLOOR:
+        # 091 FR-304, FR-308: the same question in other words, below the
+        # usual card score. The blocks above keep it a card and say what
+        # differs. (091 review) Only the ask itself on both sides, see
+        # ``_both_heard`` and ``_both_office``; never under ``ASK_FLOOR``.
         return Verdict(
             "card",
             ",".join([route or ("heard" if a.heard_sure else "office_days"), *blocks]),
@@ -365,8 +380,43 @@ def _lives(r: Reading) -> bool:
     return bool(_LIVES.search(r.text or ""))
 
 
+# (091 review) A Yes/No question that only mentions hearing or an office is
+# not the ask itself: "Have you heard of Globex before applying?", "Did you
+# hear about this role from a current employee?".
+_ASKS_YESNO = re.compile(
+    r"^\W*(?:have|has|had|did|do|does|are|is|were|was|can|could|would|will|"
+    r"should)\b",
+    re.I,
+)
+# Days and an office in one sentence, but about the past, experience, a start
+# date or an accommodation: never the "can you come in N days a week" ask.
+_NOT_ATTEND = re.compile(
+    r"\bhave you (?:ever |previously )?(?:worked|been|managed|led)\b|"
+    r"\bexperience\b|\bmanag(?:e|ed|ing)\b|\baccommodat|"
+    r"\b(?:last|past|previous|within|next|first|than)\s+\d+\s+days\b|"
+    r"\b(?:can|could|able to|available to) start\b|\bstart date\b",
+    re.I,
+)
+
+
+def _heard_ask(r: Reading) -> bool:
+    """The "how did you hear about this job" ask itself: a source to pick or
+    type, never a Yes/No about having heard of something."""
+    return r.heard_sure and r.shape != "yesno" and not _ASKS_YESNO.search(r.text or "")
+
+
 def _both_heard(a: Reading, b: Reading) -> bool:
-    return a.heard_sure and b.heard_sure
+    return _heard_ask(a) and _heard_ask(b)
+
+
+def _attend(r: Reading) -> bool:
+    return r.office and not _NOT_ATTEND.search(r.text or "")
+
+
+def _both_office(a: Reading, b: Reading) -> bool:
+    """Both ask about coming in to the workplace, and a Yes/No answer is
+    never offered on a count to type or pick (nor the other way)."""
+    return _attend(a) and _attend(b) and (a.shape == "yesno") == (b.shape == "yesno")
 
 
 def _strict_same(a: Reading, b: Reading) -> bool:

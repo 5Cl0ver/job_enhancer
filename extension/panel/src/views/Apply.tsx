@@ -26,7 +26,7 @@ import { pressSays, retryOnce } from "@/lib/press";
 import { filesLabel, type SavedJob } from "@/lib/context";
 import { useJobSuggestion } from "@/lib/suggestion";
 import { openShortcuts, useShortcut } from "@/lib/shortcut";
-import { BOOL_PROFILE, CHOICE_KINDS, PROFILE_LABELS, aiAction, buildCards, draftAction } from "@/lib/quickCards";
+import { BOOL_PROFILE, CHOICE_KINDS, PROFILE_LABELS, aiAction, buildCards, draftAction, whyLine } from "@/lib/quickCards";
 import { EssayDraft, useEssayOn } from "@/components/EssayDraft";
 import { HistoryHelp, UseAi } from "@/components/UseAi";
 import { QuickCards } from "@/views/QuickCards";
@@ -1669,9 +1669,9 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter, onFill, jobA
             {need.required && need.reason !== "required" && <span data-testid="need-required"> · {WHY.required}</span>}
           </p>
           {/* Why it was left, said plainly (spec 052): a pay outside the job's, years with one skill… */}
-          {need.note && (
+          {whyLine(need) && (
             <p className="break-words text-xs text-muted-foreground" data-testid="need-note">
-              {need.note}
+              {whyLine(need)}
             </p>
           )}
           {/* Choices you can't answer from here (an agreement…): listed so you know them. */}

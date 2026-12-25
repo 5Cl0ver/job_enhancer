@@ -53,6 +53,9 @@ describe("the profile's usual answer in a list", () => {
   it("a list that opens on click: its chooser knows the company's site too", () => {
     const d = resolve(box("combobox", [], { tagName: "DIV" }), copy());
     expect(d.pick(opts("Career Page", "Referral", "LinkedIn", "Other"))).toBe(0);
-    expect(d.pick(NAMED)).toBe(0);
+    // (091 review) "<Name> Website" is filled only for this page's own
+    // company; the name not known here, it is never picked by itself.
+    expect(d.pick(NAMED)).toBe(-1);
+    expect(resolve(box("combobox", [], { tagName: "DIV" }), copy("Northwind")).pick(NAMED)).toBe(0);
   });
 });

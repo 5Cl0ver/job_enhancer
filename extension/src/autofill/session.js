@@ -31,7 +31,7 @@ import { learnVeto, oneLevelYesNo } from "./classify/carryVeto.js";
 import { COMPANY_KEYS, COMPUTED_KEYS, FORMAT_KEYS, IDENTITY, IDENTITY_KEYS, isCoverLetterText, isCoverLetterUpload, isResumeUpload, isSharedUpload, ownSensitiveKind, phoneInExtension, resolve, sensitivePick, uploadKind } from "./resolve.js";
 import { stepName } from "./applyPage.js";
 import { readReview, reviewChecks } from "./review.js";
-import { gate, homeDial, isMoneyBox } from "./classify/precedence.js";
+import { carryOn, gate, homeDial, isMoneyBox } from "./classify/precedence.js";
 import { isoOfCountry, pickItiCountry } from "./itiPicker.js";
 import { isJunk, meaningOf, questionKind } from "./classify/kinds.js";
 import { weakLabel } from "./classify/weakLabel.js";
@@ -1328,7 +1328,7 @@ export function createSession(deps) {
     // an empty box the user hasn't touched; a picker that can't be set keeps
     // its "Pick +1 in its list first" note.
     const homeDigits = homeDial(copy.values);
-    if (!auto && homeDigits) {
+    if (!auto && homeDigits && carryOn(copy)) {
       for (const f of list) {
         if (typeof f.hints?.itiDial !== "string" || f.hints.itiDial === homeDigits) continue;
         if (profileKeyFor(f) !== "phone" || otherPhones.has(f.id) || mine.has(f.id) || hasValue(f) || userEdited(f.el)) continue;
@@ -1582,7 +1582,7 @@ export function createSession(deps) {
         // card or the user's own sure answer), never to the AI passes. Never
         // a self-identification box, and never one left with its own note.
         const emptyField = d.skip === "no_answer" && !d.note && !d.sensitive && !!(d.field_key || d.fieldKey) && !/^selfid\./.test(String(d.field_key || d.fieldKey));
-        if (emptyField && AI_KINDS.has(field.kind) && !isPhoneExtension(field)) {
+        if (emptyField && carryOn(copy) && AI_KINDS.has(field.kind) && !isPhoneExtension(field)) {
           leftovers.push(field);
           onceOnly.add(field.id);
           tentative.delete(field.id);
@@ -1631,7 +1631,7 @@ export function createSession(deps) {
       // A list whose choices show only when opened (Workday's "Select One"):
       // the user's sensitive choices are picked by meaning there (spec 052).
       const ownPick = d.sensitive && d.choices && field.kind === "combobox" && !field.pick;
-      if (ownPick) field.pick = (opts) => sensitivePick(d.choices, opts, d.sensitiveKind, field.question);
+      if (ownPick) field.pick = (opts) => sensitivePick(d.choices, opts, d.sensitiveKind, field.question, d.wide !== false);
       // A work-authorization answer or a sponsorship follow-up in such a list:
       // the one choice that says it, by meaning, once shown (spec 053).
       else if (d.pick && field.kind === "combobox" && !field.pick) field.pick = d.pick;

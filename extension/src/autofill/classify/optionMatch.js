@@ -310,7 +310,7 @@ export function mapKeptAnswer(kept, page) {
     // A gender or race list with a choice the mapper can't read (091: "Man",
     // "Non-binary/third gender (…)", "Woman", "I prefer to self-describe"):
     // still the one choice that IS the answer's group, whole label.
-    return hit(closed >= 0 ? closed : sameGroupChoice(kind, answer, labels), "meaning");
+    return hit(closed >= 0 || page?.wide === false ? closed : sameGroupChoice(kind, answer, labels), "meaning");
   }
 
   // T1) The same label.
