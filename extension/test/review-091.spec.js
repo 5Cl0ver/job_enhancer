@@ -33,7 +33,7 @@ describe("a numbers-only box that is not a phone", () => {
     expect(held).not.toBe(value.replace(/\D/g, ""));
   });
   it("a phone box still gets the number's digits", async () => {
-    for (const html of [`<label for="n">Mobile</label><input id="n" type="number">`, `<label for="n">Contact number</label><input id="n" type="number" autocomplete="tel-national">`, `<label for="n">Number</label><input id="n" name="applicant_phone" type="number">`]) {
+    for (const html of [`<label for="n">Phone Number</label><input id="n" type="number" placeholder="Type here...">`, `<label for="n">Mobile</label><input id="n" type="number">`, `<label for="n">Contact number</label><input id="n" type="number" autocomplete="tel-national">`, `<label for="n">Number</label><input id="n" name="applicant_phone" type="number">`]) {
       const doc = parse(`<form>${html}</form>`);
       const field = collectFields(doc, { visible: () => true }).find((f) => f.el.id === "n");
       const res = await writeField(field, ["(503) 555-0142"]);
@@ -71,12 +71,23 @@ describe("a job board is never the company's own site", () => {
     expect(typed.lastPick(options)).toBe(-1);
   });
   const NAMED = opts("Northwind Website", "Job Board: LinkedIn", "Employee Referral", "Other");
-  it("'<Name> Website', the company not known here: offered on a card, never written", () => {
+  it("'<Name> Website', the company not known here: never written", () => {
     const d = resolve(box("select", NAMED), copy());
     expect(d.values).toBeUndefined();
     expect(d.skip).toBe("unknown");
-    expect(d.hint).toEqual({ how: "kept", answer: "Northwind Website", question: "" });
     expect(resolve(box("combobox", [], { tagName: "DIV" }), copy()).pick(NAMED)).toBe(-1);
+  });
+  it("the name in this page's own address: this page's company, filled to check", () => {
+    for (const where of [{ site: "jobs.lever.co/northwind", host: "jobs.lever.co" }, { site: "northwind.jobs.personio.de", host: "northwind.jobs.personio.de" }, { site: "careers.northwind.com", host: "careers.northwind.com" }]) {
+      const d = resolve(box("radio", NAMED), copy("", where));
+      expect(d.values).toEqual(["Northwind Website"]);
+      expect(d.check).toBeTruthy();
+      expect(resolve(box("combobox", [], { tagName: "DIV" }), copy("", where)).pick(NAMED)).toBe(0);
+    }
+    // Another company's board, or a board's own name in the address: never.
+    expect(resolve(box("radio", NAMED), copy("", { site: "jobs.lever.co/southwind", host: "jobs.lever.co" })).values).toBeUndefined();
+    expect(resolve(box("radio", BOARDS[0]), copy("", { site: "indeed.com", host: "www.indeed.com" })).values).toBeUndefined();
+    expect(resolve(box("radio", opts("Lever Website", "Friend", "Other")), copy("", { site: "jobs.lever.co/northwind", host: "jobs.lever.co" })).values).toBeUndefined();
   });
   it("this page's own company, by name: still filled, to check", () => {
     const d = resolve(box("select", NAMED), copy("Northwind Labs, Inc."));

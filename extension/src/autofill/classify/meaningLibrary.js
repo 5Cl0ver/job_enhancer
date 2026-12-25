@@ -327,12 +327,13 @@ const NOT_A_NAME = /^(other|another|job|jobs|third|external|recruit\w*|universit
  * @param {string} source
  * @param {Array<{label: string}>} options
  * @param {string} [company] this application's company, when known
- * @param {{named?: boolean}} [how] `named: false`: only a choice that surely
- *   is the company's own site ("Company website", "Careers page", or this
- *   company's name) — what a fill may use. A bare "<Name> Website" with the
- *   company's name not known here is only ever offered on a card.
+ * @param {{named?: boolean, site?: string}} [how] `named: false`: only a choice
+ *   that surely is the company's own site ("Company website", "Careers
+ *   page", this company's name, or a name in this page's own address,
+ *   `site`) — what a fill may use. A bare "<Name> Website" with the company
+ *   not known here may be mapped for a card's hint, never filled.
  */
-export function companySitePick(source, options, company = "", { named = true } = {}) {
+export function companySitePick(source, options, company = "", { named = true, site = "" } = {}) {
   if (!COMPANY_SITE.test(String(source ?? "").trim()) || !options?.length) return -1;
   const words = (t) => String(t ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const name = words(company).split(" ").filter((w) => w.length >= 3 && !/^(inc|llc|ltd|corp|the|and|group|company)$/.test(w))[0] || "";
@@ -343,9 +344,14 @@ export function companySitePick(source, options, company = "", { named = true } 
       if (name && SITE_WORD.test(l) && ` ${words(l)} `.includes(` ${name} `)) return k;
       // A name this page can't check against its own company: good enough
       // to OFFER (`named`), never to fill by itself, and never a job board.
-      if (!named) return -1;
-      const site = NAMED_SITE.exec(l);
-      return site && !NOT_A_NAME.test(site[1]) && !NOT_THE_COMPANY.test(site[1]) ? k : -1;
+      const hit = NAMED_SITE.exec(l);
+      if (!hit || NOT_A_NAME.test(hit[1]) || NOT_THE_COMPANY.test(hit[1])) return -1;
+      // The name is in this page's own address ("Greenlight Website" on
+      // jobs.lever.co/greenlight, "Personio Website" on a personio host):
+      // this page's company, as surely as by its name.
+      const called = words(hit[1]).replace(/ /g, "");
+      if (called.length >= 4 && words(site).split(" ").includes(called)) return k;
+      return named ? k : -1;
     })
     .filter((k) => k >= 0);
   return hits.length === 1 ? hits[0] : -1;

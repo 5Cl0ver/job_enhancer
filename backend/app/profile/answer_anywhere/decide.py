@@ -413,10 +413,23 @@ def _attend(r: Reading) -> bool:
     return r.office and not _NOT_ATTEND.search(r.text or "")
 
 
+# A count of days to type or pick, never a Yes/No.
+_COUNT_ASK = re.compile(
+    r"\bhow (?:many|often|much)\b|\bwhich days\b|\bnumber of (?:days|times)\b", re.I
+)
+
+
+def _counts(r: Reading) -> bool:
+    return bool(_COUNT_ASK.search(r.text or ""))
+
+
 def _both_office(a: Reading, b: Reading) -> bool:
     """Both ask about coming in to the workplace, and a Yes/No answer is
-    never offered on a count to type or pick (nor the other way)."""
-    return _attend(a) and _attend(b) and (a.shape == "yesno") == (b.shape == "yesno")
+    never offered on a count to type or pick (nor the other way). A list
+    whose choices show only when opened may still be a Yes/No."""
+    if not (_attend(a) and _attend(b)) or _counts(a) != _counts(b):
+        return False
+    return {a.shape, b.shape} != {"yesno", "choice"}
 
 
 def _strict_same(a: Reading, b: Reading) -> bool:

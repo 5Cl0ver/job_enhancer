@@ -294,3 +294,52 @@ def test_a_mention_of_hearing_or_an_office_is_not_the_ask(past, box, kp, cp, kb,
 def test_the_ask_itself_is_still_offered(past, box, kp, cp, kb, cb):
     d = _one(past, box, kind_p=kp, ch_p=cp, kind_b=kb, ch_b=cb)
     assert d.outcome == "card", (past, box, d)
+
+
+# A list whose choices show only when opened (a drawn Yes/No list) is still
+# the same ask; a count of days to type or pick never takes a Yes/No.
+@pytest.mark.parametrize(
+    "past,box,kp,cp,kb,cb",
+    [
+        (
+            _O4,
+            "Are you open to working in-person in our Denver or Austin office 4 days a week?",
+            "radio",
+            _YN,
+            "combobox",
+            (),
+        ),
+        (
+            _O4,
+            "Are you able and willing to join us in the office 3 days/week?",
+            "combobox",
+            (),
+            "combobox",
+            (),
+        ),
+        (
+            "Are you able and willing to join us in the office 3 days/week?",
+            _O4,
+            "combobox",
+            (),
+            "radio",
+            _YN,
+        ),
+    ],
+)
+def test_office_days_on_a_drawn_list_is_still_offered(past, box, kp, cp, kb, cb):
+    d = _one(past, box, kind_p=kp, ch_p=cp, kind_b=kb, ch_b=cb)
+    assert d.outcome == "card", (past, box, d)
+
+
+@pytest.mark.parametrize(
+    "box,kind,choices",
+    [
+        ("How many days per week can you work on-site?", "combobox", ()),
+        ("How often can you come to the office each week (days)?", "text", ()),
+        ("Which days of the week can you be in the office?", "select", ("1", "2", "3")),
+    ],
+)
+def test_a_count_of_office_days_never_takes_a_yes_or_no(box, kind, choices):
+    d = _one(_O4, box, kind_p="radio", ch_p=_YN, kind_b=kind, ch_b=choices)
+    assert d.outcome == "none", (box, d)

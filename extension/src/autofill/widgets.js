@@ -201,12 +201,13 @@ const tidy = (s) => String(s ?? "").replace(/[\s\u00a0]+/g, " ").trim();
 const PHONE_LIKE = /^[\d\s()+.-]+$/;
 // A box that asks for a phone number: by its autocomplete, its name or its label.
 const PHONE_WORD = /\b(?:phone|mobile|cell(?:ular)?|tel(?:ephone)?)\b/i;
-const NOT_PHONE_WORD = /\b(?:ext(?:ension)?|type|model|carrier|bill|allowance|stipend)\b/i;
+// (Read in the question only: a placeholder's "Type here" says nothing.)
+const NOT_PHONE_WORD = /\b(?:ext(?:ension)?|bill|allowance|stipend|reimburse\w*)\b/i;
 function phoneBox(field) {
   const el = field?.el;
   if (/^tel/i.test(String(el?.getAttribute?.("autocomplete") || "").trim().split(/\s+/).pop() || "")) return true;
   const says = [field?.question, field?.label, el?.getAttribute?.("name"), el?.id, el?.getAttribute?.("aria-label"), el?.getAttribute?.("placeholder")].map((t) => String(t || "").replace(/[_-]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2")).join(" | ");
-  return PHONE_WORD.test(says) && !NOT_PHONE_WORD.test(says);
+  return PHONE_WORD.test(says) && !NOT_PHONE_WORD.test(String(field?.question || ""));
 }
 /** The same phone number in the site's own layout: "(555) 010-4477" for "555-010-4477". */
 export function samePhoneDigits(actual, wanted) {

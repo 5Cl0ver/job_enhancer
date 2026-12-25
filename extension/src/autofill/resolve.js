@@ -562,11 +562,11 @@ function checked(field, copy, d) {
  * saved answer" put another job's board on a job found on the company's own site).
  */
 function heardAnswer(field, copy) {
-  if (copy.foundOn) return heardFill(field, copy.foundOn, {}, copy.company);
+  if (copy.foundOn) return heardFill(field, copy.foundOn, {}, copy.company, pageAddress(copy));
   // Not known (spec 057): the profile's own "How did you hear" answer, as
   // "check this" — it may be another job's source.
   const mine = String((copy.values?.how_heard || [])[0] || "").trim();
-  if (mine) return heardFill(field, mine, { check: HEARD_CHECK }, copy.company);
+  if (mine) return heardFill(field, mine, { check: HEARD_CHECK }, copy.company, pageAddress(copy));
   // The user's last answer to it, remembered everywhere (079 C7): never
   // filled (another job's source), but its card says "Asked before" with
   // that answer one tap away — never "New question" — when this box can take it.
@@ -629,6 +629,9 @@ function keptHeard(field, answer, copy) {
   return i >= 0 ? options[i].label : "";
 }
 
+/** This page's own address words (the site key and host): where a company's name shows on a board or its own site. */
+const pageAddress = (copy) => `${copy?.site || ""} ${copy?.host || ""}`;
+
 export const HEARD_CHECK = "Where you found this job isn't known here: this is your profile's usual answer. Check it fits.";
 
 /**
@@ -637,7 +640,7 @@ export const HEARD_CHECK = "Where you found this job isn't known here: this is y
  * (meaningLibrary.js heardPick); a drawn list picks it once shown. None
  * fits: the user's. `heard` marks the only answer the gate lets through.
  */
-function heardFill(field, source, extra = {}, company = "") {
+function heardFill(field, source, extra = {}, company = "", site = "") {
   const base = { source: "profile", key: "how_heard", heard: true, ...extra };
   // (A tick-all list too, 091: "Company website" was looked for by its own
   // words among the ticks, and "Careers Website" never found.)
@@ -647,20 +650,17 @@ function heardFill(field, source, extra = {}, company = "") {
   // itself, its one "Job Board" choice, or the company's own site however
   // the list words it ("Career Site", "Careers Page", "<Company> Website").
   // (091 review) A fill takes only a choice that surely is the company's
-  // site; "<Name> Website" with the company not known here is offered below.
+  // site: "<Name> Website" only for this page's own company (by its name,
+  // or the name in the page's address); any other name is left for the user.
   const pick = (opts) => {
     const k = heardPick(source, opts, matchOption);
-    return k >= 0 ? k : companySitePick(source, opts, company || "", { named: false });
+    return k >= 0 ? k : companySitePick(source, opts, company || "", { named: false, site });
   };
   // (A box you type in searches for the source itself first: a chooser would
   // stop the typing. `lastPick`: its whole list, read by meaning, when the search found nothing.)
   if (!options.length) return field.kind === "combobox" ? { values: [source], ...base, ...(typedBox(field) ? { lastPick: pick } : { pick }) } : { skip: "unknown", key: "how_heard", note: HEARD_NOTE };
   const i = pick(options);
-  if (i >= 0) return { values: [options[i].label], ...base };
-  // Its one "<Name> Website" choice, the name not checked: one tap away on a
-  // card ("You answered … before"), never written.
-  const j = companySitePick(source, options, company || "");
-  return j >= 0 ? { skip: "unknown", key: "how_heard", note: HEARD_NOTE, hint: { how: "kept", answer: options[j].label, question: "" } } : { skip: "unknown", key: "how_heard", note: HEARD_NOTE };
+  return i >= 0 ? { values: [options[i].label], ...base } : { skip: "unknown", key: "how_heard", note: HEARD_NOTE };
 }
 
 const STATUS_NOTE = "None of its choices clearly says your status: yours to pick.";
