@@ -18,12 +18,24 @@ describe("Your answer on <site> (FR-101)", () => {
   it("names the site it was answered on", () => {
     const o = matchOrigin(m, "boards.greenhouse.io");
     expect(o).toMatchObject({ kind: "your_answer", site: "jobs.ashbyhq.com" });
-    expect(chipFor(originOf({ origin: o, source: "profile" }))).toMatch(/^Your answer on jobs\.ashbyhq\.com/);
+    expect(chipFor(originOf({ origin: o, source: "profile" }))).toMatch(/^Your answer on Ashby/);
   });
   it("not on the very site it was answered on, not for an imported answer, not for an attribute match", () => {
-    expect(matchOrigin(m, "jobs.ashbyhq.com")).toBe(null);
-    expect(matchOrigin({ ...m, answer: { source: "import" } }, "x.example")).toBe(null);
-    expect(matchOrigin({ ...m, layer: "attribute" }, "x.example")).toBe(null);
+    // 091 FR-401: those are still named: the profile, with how the answer got there.
+    expect(matchOrigin(m, "jobs.ashbyhq.com")).toEqual({ kind: "profile", detail: "you" });
+    expect(matchOrigin({ ...m, answer: { source: "import" } }, "x.example")).toEqual({ kind: "profile", detail: "import" });
+    expect(matchOrigin({ ...m, layer: "attribute" }, "x.example")).toEqual({ kind: "profile", detail: "you" });
+    expect(matchOrigin({ ...m, answer: null }, "x.example")).toBe(null);
+  });
+  it("091 FR-401: a catalog rule's fill from an answer typed elsewhere names that site; every profile source has plain words", () => {
+    const o = matchOrigin({ layer: "exact", sites_seen: ["jobs.lever.co/kelso"], answer: { source: "form" } }, "job-boards.greenhouse.io");
+    expect(chipFor(o)).toBe("Your answer on Kelso (Lever)");
+    for (const source of ["you", "form", "resume", "import", "account", "claude", "derived", "restore"]) {
+      const chip = chipFor(matchOrigin({ layer: "exact", sites_seen: [], answer: { source } }, "x.example"));
+      expect(chip).toMatch(/^Profile, /);
+    }
+    expect(chipFor({ kind: "profile" })).toBe("Your profile");
+    expect(chipFor({ kind: "profile", detail: "users.forgotten_answers" })).toBe("Your profile"); // never shown raw
   });
 });
 

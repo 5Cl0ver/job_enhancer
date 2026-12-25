@@ -98,7 +98,7 @@ describe("the review log: every box of every page (086 C)", () => {
 describe("where each answer came from (086 C)", () => {
   it("a given origin maps to its chip", () => {
     expect(chipFor({ kind: "profile" })).toBe("Your profile");
-    expect(chipFor({ kind: "your_answer", site: "jobs.lever.co", answered_at: "2026-12-03T10:00:00Z" })).toBe("Your answer on jobs.lever.co (Dec 3, 2026)");
+    expect(chipFor({ kind: "your_answer", site: "jobs.lever.co", answered_at: "2026-12-03T10:00:00Z" })).toBe("Your answer on Lever (Dec 3, 2026)");
     expect(chipFor({ kind: "ai_guess" })).toBe("AI guess");
     expect(chipFor({ kind: "ai_draft" })).toBe("AI draft");
     expect(chipFor({ kind: "ai_draft_edited" })).toBe("AI draft, edited");
@@ -120,7 +120,7 @@ describe("where each answer came from (086 C)", () => {
     const [shift, pt] = PAGE2.map((b) => logBox(b, 0));
     expect(chipFor(shift.origin)).toBe("AI guess");
     expect(shift.sure).toBe(false);
-    expect(chipFor(pt.origin)).toBe("Your answer on jobs.lever.co (Dec 3, 2026)");
+    expect(chipFor(pt.origin)).toBe("Your answer on Lever (Dec 3, 2026)");
   });
 
   it("typed or changed values are the user's; a required empty box is left for the user; an optional empty one isn't listed", () => {

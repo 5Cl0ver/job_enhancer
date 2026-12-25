@@ -86,7 +86,7 @@ describe("the Review in the panel (086 C)", () => {
     expect(rows.slice(0, 3).map((r) => r.dataset.origin)).toEqual(["ai_guess", "your_answer", "left_for_you"]);
     expect($('[data-testid="review-guesses"]').textContent).toContain("Check these first");
     const chips = $$('[data-testid="review-chip"]').map((c) => c.textContent);
-    expect(chips).toEqual(["AI guess", "Your answer on jobs.lever.co (Dec 3, 2026)", "Left for you", "Your profile", "Résumé", "Typed by you", "Cover letter"]);
+    expect(chips).toEqual(["AI guess", "Your answer on Lever (Dec 3, 2026)", "Left for you", "Your profile", "Résumé", "Typed by you", "Cover letter"]);
     // Page 1's boxes are still there at the end.
     expect($('[data-testid="review-rest"]').textContent).toContain("Page 1: My Information");
     expect($('[data-testid="review-rest"]').textContent).toContain("Wren Calloway.pdf");

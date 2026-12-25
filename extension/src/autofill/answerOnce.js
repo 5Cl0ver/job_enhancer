@@ -23,6 +23,7 @@
 //   time, never the card). Only the card's own buttons speak as `you`.
 import { mapKeptAnswer } from "./classify/optionMatch.js";
 import { boxContext } from "./boxContext.js";
+import { siteName } from "./siteName.js";
 
 export const CHOICE_KINDS = new Set(["select", "combobox", "radio", "buttons"]);
 export const GROUP_KINDS = new Set(["checkbox_list", "chips"]);
@@ -190,7 +191,8 @@ export function onceVerdictBody(card, verdict, question, tabId) {
 
 /** "On <site> (<date>) you answered "<past question>": <answer>. Use it here?" */
 export function cardText(card) {
-  const where = card?.site ? `On ${card.site}` : "Before";
+  // 091 FR-402: the site as a person says it ("Chime (Greenhouse)", "Lever"), never a raw host.
+  const where = card?.site ? `On ${siteName(card.site, card.company) || card.site}` : "Before";
   const when = shortDate(card?.answered_at);
   const asked = card?.wording ? ` "${card.wording}"` : "";
   return `${where}${when ? ` (${when})` : ""} you answered${asked}: ${card?.value ?? ""}. Use it here?`;

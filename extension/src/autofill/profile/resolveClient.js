@@ -57,23 +57,30 @@ export function legacyContradicts(legacyKey, matchLegacyKey) {
 }
 
 /** Today's profile key for a box, or null (never throws: a box mid-redraw has none). */
-// The matcher's layers that come from the user's own earlier answer to a
-// wording (090 FR-101): a fill from them says where it was answered.
-const OWN_LAYERS = new Set(["user_wording", "catalog_example", "pattern", "shared_wording"]);
+// 090 FR-101, 091 FR-401: every matcher fill says where its answer came
+// from. An answer the user typed on another site: "Your answer on <site>"
+// (whatever rule read this box: the answer's own source says whose it is).
+// Anything else: the profile, with how it got there ("Profile, from your
+// résumé", "Profile, from your old profile"), never the bare word alone.
 const OWN_SOURCES = new Set(["you", "form"]);
+const PROFILE_SOURCES = new Set(["you", "form", "resume", "import", "account", "claude", "derived", "restore"]);
 
 /**
- * "Your answer on <site>" (090 FR-101): a matcher fill from an answer the
- * user typed on another site. Null: the profile's own (no site to name).
  * @param {{layer?: string|null, sites_seen?: string[], answer?: {source?: string, updated_at?: string}|null}} m
  * @param {string} here this page's host
+ * @returns {{kind: "your_answer", site: string, answered_at?: string} | {kind: "profile", detail: string} | null}
  */
 export function matchOrigin(m, here = "") {
-  if (!m || !OWN_LAYERS.has(String(m.layer || "")) || !OWN_SOURCES.has(String(m.answer?.source || ""))) return null;
-  const host = String(here || "").toLowerCase().replace(/^www\./, "");
-  const site = (Array.isArray(m.sites_seen) ? m.sites_seen : []).map((s) => String(s || "").toLowerCase().replace(/^www\./, "")).find((s) => s && s !== host);
-  if (!site) return null;
-  return { kind: "your_answer", site: site.slice(0, 120), ...(m.answer?.updated_at ? { answered_at: String(m.answer.updated_at).slice(0, 40) } : {}) };
+  const source = String(m?.answer?.source || "");
+  if (!m || !PROFILE_SOURCES.has(source)) return null;
+  // A box read by its own autocomplete token (a name, an email) is who the
+  // person is: the profile's, wherever it was first typed.
+  if (OWN_SOURCES.has(source) && String(m.layer || "") !== "attribute") {
+    const host = String(here || "").toLowerCase().replace(/^www\./, "");
+    const site = (Array.isArray(m.sites_seen) ? m.sites_seen : []).map((s) => String(s || "").toLowerCase().replace(/^www\./, "")).find((s) => s && s !== host && s.split("/")[0] !== host);
+    if (site) return { kind: "your_answer", site: site.slice(0, 120), ...(m.answer?.updated_at ? { answered_at: String(m.answer.updated_at).slice(0, 40) } : {}) };
+  }
+  return { kind: "profile", detail: source };
 }
 
 export function legacyKeyOf(field) {
