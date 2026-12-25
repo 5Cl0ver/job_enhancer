@@ -20,7 +20,8 @@ import { isPlaceholderOption } from "./autofill/classify/answers.js";
 import { LEGAL_QUESTION, PRIVATE, fieldGuard, profileKeyFor, profileValues } from "./autofill/classify/profileKeys.js";
 import { isHealthQuestion, isLegalQuestion } from "./autofill/classify/learnMeaning.js";
 import { hiddenFrameCount, reviewBoxes } from "./autofill/reviewSnap.js";
-import { secretField, withoutSecrets } from "./autofill/classify/secrets.js";
+import { secretField, secretValue, withoutSecrets } from "./autofill/classify/secrets.js";
+import { hidePrivate, privateBoxes, showPrivate } from "./autofill/privateShown.js";
 import { fingerprintOf, matchTaught } from "./autofill/fingerprint.js";
 import { createPicker } from "./autofill/pick.js";
 import { frameReport } from "./autofill/report.js";
@@ -158,11 +159,29 @@ const CONTROL = 'input, textarea, select, [role="combobox"], [contenteditable="t
 const DRAWN_LIST = 'button[aria-haspopup], [role="combobox"]:not(input)';
 const controlOf = (e) => (e.composedPath?.()[0] || e.target)?.closest?.(CONTROL) || null;
 
+function privateEdit(el, value) {
+  let words = "";
+  try {
+    words = questionFor(el) || "";
+  } catch {
+    words = "";
+  }
+  return secretValue(value, words, el.getAttribute?.("placeholder"), el.getAttribute?.("aria-label"));
+}
+
 function rememberEdit(el) {
   try {
     const key = editKey(el);
     if (!key) return;
     const value = shownValue(el);
+    // A Social Security number is the user's to type and nothing of Job
+    // Catcher's to keep (spec 092): that box is not remembered at all, and
+    // anything kept for it earlier is forgotten.
+    if (privateEdit(el, value)) {
+      delete savedEdits[key];
+      send({ type: "userEdit", key, forget: true });
+      return;
+    }
     savedEdits[key] = value;
     send({ type: "userEdit", key, value });
   } catch {
@@ -2278,6 +2297,25 @@ globalThis.__jecAutofill = {
   noticeNow: () => (isCurrent() ? notice("signin").then(() => true) : null),
   report: () => (isCurrent() ? scanReportNow().report : null),
   snapshot: () => (isCurrent() ? snapshotNow() : null),
+  // A page photo is about to be taken (spec 092): the text of every private
+  // box in this frame is made invisible (how many; resolves once drawn),
+  // then put back. The boxes' values are never touched.
+  hidePrivate: () => {
+    let fields = [];
+    try {
+      fields = session.scan();
+    } catch {
+      fields = [];
+    }
+    const n = hidePrivate(privateBoxes(fields, document, questionFor));
+    if (!n) return 0;
+    return new Promise((done) => {
+      const end = () => done(n);
+      setTimeout(end, 150);
+      requestAnimationFrame(() => requestAnimationFrame(end));
+    });
+  },
+  showPrivate: () => showPrivate(),
   // "Read the page again" (spec 034): what this frame sees, even with no form
   // here (a sign-in page's boxes), never a value.
   presence: () => (isCurrent() ? session.presence(taughtHere) : null),

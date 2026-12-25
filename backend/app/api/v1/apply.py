@@ -50,6 +50,7 @@ from app.schemas.apply import (
 from app.services import apply_driver as driver
 from app.services import apply_runs as svc
 from app.services import master_profile
+from app.services.ssn_guard import is_ssn_value
 from app.utils.rate_limit import rate_limit_key
 
 router = APIRouter()
@@ -722,6 +723,11 @@ async def edit_fact(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> FactOut:
+    if is_ssn_value(data.answer):  # spec 092: never kept
+        raise HTTPException(
+            status_code=422,
+            detail="That looks like a Social Security number. It is never kept.",
+        )
     if await switch.uses_store(db, user):  # spec 083, W12
         if await legacy.edit_fact(db, user.id, fact_id, data.answer.strip()) is None:
             raise HTTPException(status_code=404, detail="Not found")

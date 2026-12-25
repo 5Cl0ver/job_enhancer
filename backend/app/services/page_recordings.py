@@ -17,6 +17,7 @@ next one fits) and by what one person keeps at once (``PER_USER_MAX`` pages,
 Nothing here logs a recording's content: only its size and site.
 """
 
+import gzip
 import json
 import logging
 import uuid
@@ -30,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
 from app.models.page_recording import PageRecording
+from app.services.ssn_guard import scrub_deep
 
 logger = logging.getLogger(__name__)
 
@@ -109,6 +111,35 @@ def unpack(data: bytes) -> dict[str, Any]:
     return body
 
 
+def _without_ssn(data: bytes, body: dict[str, Any]) -> bytes:
+    """Spec 092: a saved page never holds anything shaped like a Social
+    Security number, even when Job Catcher's own scrub missed it. The same
+    bytes when there was none."""
+    page = {k: v for k, v in body.items() if k != "_raw_size"}
+    clean = scrub_deep(page)
+    if clean == page:
+        return data
+    packed = gzip.compress(json.dumps(clean).encode())
+    for k, v in clean.items():
+        body[k] = v
+    return packed
+
+
+def scrubbed(data: bytes) -> bytes:
+    """A stored recording's bytes with anything shaped like a Social
+    Security number replaced (spec 092): what leaves, and what the one-time
+    pass of alembic n092a1b2c3d4 keeps. The same bytes when there was none,
+    or when they cannot be read."""
+    try:
+        body = json.loads(gzip.decompress(data))
+    except (OSError, EOFError, ValueError, zlib.error):
+        return data
+    clean = scrub_deep(body)
+    if clean == body:
+        return data
+    return gzip.compress(json.dumps(clean).encode())
+
+
 def _int(v: Any) -> int:
     return v if isinstance(v, int) and 0 <= v < 1_000_000 else 0
 
@@ -116,6 +147,7 @@ def _int(v: Any) -> int:
 async def add(db: AsyncSession, user_id: uuid.UUID, data: bytes) -> PageRecording:
     """Keep one recording from ``user_id``."""
     body = unpack(data)
+    data = _without_ssn(data, body)
     now = datetime.now(UTC)
     recent = (
         await db.scalars(
@@ -200,7 +232,8 @@ async def file(db: AsyncSession, rec_id: uuid.UUID) -> tuple[str, bytes]:
     )
     if rec is None:
         raise LookupError("That saved page is gone.")
-    return file_name(rec), rec.data
+    # Spec 092: a page saved before the guard never leaves with one in it.
+    return file_name(rec), scrubbed(rec.data)
 
 
 async def remove(db: AsyncSession, rec_id: uuid.UUID) -> None:

@@ -102,6 +102,7 @@ from app.services import skipped_sites as sites_svc
 from app.services import tracker as tracker_svc
 from app.services.match import match_resume
 from app.services.scout_dedupe import url_key
+from app.services.ssn_guard import is_ssn_value
 from app.utils.web_address import public_web_url
 
 logger = logging.getLogger(__name__)
@@ -646,6 +647,11 @@ async def record_answers(
         if q is None:
             continue
         answer = _text(item.get("answer"), 2000)
+        # Spec 092: a Social Security number is never kept, in the run or as
+        # a thing told to Claude. The question stays exactly as it was (an
+        # earlier answer is not lost); the user types it on the page.
+        if is_ssn_value(answer, q.get("question")):
+            continue
         guessed = item.get("guessed") is True and answer == (q.get("guess") or "")
         if item.get("skipped") or not answer or guessed:
             if guessed:
@@ -681,6 +687,8 @@ async def record_answers(
         n += 1
     for q in questions:
         new = q.pop("_update_fact", None)
+        if new is not None and is_ssn_value(new, q.get("question")):
+            continue  # checked again right at the write (spec 092)
         if new is not None:
             res = await db.execute(
                 update(ProfileFact)

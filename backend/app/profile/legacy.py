@@ -28,6 +28,7 @@ from app.models.user import User
 from app.profile import catalog, read, store
 from app.profile.clean import clean_question, legacy_key
 from app.services.secret_answers import is_secret_answer
+from app.services.ssn_guard import is_ssn_value
 
 # Job Catcher's profile keys that say the opposite of their field.
 FLIPS = frozenset(
@@ -337,10 +338,11 @@ async def custom_answer_rows(db, user_id: uuid.UUID) -> list[dict]:
             keys = [computed] if computed else []
         for k in keys:
             question = _question_for(k, fw, label)
-            if is_secret_answer(k, question):
-                continue
             name = k[1:] if k.startswith("@") else ""
             text = a.value_text or ""
+            # A secret by its question, or an SSN by its shape (spec 092).
+            if is_secret_answer(k, question, text):
+                continue
             if name in FLIPS:
                 text = str(flip_value(text))
             if not text.strip():
@@ -656,6 +658,10 @@ async def _place_answer(
     when it has none; a value its field can't take goes to a custom field."""
     from app.profile import write
 
+    # Spec 092: a Social Security number is never kept, and no field is made
+    # for it (checked before anything is written).
+    if is_ssn_value(value, wording, legacy_key_, place.question):
+        return None
     field_key = place.field_key
     if field_key is None:
         c = place.custom
@@ -909,15 +915,20 @@ async def edit_fact(db, user_id: uuid.UUID, fact_id: uuid.UUID, answer: str):
     a = await answer_for_fact(db, user_id, fact_id)
     if a is None:
         return None
-    await write.set_answer(
-        db,
-        user_id,
-        a.field_key,
-        answer,
-        source="you",
-        company_key=a.company_key if a.scope == "job" else None,
-        value_text=answer,
-    )
+    try:
+        await write.set_answer(
+            db,
+            user_id,
+            a.field_key,
+            answer,
+            source="you",
+            company_key=a.company_key if a.scope == "job" else None,
+            value_text=answer,
+        )
+    except write.SecretAnswer:
+        # Spec 092: a Social Security number is never kept; the fact stays
+        # as it was, quietly.
+        return a
     return a
 
 
@@ -1032,6 +1043,8 @@ async def taught_saved(db, user: User, row, *, source: str) -> None:
     if not (row.answer or "").strip():
         return
     label = str((row.fingerprint or {}).get("label") or "").strip()
+    if is_ssn_value(row.answer, label):
+        return  # never kept, not even in a field's history (spec 092)
     if not clean_question(label):
         return  # no question to answer: a site hint only
     place = await key_to_field(db, user.id, clean_question(label), label, host=row.site)

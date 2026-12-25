@@ -15,6 +15,7 @@
 //   section, block and limit, and a dropdown's or radio's own choices (the app
 //   keeps them to check its values; they never go to the AI). Never what a
 //   box holds, never a type-ahead's matches.
+import { hasSsnShape, idNumberWords, strongIdWords } from "../autofill/classify/ssn.js";
 import { aiNeverTopic } from "./aiNever.js";
 import { refusedTopic as essayTopic } from "./essayDraft.js";
 
@@ -49,6 +50,8 @@ export function refusedTopic(question, options = []) {
   if (topic) return topic;
   if (CONTACT.test(q)) return "contact";
   if (SECRET.test(q)) return "secret";
+  // An SSN, a tax number or an ID number by name, or one typed in the words (spec 092).
+  if (strongIdWords(q) || idNumberWords(q) || hasSsnShape(q)) return "secret";
   if (VALUE_BEARING.test(q)) return "private";
   for (const o of options || []) {
     const t = String(o || "").replace(/\s+/g, " ").trim();
@@ -56,7 +59,7 @@ export function refusedTopic(question, options = []) {
     const hit = aiNeverTopic(t);
     if (hit && CHOICE_TOPICS.has(hit)) return hit;
     if (PERSONAL_CHOICES.test(t)) return /[$€£¥₹]/.test(t) ? "pay" : "self_id";
-    if (SECRET.test(t)) return "secret";
+    if (SECRET.test(t) || hasSsnShape(t)) return "secret";
     if (VALUE_BEARING.test(t)) return "private";
     if (essayTopic(t)) return "private";
   }

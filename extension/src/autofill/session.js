@@ -7,7 +7,7 @@ import { keptOptions, noMatchNote, readsAsKind } from "./classify/optionMatch.js
 import { LEGAL_KEYS, LEGAL_QUESTION, PRIVATE, addressParts, fieldGuard, isPhoneExtension, otherPhoneBoxes, profileKeyFor } from "./classify/profileKeys.js";
 import { withKeptLocations } from "./classify/jobPlaces.js";
 import { savedValueFor } from "./savedFit.js";
-import { secretField } from "./classify/secrets.js";
+import { secretField, secretValue } from "./classify/secrets.js";
 import { PACKET_MAX, aiAskable, askRow, realOptions } from "./classify/aiPacket.js";
 import { combine } from "./classify/combine.js";
 import { LAYER as ONCE_LAYER, cardOf, decideBox, onceVerdicts, originOf, rowFor as onceRow } from "./answerOnce.js";
@@ -547,6 +547,7 @@ export function keptAnswers(field, actual, site) {
   const kind = KIND_PROFILE.has(profileKey) ? profileKey : profileKey ? "" : questionKind(field.question, field.kind);
   if (profileKey && !kind) return [];
   if (secretField(field)) return []; // a code, a password…: never kept (spec 055)
+  if (secretValue(actual, field.question)) return []; // a Social Security number, whatever the box is called (spec 092)
   if (!field.key || field.kind === "file" || (PRIVATE.test(field.question) && !kind)) return [];
   if (pointRefusal(field) && !STANDING_CHOICE.has(kind)) return [];
   if (weakQuestion(field) || isJunk(actual)) return [];
@@ -2932,6 +2933,8 @@ export function createSession(deps) {
     if (!field) return { ok: false };
     // A code the site sent, a password…: only ever typed on the page (spec 055).
     if (secretField(field)) return { ok: false, reason: "secret" };
+    // A Social Security number is never written or kept by Job Catcher (spec 092).
+    if (secretValue(value, field.question)) return { ok: false, reason: "secret" };
     // A Workday date: its parts, each as a fill writes one (074 A1).
     if (workdayDateOf(field.el)) return writeDateParts(field, value, "learned");
     // The user's own choice: never a filler's chooser (a degree by its level, spec 050).

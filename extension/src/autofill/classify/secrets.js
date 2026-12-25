@@ -10,6 +10,14 @@
 // and typed into the next site's code box. A box's words are the signal on
 // any site; the HTML (autocomplete="one-time-code", a name like "otp", a
 // short number box under a "code" heading) catches the boxes with no words.
+//
+// 0.98.1 (spec 092): a Social Security number typed into a box a site called
+// "Identification Number" was learned as an ordinary answer. A Social
+// Security number is now refused by its own SHAPE too, whatever the box was
+// called (ssn.js: the box it sits in is a secret box, a remembered answer
+// that is one is a secret answer), and the words for an ID box are wider
+// ("Identification Number", "ID No.", "National ID", "Tax ID", "ITIN").
+import { idNumberWords, isSsnValue, strongIdWords } from "./ssn.js";
 
 // STRONG signals: a secret whatever the length or first word ("Please enter
 // the 6-digit code sent to your phone…", "What is your mother's maiden name?").
@@ -61,6 +69,8 @@ export function secretKind(text) {
   if (!t) return "";
   // A card's code is the card's, not one the site sent.
   if (STRONG_PRIVATE.test(t)) return "private";
+  // An SSN, a tax number or an ID number by name (spec 092).
+  if (strongIdWords(t) || idNumberWords(t)) return "private";
   if (STRONG_CODE.test(t)) return "code";
   if (!labelLike(t)) return "";
   if (WEAK_PRIVATE.test(t)) return "private";
@@ -87,6 +97,9 @@ export function secretField(field) {
   if (/one-time-code/i.test(h.autocomplete || "")) return "code";
   if (/current-password|new-password/i.test(h.autocomplete || "")) return "password";
   if (/\bcc-(number|csc)\b/i.test(h.autocomplete || "")) return "private";
+  // Whatever the box is called: one that HOLDS a Social Security number is
+  // private (spec 092), so nothing typed there is learned, shown or sent.
+  if (holdsSsn(field)) return "private";
   if (!TYPED.has(field.kind || "")) return "";
   const own = secretKind(field.question) || secretKind(h.placeholder);
   if (own) return own;
@@ -102,15 +115,47 @@ export function secretField(field) {
 }
 
 /**
- * A remembered answer that is a secret (by its question): never filled,
+ * A remembered answer that is a secret, by its question or (spec 092)
+ * because the answer itself is a Social Security number: never filled,
  * never offered, never sent. Keys look like "question", "site|question",
  * "essay|question" or "@kind".
- * @param {{question_key?: string, question_text?: string}} a
+ * @param {{question_key?: string, question_text?: string, answer?: *, value?: *}} a
  */
 export function secretAnswer(a) {
   if (!a) return false;
   const key = String(a.question_key || "").replace(/^[^|]*\|/, "");
-  return !!(secretKind(a.question_text) || secretKind(key));
+  if (secretKind(a.question_text) || secretKind(key)) return true;
+  const label = a.question_text || a.question || a.wording || a.label || a.fingerprint?.label;
+  return [a.answer, a.value, a.text].some((v) => isSsnValue(v, label, key));
+}
+
+/**
+ * Is this value a Social Security number (by its shape, or nine digits
+ * under an ID box's words)? What every learning, showing and sending path
+ * asks before it touches a value (spec 092).
+ */
+export const secretValue = (value, ...words) => isSsnValue(value, ...words);
+
+/** What a scanned box holds right now (its element's own value, or its inner typing box's), or "". */
+function heldValue(field) {
+  const el = field?.el;
+  if (!el) return "";
+  try {
+    if (typeof el.value === "string") return el.value;
+    if (el.isContentEditable) return String(el.textContent || "");
+    // A wrapper or a drawn box: the typing box inside it.
+    const inner = el.querySelector?.('input:not([type="hidden"]):not([type="password"]):not([type="checkbox"]):not([type="radio"]), textarea, [contenteditable="true"]');
+    if (inner) return typeof inner.value === "string" ? inner.value : String(inner.textContent || "");
+  } catch {
+    /* a detached or foreign element: nothing to read */
+  }
+  return "";
+}
+
+/** A box that holds a Social Security number right now. */
+function holdsSsn(field) {
+  const v = heldValue(field);
+  return !!v && v.length <= 20000 && isSsnValue(v, field.question, field.hints?.placeholder);
 }
 
 /** Remembered answers without any secret (read from storage, sent to the app). */
