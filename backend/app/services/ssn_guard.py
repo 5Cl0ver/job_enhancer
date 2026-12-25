@@ -498,6 +498,11 @@ NINE_OK: tuple[tuple[str, str], ...] = (
     (r"(?<![a-z])handy(?:nummer)?(?![a-z])", "handy"),
     (r"(?<![a-z])fax(?![a-z])", "fax"),
     (r"whats ?app", "whats"),
+    # "Contact number", "Emergency contact no.": a phone by another name.
+    (
+        r"(?<![a-z])contact ?(?:numbers?(?![a-z])|no(?![a-z])|num(?![a-z])|nbr(?![a-z])|#)",
+        "contact",
+    ),
     (r"(?<![a-z])zip(?: ?code)?(?![a-z])", "zip"),
     (
         r"(?<![a-z])post(?:al)? ?(?:code|leitzahl)(?![a-z])|(?<![a-z])postal(?![a-z])"

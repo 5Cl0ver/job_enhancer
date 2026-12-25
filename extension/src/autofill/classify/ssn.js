@@ -320,6 +320,8 @@ const NINE_OK = new RegExp(
     "(?<![a-z])handy(?:nummer)?(?![a-z])",
     "(?<![a-z])fax(?![a-z])",
     "whats ?app",
+    // "Contact number", "Emergency contact no.": a phone by another name.
+    "(?<![a-z])contact ?(?:numbers?(?![a-z])|no(?![a-z])|num(?![a-z])|nbr(?![a-z])|#)",
     "(?<![a-z])zip(?: ?code)?(?![a-z])",
     "(?<![a-z])post(?:al)? ?(?:code|leitzahl)(?![a-z])|(?<![a-z])postal(?![a-z])|(?<![a-z])plz(?![a-z])|c[o\u00f3]digo postal|code postal",
     "(?<![a-z])(?:salary|salario|salaire|sueldo|gehalt|wages?|compensation|income|earnings|bonus|budget|revenue|quota|pay|rate|amount)(?![a-z])",

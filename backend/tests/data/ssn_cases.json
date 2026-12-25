@@ -12746,6 +12746,12 @@
    ]
   ],
   [
+   "612345678",
+   [
+    "Emergency contact number"
+   ]
+  ],
+  [
    "123456789",
    [
     "Employer ID"
@@ -13579,12 +13585,6 @@
    "123456789",
    [
     "Certification number"
-   ]
-  ],
-  [
-   "612345678",
-   [
-    "Emergency contact number"
    ]
   ],
   [
