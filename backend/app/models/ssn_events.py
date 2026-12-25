@@ -36,6 +36,10 @@ from sqlalchemy.sql.elements import BindParameter
 
 from app.services.secret_answers import never_keep
 from app.services.ssn_guard import (
+    FP_AROUND,
+    FP_HINTS,
+    FP_NAMES,
+    FP_OWN,
     REMOVED,
     is_long_text,
     is_ssn_value,
@@ -226,12 +230,16 @@ def kept(rows: Any) -> list:
     return [r for r in rows if not ssn_removed(r)]
 
 
-def said(table: str, row: dict) -> tuple[list[Any], list[Any], list[Any]]:
-    """What a row of an answer table says was asked: (its words, the box's
-    HTML name and id, words that can only say what else the box is).
+def said(
+    table: str, row: dict
+) -> tuple[list[Any], list[Any], list[Any], list[Any], list[Any]]:
+    """What a row of an answer table says was asked: (the box's own words,
+    what its HTML calls it, the app's own name for it, what stands around
+    it, its autocomplete hint).
 
-    - a taught box: its label and placeholder are words; its name and id
-      are read by the narrower rule for names ("ssn4", "tax_id");
+    - a taught box: its label, placeholder and aria-label are its words; its
+      name, id and test id are read by the narrower rule for names ("ssn4",
+      "tax_id"); its section and its autocomplete hint can only refuse;
     - a profile answer: its old keys are words; its field key says what it
       is ("contact.phone"). A custom field's label lives in another table,
       so for those the nine-digit rule is the store's to apply
@@ -240,14 +248,17 @@ def said(table: str, row: dict) -> tuple[list[Any], list[Any], list[Any]]:
     words: list[Any] = []
     names: list[Any] = []
     kind: list[Any] = []
+    around: list[Any] = []
+    hints: list[Any] = []
     for c in ANSWER_COLUMNS[table][1]:
         v = row.get(c)
         if isinstance(v, list | tuple):
             words.extend(x for x in v if isinstance(x, str))
         elif isinstance(v, dict):
-            words += [v.get(k) for k in ("label", "placeholder") if v.get(k)]
-            names += [v.get(k) for k in ("name", "id") if v.get(k)]
-            kind += [v.get(k) for k in ("type", "autocomplete") if v.get(k)]
+            words += [v.get(k) for k in FP_OWN if v.get(k)]
+            names += [v.get(k) for k in FP_NAMES if v.get(k)]
+            around += [v.get(k) for k in FP_AROUND if v.get(k)]
+            hints += [v.get(k) for k in FP_HINTS if v.get(k)]
         elif v:
             words.append(v)
     if table == "profile_answers":
@@ -255,15 +266,22 @@ def said(table: str, row: dict) -> tuple[list[Any], list[Any], list[Any]]:
         kind.append("phone" if key.startswith("custom.") or not key else key)
     elif table == "profile_answer_history":
         kind.append("phone")
-    return words, names, kind
+    return words, names, kind, around, hints
 
 
 def row_never_keep(table: str, row: dict, value: Any) -> bool:
     """May this value of this answer row never be kept?"""
     if value is None or value == "":
         return False
-    words, names, kind = said(table, row)
-    return never_keep(value, *words, names=names or None, kind=kind or None)
+    words, names, kind, around, hints = said(table, row)
+    return never_keep(
+        value,
+        *words,
+        names=names or None,
+        kind=kind or None,
+        around=around or None,
+        hints=hints or None,
+    )
 
 
 def row_holds_ssn(
@@ -281,14 +299,16 @@ def row_holds_ssn(
     label; a catalog field's key)."""
     if value is None or value == "":
         return False
-    said_words, names, row_kind = said(table, row)
+    said_words, names, row_kind, around, _ = said(table, row)
     if kind is not None or (words and any(words)):
         row_kind = [] if table == "profile_answers" else row_kind
     return is_ssn_value(
         value,
         *said_words,
         *(w for w in (words or []) if w),
-        kind=[*row_kind, *names, *(kind or [])] or None,
+        kind=[*row_kind, *(kind or [])] or None,
+        names=names or None,
+        around=around or None,
     )
 
 
@@ -481,6 +501,34 @@ def _plain_values(values: Any) -> dict[str, Any] | None:
     return out
 
 
+def _clean_row(table: str, row: Any) -> Any:
+    """One row of a multi-row INSERT with its plain values cleaned. The SAME
+    row when nothing changed; a value that is an expression stays as it is."""
+    plain = _plain_values(row) or {}
+    out = dict(row)
+    changed = False
+    for col in list(out):
+        name = getattr(col, "key", None) or getattr(col, "name", None) or str(col)
+        if name not in plain:
+            continue
+        fixed = _clean_param(table, name, plain[name], plain)
+        if fixed is not plain[name] and fixed != plain[name]:
+            out[col] = fixed
+            changed = True
+    return out if changed else row
+
+
+def _with_rows(stmt: Any, rows: list[Any]) -> Any:
+    """``stmt`` (a multi-row INSERT) with other rows and everything else as
+    the caller wrote it."""
+    try:
+        new = stmt._generate()
+        new._multi_values = ()
+        return new.values(rows)
+    except Exception:  # noqa: BLE001 - a statement this cannot copy
+        return stmt.table.insert().values(rows)
+
+
 def _do_orm_execute(state: Any) -> Any:
     if not (state.is_insert or state.is_update):
         return None
@@ -498,13 +546,13 @@ def _do_orm_execute(state: Any) -> Any:
             changed = True
     multi = getattr(stmt, "_multi_values", None)
     if multi:
-        rows = [_plain_values(r) or {} for group in multi for r in group]
-        fixed_rows = [
-            {k: _clean_param(table, k, v, r) for k, v in r.items()} for r in rows
-        ]
-        if fixed_rows != rows:
-            # Rebuilt from the same table with the cleaned rows.
-            stmt = stmt.table.insert().values(fixed_rows)
+        rows = [r for group in multi for r in group]
+        fixed_rows = [_clean_row(table, r) for r in rows]
+        if any(f is not r for f, r in zip(fixed_rows, rows, strict=True)):
+            # The caller's own statement with only its rows swapped: the
+            # same class, the same ON CONFLICT, the same RETURNING (a
+            # résumé read into pieces skips its doubles that way).
+            stmt = _with_rows(stmt, fixed_rows)
             changed = True
     params = state.parameters
     new_params: Any = None

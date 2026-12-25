@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from app.config import settings
-from app.utils.log_scrub import no_row_detail  # noqa: F401 - used by callers too
+from app.utils.log_scrub import no_row_detail
 
 # Supavisor / PgBouncer (transaction mode) requires
 # prepared_statement_cache_size=0. Pool settings only apply to Postgres —

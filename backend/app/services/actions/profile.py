@@ -15,7 +15,7 @@ from app.models.apply import ProfileFact
 from app.profile import legacy as profile_legacy
 from app.profile import switch as profile_switch
 from app.services.actions.base import ActionIn, Ctx, action, out, parse_id
-from app.services.secret_answers import never_keep
+from app.services.secret_answers import never_keep, refusal_say
 
 MAX_FACTS = 300
 
@@ -35,7 +35,7 @@ def _never_an_ssn(answer: str, question: str | None = None) -> None:
     if never_keep(answer, question):
         raise HTTPException(
             status_code=422,
-            detail="That looks like a Social Security number. It is never kept.",
+            detail=refusal_say(answer),
         )
 
 

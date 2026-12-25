@@ -270,6 +270,12 @@ SSN_LOOSE = (
 # Nine digits standing by themselves in text (for what goes OUT: the AI, a
 # log, a report, a saved page). Never inside a link, an id or a longer run.
 SSN_BARE_NINE = r"(?<![0-9A-Za-z/=#_.%&?:-])[0-9]{9}(?![0-9A-Za-z_]|[-./,][0-9])"
+# Exactly nine digits in a row with only marks around them, never a letter
+# (a short answer only): "ID:123456789", "123456789.00". "A123456789" is an
+# ID of some other kind, and "wren.123456789" is a handle.
+SSN_GLUED_NINE = r"(?<![0-9A-Za-z._-])[0-9]{9}(?![0-9A-Za-z])"
+# A link or an e-mail address: its own digits are never read as a number.
+SSN_LINKISH = r"[/@]|www\.|\.[A-Za-z]{2,}(?![A-Za-z])"
 # Longer than this, an answer is text that MENTIONS a number (an essay, a
 # long fact): a scrub replaces the number inside it and keeps the rest.
 LONG_TEXT = 40
@@ -344,6 +350,8 @@ _NINE = re.compile(SSN_NINE, _F)
 _ZIP4 = re.compile(SSN_ZIP4, _F)
 _LOOSE = re.compile(SSN_LOOSE, _F)
 _BARE_NINE = re.compile(SSN_BARE_NINE, _F)
+_GLUED_NINE = re.compile(SSN_GLUED_NINE, _F)
+_LINKISH = re.compile(SSN_LINKISH, _F)
 # A letter typed for a digit inside a number ("l23-45-6789", "123-45-67O9").
 _LOOKALIKE = re.compile(
     r"(?<![0-9A-Za-z])(?:[0-9oOlI]{3}[-. ][0-9oOlI]{2}[-. ][0-9oOlI]{4}|[0-9oOlI]{9})"
@@ -486,50 +494,88 @@ _YES_NO = re.compile(
 _CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Za-z])(?=[0-9])")
 _JOINERS = re.compile(r"[_\-./\\|]+")
 _SPACES = re.compile(r"\s+")
-# A box that clearly asks for something else: a phone, a ZIP or postal code,
-# pay, or an employee, requisition or order style number. The only boxes
-# where nine plain digits are an ordinary answer. (app pattern, what the
-# database looks for instead: any text holding the second part.)
-NINE_OK: tuple[tuple[str, str], ...] = (
-    (r"phone", "phone"),
-    (r"(?<![a-z])tel(?:ephone|efon|efono|\u00e9fono|\u00e9phone)?(?![a-z])", "tel"),
-    (r"(?<![a-z])mobile?(?![a-z])|(?<![a-z])m[o\u00f3]vil(?![a-z])", "mobil|m.vil"),
-    (r"(?<![a-z])cell(?:ular)?(?![a-z])|(?<![a-z])celular(?![a-z])", "cel"),
-    (r"(?<![a-z])handy(?:nummer)?(?![a-z])", "handy"),
-    (r"(?<![a-z])fax(?![a-z])", "fax"),
-    (r"whats ?app", "whats"),
+# ── When nine plain digits may stay (spec 093, second round) ──────────────
+# Only the box's OWN label or question can say "this is something else", and
+# only in one of these ways:
+#
+# - it names a phone, or a ZIP or postal code (``_PHONE``, ``_ZIP``; read by
+#   the word's stem, so "Telefonnummer", "Telemóvel" and "Numéro de
+#   portable" are phones too);
+# - it names pay, and asks for no "number" (``_PAY``);
+# - an ordinary word stands RIGHT BEFORE "ID", "number", "no", "#" or "code"
+#   in one line of at most twelve words ("Employee ID", "Order number",
+#   "What is your requisition number?"). The word by itself, in a sentence
+#   or between brackets, says nothing ("Number (for payroll)", "Number
+#   required for this job").
+#
+# Never when the same words hold "social", "background check", "federal" or
+# "tax" (``_NEVER_BESIDE``), and never when they name an ID.
+#
+# A section, a legend, a group, an HTML name, an id or a test id can never
+# say it: those only ever add a reason to refuse. The one thing a name, an
+# id or an autocomplete hint may say is a whole phone or ZIP token
+# (``NAME_OK``: "phone", "tel", "zip", "postal-code"). type="tel" proves
+# nothing: many sites use it for any number box, a Social Security number's
+# included.
+_PHONE = (
+    r"phone|(?<![a-z])t[eé]l(?![a-z])|(?<![a-z])tel[eé]fo+n[a-z]*"
+    r"|(?<![a-z])telem[oó]vel|(?<![a-z])tlf(?![a-z])"
+    r"|(?<![a-z])mobil(?!it)[a-z]*|(?<![a-z])mob(?![a-z])|(?<![a-z])m[oó]vil(?![a-z])"
+    r"|(?<![a-z])cell(?:ular|ulare|phone)?(?![a-z])|(?<![a-z])celular(?![a-z])"
+    r"|(?<![a-z])handy(?:nummer)?(?![a-z])|(?<![a-z])rufnummer|(?<![a-z])portable(?![a-z])"
+    r"|(?<![a-z])puhelin[a-z]*|(?<![a-z])gsm(?![a-z])|(?<![a-z])fax(?![a-z])|whats ?app"
     # "Contact number", "Emergency contact no.": a phone by another name.
-    (
-        r"(?<![a-z])contact ?(?:numbers?(?![a-z])|no(?![a-z])|num(?![a-z])|nbr(?![a-z])|#)",
-        "contact",
-    ),
-    (r"(?<![a-z])zip(?: ?code)?(?![a-z])", "zip"),
-    (
-        r"(?<![a-z])post(?:al)? ?(?:code|leitzahl)(?![a-z])|(?<![a-z])postal(?![a-z])"
-        r"|(?<![a-z])plz(?![a-z])|c[o\u00f3]digo postal|code postal",
-        "post|plz",
-    ),
-    (
-        r"(?<![a-z])(?:salary|salario|salaire|sueldo|gehalt|wages?|compensation|"
-        r"income|earnings|bonus|budget|revenue|quota|pay|rate|amount)(?![a-z])",
-        "sala|sueldo|gehalt|wage|compensation|income|earnings|bonus|budget|"
-        "revenue|quota|pay|rate|amount",
-    ),
-    (
-        r"(?<![a-z])(?:employee|emp|employer|requisition|req|job|posting|position|"
-        r"vacancy|student|school|membership|member|order|reference|ref|application|"
-        r"badge|staff|personnel|vendor|supplier|customer|client|ticket|"
-        r"confirmation|tracking|npi|linked ?in|git ?hub|invoice|transaction|"
-        r"payroll|clock|purchase|part|serial|model|sku|extension)(?![a-z])",
-        "emp|requisition|req|job|posting|position|vacancy|student|school|member|"
-        "order|ref|application|badge|staff|personnel|vendor|supplier|customer|"
-        "client|ticket|confirmation|tracking|npi|linked|git|invoice|transaction|"
-        "payroll|clock|purchase|part|serial|model|sku|extension",
-    ),
+    r"|(?<![a-z])contact ?(?:numbers?(?![a-z])|no(?![a-z])|num(?![a-z])|nbr(?![a-z])|#)"
 )
-_NINE_OK = re.compile("|".join(p for p, _ in NINE_OK), _FI)
-# What the database lets through (never narrower than the app's list).
-PG_NINE_OK = "(" + "|".join(pg for _, pg in NINE_OK) + ")"
+_ZIP = (
+    r"(?<![a-z])zip(?: ?code)?(?![a-z])"
+    r"|(?<![a-z])post(?:al)? ?(?:code|leitzahl)(?![a-z])|(?<![a-z])postal(?![a-z])"
+    r"|(?<![a-z])plz(?![a-z])|c[oó]digo postal|code postal"
+)
+_PAY = (
+    r"(?<![a-z])(?:salary|salario|salaire|sueldo|gehalt|wages?|compensation|"
+    r"income|earnings|bonus|budget|revenue|quota|pay|rate|amount)(?![a-z])"
+)
+_ORDINARY = (
+    r"(?:employee|emp|employer|requisition|req|job|posting|position|"
+    r"vacancy|student|school|membership|member|order|reference|ref|application|"
+    r"badge|staff|personnel|vendor|supplier|customer|client|ticket|"
+    r"confirmation|tracking|npi|linked ?in|git ?hub|invoice|transaction|"
+    r"payroll|clock|purchase|part|serial|model|sku|extension)"
+)
+_PHONE_ZIP_RE = re.compile(f"{_PHONE}|{_ZIP}", _FI)
+_PAY_RE = re.compile(_PAY, _FI)
+_ORDINARY_RE = re.compile(
+    rf"(?<![a-z]){_ORDINARY}s?(?:['’]s)?"
+    rf"(?:[ ]+(?:{_ID_WORD}(?![a-z])|numbers?(?![a-z])|num(?![a-z])|nbr(?![a-z])"
+    r"|no(?![a-z])|nr(?![a-z])|code(?![a-z]))|[ ]*#)",
+    _FI,
+)
+_ASKS_A_NUMBER = re.compile(rf"{_NUMBER_WORD}|(?<![a-z])digits?(?![a-z])", _FI)
+_NEVER_BESIDE = re.compile(
+    r"(?<![a-z])(?:social|ssn|background ?checks?|federal|tax(?:es|payer)?)(?![a-z])",
+    _FI,
+)
+ORDINARY_WORDS = 12
+# From a box's HTML name, id, test id or autocomplete hint: only these whole
+# words say the box is a phone or a ZIP box.
+NAME_OK = frozenset(
+    {
+        "phone", "telephone", "tel", "mobile", "cell", "cellphone", "fax",
+        "zip", "zipcode", "postal", "postcode", "postalcode", "phonenumber",
+    }
+)  # fmt: skip
+# What the database lets through (never narrower than the app's rule: a
+# substring of every word the app accepts).
+PG_NINE_OK = (
+    "(phone|tel|t.l|tlf|mobil|mob|m.vil|cel|handy|rufnummer|portable|puhelin|gsm|fax|"
+    "whats|contact|zip|post|plz|sala|sueldo|gehalt|wage|compensation|income|"
+    "earnings|bonus|budget|revenue|quota|pay|rate|amount|emp|requisition|req|"
+    "job|posting|position|vacancy|student|school|member|order|ref|application|"
+    "badge|staff|personnel|vendor|supplier|customer|client|ticket|confirmation|"
+    "tracking|npi|linked|git|invoice|transaction|payroll|clock|purchase|part|"
+    "serial|model|sku|extension)"
+)
 
 
 def _plain(text: Any) -> str:
@@ -962,16 +1008,45 @@ def _flat(words: Iterable[Any]) -> Iterable[Any]:
             yield w
 
 
+def _says_other(t: str) -> bool:
+    """One line of a box's own words (already read by ``_label``): does it
+    clearly ask for a phone, a ZIP, pay, or an employee or order style
+    number?"""
+    if _PHONE_ZIP_RE.search(t):
+        return True
+    if _PAY_RE.search(t) and not _ASKS_A_NUMBER.search(t):
+        return True
+    return len(t.split()) <= ORDINARY_WORDS and bool(_ORDINARY_RE.search(t))
+
+
 def nine_ok_words(*words: Any) -> bool:
-    """Do the box's words clearly ask for something else that can be nine
-    digits long: a phone, a ZIP or postal code, pay, an employee,
-    requisition or order style number? Never when they also name an ID."""
+    """Do the box's OWN words clearly ask for something else that can be
+    nine digits long: a phone, a ZIP or postal code, pay, an employee,
+    requisition or order style number? Never when they also name an ID, and
+    never beside "social", "background check", "federal" or "tax"."""
     ok = False
     for w in _flat(words):
         t = _label(w)
-        if t and _NINE_OK.search(t):
+        if not t:
+            continue
+        if _NEVER_BESIDE.search(t):
+            return False
+        if _says_other(t):
             ok = True
     return ok and not id_box_words(*words)
+
+
+def names_ok(*names: Any) -> bool:
+    """Does a box's HTML name, id, test id or autocomplete hint say, as a
+    whole word, that it is a phone or a ZIP box ("phone", "home_tel",
+    "postal-code", "tel-national")? Nothing else in a name says anything
+    ("job_application[answers]", "emp_field")."""
+    for w in _flat(names):
+        if isinstance(w, str) and any(
+            tok in NAME_OK for tok in _label(w).lower().split()
+        ):
+            return True
+    return False
 
 
 def _number_text(value: int | float) -> str:
@@ -1060,19 +1135,39 @@ def _whole_is_one(text: str, ok: bool, named: bool) -> bool:
     # or with nine digits standing by themselves ("my number is 123456789").
     if _SHAPE_BARE.search(t):
         return True
-    return any(
+    if any(
         valid_ssn_digits(m.group(0)) and not _kept_by_context(t, m.start())
         for m in _BARE_NINE.finditer(t)
+    ):
+        return True
+    # ...or with nine digits glued to a mark ("ID:123456789", "#123456789",
+    # "123456789.00"). Never inside a link or an address.
+    if _LINKISH.search(t):
+        return False
+    return any(
+        valid_ssn_digits(m.group(0)) and not _kept_by_context(t, m.start())
+        for m in _GLUED_NINE.finditer(t)
     )
 
 
-def is_ssn_value(value: Any, *words: Any, kind: Any = None) -> bool:
-    """Is this answer a Social Security number? ``words``: what the box said
-    (its label, its question, its stored key, its name and id). With no
-    words at all, nine plain digits ARE one: only a box that clearly asks
+def is_ssn_value(
+    value: Any,
+    *words: Any,
+    kind: Any = None,
+    names: Any = None,
+    around: Any = None,
+) -> bool:
+    """Is this answer a Social Security number? ``words``: what the box
+    ITSELF said (its label, its question, its stored key). With no words at
+    all, nine plain digits ARE one: only a box whose own words clearly ask
     for a phone, a ZIP, pay or an order style number may hold them.
-    ``kind``: words that can only say what else the box is (a profile
-    field's own key, "contact.phone"): never read as an ID box's words."""
+
+    ``kind``: the app's OWN name for what the box is (a profile field's key,
+    "contact.phone"; a column's name): read by the same rule as a label,
+    never as an ID box's words. ``names``: the box's HTML name, id, test id
+    and autocomplete hint: they can name an ID, and can say "phone" or "zip"
+    as a whole word, nothing else. ``around``: its section, legend or group:
+    those can name an ID and can never let anything through."""
     if value is None or value == "" or isinstance(value, bool):
         return False
     texts = list(_strings(value))
@@ -1086,8 +1181,18 @@ def is_ssn_value(value: Any, *words: Any, kind: Any = None) -> bool:
             return True
         if _key_names_one(value):
             return True
-    named = id_box_words(*words)
-    ok = not named and (nine_ok_words(*words) or _kind_ok(kind))
+    named = (
+        id_box_words(*words)
+        or (around is not None and id_box_words(around))
+        or (names is not None and id_name_words(names))
+    )
+    ok = not named and (
+        nine_ok_words(*words)
+        or _kind_ok(kind)
+        or (names is not None and names_ok(names))
+    )
+    if ok and any(_NEVER_BESIDE.search(_label(w)) for w in _flat(words)):
+        ok = False
     if not isinstance(value, str | int | float):
         # A list of numbers, as the database reads it ("[1, 2, 3, ...]").
         texts.append(json.dumps(value, default=str, ensure_ascii=False))
@@ -1097,7 +1202,7 @@ def is_ssn_value(value: Any, *words: Any, kind: Any = None) -> bool:
 def _kind_ok(kind: Any) -> bool:
     if kind is None:
         return False
-    return any(_NINE_OK.search(_label(w)) for w in _flat([kind]))
+    return any(_says_other(_label(w)) for w in _flat([kind]))
 
 
 # The fields of an entry that say what was asked, and the ones that hold
@@ -1109,18 +1214,39 @@ _PAIR_LABELS = ("question_text", "question", "q", "wording", "label")
 _PAIR_VALUES = ("answer", "a", "value", "now", "val", "shown_value", "filled")
 
 
+# A taught box's fingerprint (Job Catcher's fingerprint.js): its own words,
+# what its HTML calls it, its autocomplete hint and the section it sits in.
+# A hint is only ever a reason to refuse ("cc-number", "one-time-code"): in
+# a fingerprint it is one more thing the sender says, so "tel" there never
+# lets nine digits through.
+FP_OWN = ("label", "placeholder", "aria")
+FP_NAMES = ("name", "id", "testid")
+FP_HINTS = ("autocomplete",)
+FP_AROUND = ("section",)
+
+
 def _labels_of(entry: dict, keys: tuple[str, ...]) -> list[str]:
-    """What an entry says was asked (a taught box keeps it in its
-    fingerprint)."""
+    """What an entry says was asked, in the box's own words (a taught box
+    keeps them in its fingerprint: its label, placeholder and aria-label)."""
     out = [entry[k] for k in keys if isinstance(entry.get(k), str)]
-    fp = entry.get("fingerprint")
-    if isinstance(fp, dict):
-        out += [
-            fp[k]
-            for k in ("label", "name", "id", "placeholder")
-            if isinstance(fp.get(k), str)
-        ]
+    out += _fp_of(entry, FP_OWN)
     return out
+
+
+def _fp_of(entry: dict, keys: tuple[str, ...]) -> list[str]:
+    fp = entry.get("fingerprint")
+    if not isinstance(fp, dict):
+        return []
+    return [fp[k] for k in keys if isinstance(fp.get(k), str) and fp[k]]
+
+
+def _entry_named(entry: dict, labels: list[str]) -> bool:
+    """Do an entry's words, its box's HTML names or its section name an ID?"""
+    return (
+        id_box_words(*labels)
+        or id_box_words(_fp_of(entry, FP_AROUND))
+        or id_name_words(_fp_of(entry, FP_NAMES + FP_HINTS))
+    )
 
 
 # A field NAME that says its value is an ID. Short on purpose: a name like
@@ -1161,7 +1287,7 @@ def _key_names_one(value: Any, depth: int = 0) -> bool:
         return False
     if isinstance(value, dict):
         labels = _labels_of(value, LABEL_KEYS)
-        named = id_box_words(*labels)
+        named = _entry_named(value, labels)
         for k, v in value.items():
             if isinstance(v, str | int | float) and not isinstance(v, bool):
                 plain = _number_text(v) if not isinstance(v, str) else v
@@ -1245,10 +1371,16 @@ def scrub_deep(
         return text(_as_stored(value), mark) if value is not None else value
     if isinstance(value, dict):
         labels = _labels_of(value, LABEL_KEYS)
-        named = id_box_words(*labels)
+        named = _entry_named(value, labels)
         pair = _labels_of(value, _PAIR_LABELS)
+        fp_names = _fp_of(value, FP_NAMES) or None
+        fp_around = _fp_of(value, FP_AROUND) or None
         res: dict[Any, Any] = {}
-        said_ok = bool(labels) and nine_ok_words(*labels)
+        # Its own words say a phone or an order number, or its box's HTML
+        # name says a phone or a ZIP.
+        said_ok = (bool(labels) and nine_ok_words(*labels)) or (
+            not named and bool(fp_names) and names_ok(fp_names)
+        )
         for k, v in value.items():
             key = scrub_ssn(k, mark) if isinstance(k, str) else k
             if isinstance(v, str | int | float) and not isinstance(v, bool):
@@ -1257,7 +1389,11 @@ def scrub_deep(
                 if has4 and (_key_is_id(k) or (named and k in VALUE_KEYS)):
                     res[key] = mark
                     continue
-                if pair and k in _PAIR_VALUES and is_ssn_value(v, *pair):
+                if (
+                    pair
+                    and k in _PAIR_VALUES
+                    and is_ssn_value(v, *pair, names=fp_names, around=fp_around)
+                ):
                     res[key] = mark
                     continue
                 if isinstance(v, str):
@@ -1307,7 +1443,12 @@ _INPUT_VALUE = re.compile(
     r"(<(?:input|textarea)\b[^>]{0,2000}?\svalue\s*=\s*)(\"[^\"]*\"|'[^']*'|[^\s>]+)",
     re.I,
 )
-_TAG_NAMES = re.compile(r"\s(?:name|id)\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)", re.I)
+# What a box's HTML calls it. Never its type: type="tel" proves nothing.
+_TAG_NAMES = re.compile(
+    r"\s(?:name|id|autocomplete|data-testid|data-automation-id)\s*=\s*"
+    r"(\"[^\"]*\"|'[^']*'|[^\s>]+)",
+    re.I,
+)
 
 
 def scrub_html(page: Any, mark: str = REMOVED) -> str:
@@ -1331,7 +1472,7 @@ def scrub_html(page: Any, mark: str = REMOVED) -> str:
         end = m.string.find(">", m.end())
         tag = m.string[m.start() : end if end != -1 else m.end()]
         names = [n.strip("\"'") for n in _TAG_NAMES.findall(tag)]
-        if id_name_words(names) or is_ssn_value(inner, kind=names or None):
+        if id_name_words(names) or is_ssn_value(inner, names=names or None):
             return f'{m.group(1)}"{mark}"'
         return m.group(0)
 
@@ -1433,10 +1574,21 @@ def _pg_re(pattern: str) -> str:
     return pattern.replace("\u2022", r"\u2022").replace("'", "''")
 
 
+# Text the database's fold has to walk: a character that is not plain ASCII,
+# or a control character (the only ASCII the fold changes).
+PG_NOT_PLAIN = r"[^[:ascii:]]|[\u0001-\u0008\u000b\u000c\u000e-\u001f\u007f]"
+
+
+def pg_shape(*, shape: bool = True, masked: bool = True) -> str:
+    """The shape and a masked one, as a Postgres pattern for text that is
+    already folded (what ``je_has_ssn`` looks for)."""
+    parts = [p for on, p in ((shape, SSN_SHAPE), (masked, SSN_MASKED)) if on]
+    return "|".join(f"({_pg_re(p)})" for p in parts)
+
+
 PG_FUNCTIONS = (
     "je_ssn_fold",
     "je_has_ssn",
-    "je_ssn_scrub",
     "je_ssn_answer",
     "je_ssn_json",
 )
@@ -1448,42 +1600,41 @@ def pg_functions() -> list[str]:
     them). Narrower than the app's rule on purpose: whatever the database
     refuses, the app refuses too, so a CHECK is never the first to say no.
 
+    The database only FINDS a number; it never rewrites text. Its fold reads
+    a long dash as "-" and an accented letter as a plain one, so a rewrite
+    done with it would change every such character of a note, not only the
+    number. Text is rewritten by ``scrub_ssn`` (Python), which keeps every
+    other character as it was.
+
     - ``je_ssn_fold(text)``: the fold (digits of every script, dashes,
       spaces, marks; characters that cannot be seen out);
     - ``je_has_ssn(text)``: the shape or a masked one, anywhere in it;
-    - ``je_ssn_scrub(text)``: the text with each of them replaced;
     - ``je_ssn_answer(answer, words)``: a whole ANSWER that is one: the
       above, or nine digits unless ``words`` say phone, ZIP, pay, employee;
     - ``je_ssn_json(json)``: a JSON value read as text for the above.
     """
+    # The fold, character for character as the app reads it (``_fold_table``:
+    # every digit script, every dash and mark, and every character Unicode
+    # itself says is a plain one drawn another way: circled and subscript
+    # digits, full-width letters), so the database reads a number wherever
+    # the app does.
     src, dst = [], []
-    for zero in DIGIT_ZEROS:
-        for d in range(10):
-            src.append(chr(zero + d))
-            dst.append(str(d))
-    for one in DIGIT_ONES:
-        for d in range(9):
-            src.append(chr(one + d))
-            dst.append(str(d + 1))
-    for cp, to in DIGIT_OTHER.items():
-        src.append(chr(cp))
-        dst.append(to)
-    for to, chars in FOLD_TO.items():
-        for ch in chars:
-            src.append(ch)
-            dst.append(to)
-    # Full-width ASCII (U+FF01 to U+FF5E) reads as plain ASCII.
-    for cp in range(0xFF01, 0xFF5F):
-        if chr(cp) not in src:
+    for cp, to in sorted(_fold_table().items()):
+        if to is not None:
             src.append(chr(cp))
-            dst.append(chr(cp - 0xFEE0))
+            dst.append(to)
     invisible = _pg_class(
         r for r in INVISIBLE if r != (0x00, 0x08) and r != (0xAD, 0xAD)
     )
     invisible = invisible.replace("[", r"[\u0001-\u0008", 1)
+    # Plain text (nothing but printable ASCII, tabs and line breaks) folds
+    # to itself: the long character table is only walked for text that
+    # holds something else, so reading megabytes of ordinary rows stays
+    # quick.
     fold = (
+        f"CASE WHEN t ~ '{PG_NOT_PLAIN}' THEN "
         f"translate(regexp_replace(t, '{invisible}', '', 'g'), "
-        f"{_pg_u(''.join(src))}, {_pg_u(''.join(dst))})"
+        f"{_pg_u(''.join(src))}, {_pg_u(''.join(dst))}) ELSE t END"
     )
     shape, masked = _pg_re(SSN_SHAPE), _pg_re(SSN_MASKED)
     loose, nine, zip4 = _pg_re(SSN_LOOSE), _pg_re(SSN_NINE), _pg_re(SSN_ZIP4)
@@ -1497,11 +1648,6 @@ def pg_functions() -> list[str]:
         f"je_ssn_fold(replace(t, U&'\\00AD', '')) ~ '({shape})|({masked})'"
         f" OR (position(U&'\\00AD' in t) > 0 AND je_ssn_fold(replace(t, U&'\\00AD', '-')) ~ '({shape})|({masked})')"
         ") $je$",
-        "CREATE OR REPLACE FUNCTION je_ssn_scrub(t text) RETURNS text "
-        f"{head} AS $je$ SELECT regexp_replace(je_ssn_fold("
-        "CASE WHEN je_ssn_fold(replace(t, U&'\\00AD', '')) "
-        f"~ '({shape})|({masked})' THEN replace(t, U&'\\00AD', '') ELSE replace(t, U&'\\00AD', '-') END"
-        f"), '({shape})|({masked})', '{REMOVED}', 'g') $je$",
         "CREATE OR REPLACE FUNCTION je_ssn_answer(answer text, words text) RETURNS boolean "
         f"{head} AS $je$ SELECT answer IS NOT NULL AND answer <> '' AND (je_has_ssn(answer) OR ("
         "SELECT f ~ '" + loose + "' OR f ~ '" + mask_whole + "' OR ("

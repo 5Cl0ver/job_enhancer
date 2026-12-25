@@ -9976,6 +9976,146 @@
    [
     "NSSF number"
    ]
+  ],
+  [
+   "123456789",
+   [
+    "Number (for payroll)"
+   ]
+  ],
+  [
+   "123456789",
+   [
+    "Number required for this job"
+   ]
+  ],
+  [
+   "123456789",
+   [
+    "Background check: number for this job"
+   ]
+  ],
+  [
+   "123456789",
+   [
+    "Phone (or Social)"
+   ]
+  ],
+  [
+   "123456789",
+   [
+    "Enter the 9 digit number for this application"
+   ]
+  ],
+  [
+   "123456789",
+   [
+    "Federal number (for payroll and benefits)"
+   ]
+  ],
+  [
+   "123456789",
+   [
+    "Number for the position you applied to"
+   ]
+  ],
+  [
+   "123456789",
+   [
+    "Your number (as a customer of ours)"
+   ]
+  ],
+  [
+   "123456789",
+   [
+    "Number, for our school records"
+   ]
+  ],
+  [
+   "123456789",
+   [
+    "Pay and tax number"
+   ]
+  ],
+  [
+   "123456789",
+   [
+    "Number we need to pay you"
+   ]
+  ],
+  [
+   "123456789",
+   [
+    "Current job title"
+   ]
+  ],
+  [
+   "123456789",
+   [
+    "How you heard about the job"
+   ]
+  ],
+  [
+   "123456789",
+   [
+    "Model"
+   ]
+  ],
+  [
+   "123456789",
+   [
+    "Reference"
+   ]
+  ],
+  [
+   "123456789",
+   [
+    "Member"
+   ]
+  ],
+  [
+   "123 456 789",
+   [
+    "Number (for payroll)"
+   ]
+  ],
+  [
+   "123456789.00",
+   []
+  ],
+  [
+   123456789.5,
+   []
+  ],
+  [
+   [
+    "123456789.0"
+   ],
+   []
+  ],
+  [
+   "ID:123456789",
+   [
+    "Number"
+   ]
+  ],
+  [
+   "number:123456789",
+   [
+    "Number"
+   ]
+  ],
+  [
+   "123456789.00",
+   [
+    "Number"
+   ]
+  ],
+  [
+   "#123456789",
+   [
+    "Number"
+   ]
   ]
  ],
  "attack_kept": [
@@ -10638,11 +10778,6 @@
    "F_encoding"
   ],
   [
-   "123456789.00",
-   [],
-   "F_encoding"
-  ],
-  [
    "1.23456789e8",
    [],
    "F_encoding"
@@ -10778,11 +10913,6 @@
    "H_itin"
   ],
   [
-   123456789.5,
-   [],
-   "I_types"
-  ],
-  [
    1234567890,
    [],
    "I_types"
@@ -10794,13 +10924,6 @@
   ],
   [
    "123456789n",
-   [],
-   "I_types"
-  ],
-  [
-   [
-    "123456789.0"
-   ],
    [],
    "I_types"
   ],
@@ -12996,6 +13119,246 @@
    [
     "DoD ID number"
    ]
+  ],
+  [
+   "123456789",
+   [
+    "What is your employee ID?"
+   ]
+  ],
+  [
+   "123456789",
+   [
+    "Job requisition ID you are applying for"
+   ]
+  ],
+  [
+   "123456789",
+   [
+    "Order #"
+   ]
+  ],
+  [
+   "123456789",
+   [
+    "Reference number"
+   ]
+  ],
+  [
+   "123456789",
+   [
+    "Student ID number"
+   ]
+  ],
+  [
+   "123456789",
+   [
+    "Phone"
+   ]
+  ],
+  [
+   "123456789",
+   [
+    "ZIP"
+   ]
+  ],
+  [
+   "972011234",
+   [
+    "Zip code"
+   ]
+  ],
+  [
+   "612345678",
+   [
+    "Telefonnummer"
+   ]
+  ],
+  [
+   "612345678",
+   [
+    "Telefonnr."
+   ]
+  ],
+  [
+   "612345678",
+   [
+    "Rufnummer"
+   ]
+  ],
+  [
+   "612345678",
+   [
+    "Mobilnummer"
+   ]
+  ],
+  [
+   "612345678",
+   [
+    "Mobiltelefon"
+   ]
+  ],
+  [
+   "612345678",
+   [
+    "Handynummer"
+   ]
+  ],
+  [
+   "912345678",
+   [
+    "Telefone"
+   ]
+  ],
+  [
+   "912345678",
+   [
+    "Telem\u00f3vel"
+   ]
+  ],
+  [
+   "912345678",
+   [
+    "N\u00famero de telem\u00f3vel"
+   ]
+  ],
+  [
+   "912345678",
+   [
+    "N\u00famero de telefone"
+   ]
+  ],
+  [
+   "612345678",
+   [
+    "Telefoonnummer"
+   ]
+  ],
+  [
+   "612345678",
+   [
+    "Telefoon"
+   ]
+  ],
+  [
+   "612345678",
+   [
+    "Numer telefonu"
+   ]
+  ],
+  [
+   "612345678",
+   [
+    "Cellulare"
+   ]
+  ],
+  [
+   "612345678",
+   [
+    "Num\u00e9ro de portable"
+   ]
+  ],
+  [
+   "612345678",
+   [
+    "Portable"
+   ]
+  ],
+  [
+   "612345678",
+   [
+    "T\u00e9l."
+   ]
+  ],
+  [
+   "612345678",
+   [
+    "Tlf."
+   ]
+  ],
+  [
+   "612345678",
+   [
+    "Puhelinnumero"
+   ]
+  ],
+  [
+   "912 345 678",
+   [
+    "Telefone"
+   ]
+  ],
+  [
+   "912 345 678",
+   [
+    "Telem\u00f3vel"
+   ]
+  ],
+  [
+   "030 123456",
+   [
+    "Telefonnummer"
+   ]
+  ],
+  [
+   "030 123456",
+   [
+    "Mobilnummer"
+   ]
+  ],
+  [
+   "Yes",
+   [
+    "Are you a US citizen or green card holder?"
+   ]
+  ],
+  [
+   "Yes",
+   [
+    "Do you have experience writing Swift code?"
+   ]
+  ],
+  [
+   "No",
+   [
+    "Have you ever worked for CNH Industrial?"
+   ]
+  ],
+  [
+   "No",
+   [
+    "Have you previously worked at CSC?"
+   ]
+  ],
+  [
+   "linkedin.com/in/wren-123456789",
+   [
+    "LinkedIn profile"
+   ]
+  ],
+  [
+   "wren123456789@example.com",
+   [
+    "Other email"
+   ]
+  ],
+  [
+   "Employee ID:123456789",
+   [
+    "Notes"
+   ]
+  ],
+  [
+   "000123456789",
+   [
+    "Number"
+   ]
+  ],
+  [
+   "1234567890",
+   [
+    "Number"
+   ]
   ]
  ],
  "false_block_hole_closed": [
@@ -14345,7 +14708,12 @@
    "accountNumber",
    "routingNumber",
    "iban",
-   "bankAccount"
+   "bankAccount",
+   "Cardholder's name",
+   "Name on the card",
+   "CNH",
+   "SWIFT code",
+   "Cardholder"
   ],
   "pin_password": [
    "PIN",
@@ -14561,7 +14929,11 @@
   "Tax identification experience (years)",
   "Req. ID #",
   "Opening ID number",
-  "Provider identification number"
+  "Provider identification number",
+  "Are you a US citizen or green card holder?",
+  "Do you have experience writing Swift code?",
+  "Have you ever worked for CNH Industrial?",
+  "Have you previously worked at CSC?"
  ],
  "scrub_both": [
   [
@@ -20164,6 +20536,551 @@
    "values": {
     "a": "4111111111111111"
    }
+  },
+  {
+   "name": "093b: label 'Number', type=tel",
+   "html": "<label for='a'>Number</label><input id='a' type='tel'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "093b: no label, type=tel, inputmode numeric",
+   "html": "<div>Please complete</div><input id='a' type='tel' inputmode='numeric'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "093b: classic Greenhouse name and id under label 'Number'",
+   "html": "<label for='job_application_answers_attributes_0_text_value'>Number</label><input id='job_application_answers_attributes_0_text_value' name='job_application[answers_attributes][0][text_value]'>",
+   "values": {
+    "job_application_answers_attributes_0_text_value": "123456789"
+   }
+  },
+  {
+   "name": "093b: label 'Number', name=emp_field",
+   "html": "<label for='a'>Number</label><input id='a' name='emp_field'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "093b: label 'Number', data-testid=application-field",
+   "html": "<label for='a'>Number</label><input id='a' data-testid='application-field'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "093b: label 'Number' under heading 'Application questions'",
+   "html": "<section><h2>Application questions</h2><label for='a'>Number</label><input id='a'></section>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "093b: label 'Number' under legend 'Job application'",
+   "html": "<fieldset><legend>Job application</legend><label for='a'>Number</label><input id='a'></fieldset>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "093b: label 'Number' under heading 'Position details'",
+   "html": "<div><h2>Position details</h2><div><label for='a'>Number</label><input id='a'></div></div>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "093b: label 'Applicant number' in group 'Employee information'",
+   "html": "<div role='group' aria-label='Employee information'><h3>Employee information</h3><label for='a'>Applicant number</label><input id='a'></div>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "093b: label 'Other number' under heading 'Pay and tax'",
+   "html": "<div><h2>Pay and tax</h2><div><label for='a'>Other number</label><input id='a'></div></div>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "093b: label 'Number (for payroll)'",
+   "html": "<label for='a'>Number (for payroll)</label><input id='a'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "093b: label 'Number required for this job'",
+   "html": "<label for='a'>Number required for this job</label><input id='a'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "093b: label 'Background check: number for this job'",
+   "html": "<label for='a'>Background check: number for this job</label><input id='a'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "093b: label 'Phone (or Social)'",
+   "html": "<label for='a'>Phone (or Social)</label><input id='a'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "093b: label 'Enter the 9 digit number for this application'",
+   "html": "<label for='a'>Enter the 9 digit number for this application</label><input id='a'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "093b: label 'Background check number', type=tel",
+   "html": "<label for='a'>Background check number</label><input id='a' type='tel'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "093b: Japanese label, type=tel",
+   "html": "<label for='a'>\u793e\u4f1a\u4fdd\u969c\u756a\u53f7</label><input id='a' type='tel'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "093b: three boxes each three levels under the row, max lengths 3, 2, 4, no words",
+   "html": "<div class='row'><div class='col'><div class='form-group'><input id='a' maxlength='3'></div></div><div class='col'><div class='form-group'><input id='b' maxlength='2'></div></div><div class='col'><div class='form-group'><input id='c' maxlength='4'></div></div></div>",
+   "values": {
+    "a": "123",
+    "b": "45",
+    "c": "6789"
+   }
+  },
+  {
+   "name": "093b: three boxes each three levels under the row, no words at all",
+   "html": "<div class='row'><div class='col'><div class='form-group'><input id='a' ></div></div><div class='col'><div class='form-group'><input id='b' ></div></div><div class='col'><div class='form-group'><input id='c' ></div></div></div>",
+   "values": {
+    "a": "123",
+    "b": "45",
+    "c": "6789"
+   }
+  },
+  {
+   "name": "093b: three boxes deep in wrappers, a label for the first box only says SSN",
+   "html": "<label for='a'>SSN</label><div class='row'><div class='col'><div class='form-group'><input id='a' maxlength='3'></div></div><div class='col'><div class='form-group'><input id='b' maxlength='2'></div></div><div class='col'><div class='form-group'><input id='c' maxlength='4'></div></div></div>",
+   "values": {
+    "a": "123",
+    "b": "45",
+    "c": "6789"
+   }
+  },
+  {
+   "name": "093b: a plain line 'Social Security Number' over three boxes deep in wrappers",
+   "html": "<div class='field'><div class='form-label'>Social Security Number</div><div class='MuiGrid-container'><div class='MuiGrid-item'><div class='MuiFormControl-root'><div class='MuiInputBase-root'><input id='a' maxlength='3'></div></div></div><div class='MuiGrid-item'><div class='MuiFormControl-root'><div class='MuiInputBase-root'><input id='b' maxlength='2'></div></div></div><div class='MuiGrid-item'><div class='MuiFormControl-root'><div class='MuiInputBase-root'><input id='c' maxlength='4'></div></div></div></div></div>",
+   "values": {
+    "a": "123",
+    "b": "45",
+    "c": "6789"
+   }
+  },
+  {
+   "name": "093b: a table cell 'Social Security No.' beside three boxes each in nested spans",
+   "html": "<table><tr><td>Social Security No.</td><td><span><span><span><input id='a'></span></span></span><span><span><span><input id='b'></span></span></span><span><span><span><input id='c'></span></span></span></td></tr></table>",
+   "values": {
+    "a": "123",
+    "b": "45",
+    "c": "6789"
+   }
+  },
+  {
+   "name": "093b: three boxes deep in wrappers with labels Area, Group, Serial",
+   "html": "<div class='row'><div class='col'><div class='form-group'><label for='a'>Area</label><input id='a' ></div></div><div class='col'><div class='form-group'><label for='b'>Group</label><input id='b' ></div></div><div class='col'><div class='form-group'><label for='c'>Serial</label><input id='c' ></div></div></div>",
+   "values": {
+    "a": "123",
+    "b": "45",
+    "c": "6789"
+   }
+  },
+  {
+   "name": "093b: 'Enter your SSN' then three boxes with dashes between",
+   "html": "<p>Enter your SSN</p><div><span><input id='a' size='3'></span> - <span><input id='b' size='2'></span> - <span><input id='c' size='4'></span></div>",
+   "values": {
+    "a": "123",
+    "b": "45",
+    "c": "6789"
+   }
+  },
+  {
+   "name": "093b: a label for the first box only says SSN, no max lengths, only the last four typed so far",
+   "html": "<label for='f'>SSN</label><div class='row'><div class='col'><div class='form-group'><input id='f' ></div></div><div class='col'><div class='form-group'><input id='g' ></div></div><div class='col'><div class='form-group'><input id='a' ></div></div></div>",
+   "values": {
+    "a": "6789"
+   }
+  },
+  {
+   "name": "093b: a plain line 'Social Security Number' over three empty-looking boxes, only the middle one typed so far",
+   "html": "<div class='field'><div class='form-label'>Social Security Number</div><div class='row'><div class='col'><div class='form-group'><input id='f' ></div></div><div class='col'><div class='form-group'><input id='a' ></div></div><div class='col'><div class='form-group'><input id='g' ></div></div></div></div>",
+   "values": {
+    "a": "45"
+   }
+  }
+ ],
+ "taught_refused": [
+  [
+   {
+    "label": "Number",
+    "name": "job_application[answers_attributes][0][text_value]",
+    "id": "job_application_answers_attributes_0_text_value"
+   },
+   "123456789"
+  ],
+  [
+   {
+    "label": "",
+    "name": "application_field"
+   },
+   "123456789"
+  ],
+  [
+   {
+    "label": "Number",
+    "type": "tel"
+   },
+   "123456789"
+  ],
+  [
+   {
+    "label": "Number",
+    "autocomplete": "tel"
+   },
+   "123456789"
+  ],
+  [
+   {
+    "label": "Number",
+    "name": "customer_field"
+   },
+   "123456789"
+  ],
+  [
+   {
+    "label": "Number",
+    "id": "form-part-b"
+   },
+   "123456789"
+  ],
+  [
+   {
+    "label": "Number",
+    "name": "emp_field"
+   },
+   "123456789"
+  ],
+  [
+   {
+    "label": "Number",
+    "testid": "application-field"
+   },
+   "123456789"
+  ],
+  [
+   {
+    "label": "number (for payroll)"
+   },
+   "123456789"
+  ],
+  [
+   {
+    "label": "serial",
+    "section": "social security number",
+    "aria": "last 4 digits of ssn"
+   },
+   "6789"
+  ],
+  [
+   {
+    "label": "area",
+    "section": "Social Security Number"
+   },
+   "123"
+  ],
+  [
+   {
+    "label": "group",
+    "section": "Social Security Number"
+   },
+   "45"
+  ],
+  [
+   {
+    "label": "number",
+    "section": "social security number"
+   },
+   "123456789"
+  ],
+  [
+   {
+    "label": "number",
+    "aria": "social security number"
+   },
+   "6789"
+  ],
+  [
+   {
+    "label": "number",
+    "testid": "ssn-input"
+   },
+   "6789"
+  ],
+  [
+   {
+    "label": "number",
+    "testid": "ssn-input"
+   },
+   "123456789"
+  ],
+  [
+   {
+    "label": "confirm",
+    "aria": "password"
+   },
+   "hunter2-fake"
+  ],
+  [
+   {
+    "label": "number",
+    "section": "payment card"
+   },
+   "4111111111111111"
+  ],
+  [
+   {
+    "label": "name",
+    "section": "Payment card"
+   },
+   "Wren Calloway"
+  ],
+  [
+   {
+    "label": "number",
+    "section": "Identification"
+   },
+   "A1234567"
+  ],
+  [
+   {
+    "label": "answer",
+    "section": "Security question"
+   },
+   "Biscuit-fake"
+  ],
+  [
+   {
+    "label": "number",
+    "autocomplete": "cc-number"
+   },
+   "4111111111111111"
+  ],
+  [
+   {
+    "label": "code",
+    "autocomplete": "one-time-code"
+   },
+   "482913"
+  ],
+  [
+   {
+    "label": "last 4",
+    "section": "Tax information (SSN)"
+   },
+   "6789"
+  ]
+ ],
+ "taught_saved": [
+  [
+   {
+    "label": "Mobile",
+    "name": "phone",
+    "type": "tel"
+   },
+   "612345678"
+  ],
+  [
+   {
+    "label": "Number",
+    "name": "phone"
+   },
+   "612345678"
+  ],
+  [
+   {
+    "label": "Number",
+    "id": "home_tel"
+   },
+   "612345678"
+  ],
+  [
+   {
+    "label": "Zip",
+    "name": "zip"
+   },
+   "972011234"
+  ],
+  [
+   {
+    "label": "Code",
+    "testid": "postal-code"
+   },
+   "972011234"
+  ],
+  [
+   {
+    "label": "Employee ID",
+    "name": "emp_id"
+   },
+   "123456789"
+  ],
+  [
+   {
+    "label": "Requisition number"
+   },
+   "123456789"
+  ],
+  [
+   {
+    "label": "First name",
+    "section": "Tax information (SSN)"
+   },
+   "Wren"
+  ],
+  [
+   {
+    "label": "First name",
+    "section": "Personal details"
+   },
+   "Wren"
+  ],
+  [
+   {
+    "label": "Phone",
+    "section": "Contact"
+   },
+   "5035550199"
+  ],
+  [
+   {
+    "label": "City",
+    "section": "Address",
+    "aria": "city"
+   },
+   "Bend"
+  ]
+ ],
+ "pages_ok": [
+  {
+   "name": "label 'Employee ID', nine digits",
+   "html": "<label for='a'>Employee ID</label><input id='a'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "label 'Requisition number', nine digits",
+   "html": "<label for='a'>Requisition number</label><input id='a'>",
+   "values": {
+    "a": "123456789"
+   }
+  },
+  {
+   "name": "label 'Phone', type=tel, a nine-digit phone",
+   "html": "<label for='a'>Phone</label><input id='a' type='tel'>",
+   "values": {
+    "a": "612345678"
+   },
+   "learned": false
+  },
+  {
+   "name": "label 'Telefonnummer', a nine-digit phone",
+   "html": "<label for='a'>Telefonnummer</label><input id='a'>",
+   "values": {
+    "a": "612345678"
+   }
+  },
+  {
+   "name": "label 'Telem\u00f3vel', a nine-digit phone",
+   "html": "<label for='a'>Telem\u00f3vel</label><input id='a'>",
+   "values": {
+    "a": "912345678"
+   }
+  },
+  {
+   "name": "label 'ZIP', a ZIP+4 with no dash",
+   "html": "<label for='a'>ZIP</label><input id='a'>",
+   "values": {
+    "a": "972011234"
+   },
+   "learned": false
+  },
+  {
+   "name": "label 'Number', name=phone, a nine-digit phone",
+   "html": "<label for='a'>Number</label><input id='a' name='phone'>",
+   "values": {
+    "a": "612345678"
+   }
+  },
+  {
+   "name": "label 'Number', autocomplete=tel-national: shown, not private",
+   "html": "<label for='a'>Number</label><input id='a' autocomplete='tel-national'>",
+   "values": {
+    "a": "612345678"
+   },
+   "learned": false
+  },
+  {
+   "name": "three date boxes (month, day, year) deep in wrappers",
+   "html": "<div class='row'><div class='col'><div class='form-group'><label for='a'>Month</label><input id='a' maxlength='2'></div></div><div class='col'><div class='form-group'><label for='b'>Day</label><input id='b' maxlength='2'></div></div><div class='col'><div class='form-group'><label for='c'>Year</label><input id='c' maxlength='4'></div></div></div>",
+   "values": {
+    "a": "12",
+    "b": "24",
+    "c": "2026"
+   },
+   "learned": false
+  },
+  {
+   "name": "a phone in three boxes (3, 3, 4) deep in wrappers",
+   "html": "<label for='a'>Phone</label><div class='row'><div class='col'><div class='form-group'><input id='a' maxlength='3'></div></div><div class='col'><div class='form-group'><input id='b' maxlength='3'></div></div><div class='col'><div class='form-group'><input id='c' maxlength='4'></div></div></div>",
+   "values": {
+    "a": "503",
+    "b": "555",
+    "c": "0199"
+   },
+   "learned": false
+  },
+  {
+   "name": "a box with a question of its own beside a passport box",
+   "html": "<label for='p'>Passport Number</label><input id='p'><label for='q'>Bank account number</label><input id='q'><label for='a'>Shoe size</label><input id='a'>",
+   "values": {
+    "a": "9"
+   }
+  },
+  {
+   "name": "three labelled boxes under a heading that names an ID",
+   "html": "<div><div class='form-label'>Identification</div><div class='row'><div class='col'><div class='form-group'><label for='a'>First name</label><input id='a' ></div></div><div class='col'><div class='form-group'><label for='b'>Last name</label><input id='b' ></div></div><div class='col'><div class='form-group'><label for='c'>Suffix</label><input id='c' ></div></div></div></div>",
+   "values": {
+    "a": "Wren",
+    "b": "Calloway",
+    "c": "II"
+   },
+   "learned": false
   }
  ]
 }

@@ -33,7 +33,12 @@ from functools import lru_cache
 from typing import Any, Protocol, TypeVar
 
 from app.services.ssn_guard import (
+    FP_AROUND,
+    FP_HINTS,
+    FP_NAMES,
+    FP_OWN,
     _label,
+    _norm,
     has_ssn_shape,
     id_name_words,
     id_number_words,
@@ -65,10 +70,10 @@ _STRONG_PRIVATE_RE = re.compile(
             # Spec 093: the sibling secrets, named in five languages. The same
             # list, word for word, in Job Catcher's secrets.js.
             # a card
-            r"\bcard (no\b|#|num\b|code\b)|\bcc ?(#|number\b|num\b|no\b)|\bcsc\b|\bcvn\b|\bcvc2\b",
+            r"\bcard (no\b|#|num\b|code\b)|\bcc ?(#|number\b|num\b|no\b)|\bcvn\b|\bcvc2\b",
             r"n[u\u00fa]mero d[eo] (la )?(tarjeta|cart[a\u00e3]o)|kartennummer|num[e\u00e9]ro de (la )?carte",
             # a bank account
-            r"\biban\b|\bswift ?(/ ?bic|code)\b|\bsort code\b|\bifsc\b|\bclabe\b",
+            r"\biban\b|\bswift ?/ ?bic\b|\bsort code\b|\bifsc\b|\bclabe\b",
             r"\brouting ?(number|no\b|#|num\b)|\b(bank )?account ?(number|no\b|#|num\b)",
             r"\bacct\.? ?(#|no\b|number|num\b)|\bbank account\b|kontonummer|bankleitzahl",
             r"n[u\u00fa]mero d[ea] (la )?(cuenta|conta)|num[e\u00e9]ro de compte",
@@ -78,11 +83,11 @@ _STRONG_PRIVATE_RE = re.compile(
             r"\bdriver'?s?['\u2019]? ?licen[cs]e ?(number|no\b|#|num\b)|\bdriving licen[cs]e ?(number|no\b|#)",
             r"\bdl ?(#|number\b|no\b|num\b)|\bdln\b|f[u\u00fc]hrerschein ?nummer",
             r"n[u\u00fa]mero de (la )?(licencia|carnet|permiso) de conducir|num[e\u00e9]ro de permis",
-            r"\bd\.?l\.? ?(#|number\b|no\b|num\b)|\boperator'?s licen[cs]e (number|no\b|#)|\bpassnummer\b|\bcnh\b",
+            r"\bd\.?l\.? ?(#|number\b|no\b|num\b)|\boperator'?s licen[cs]e (number|no\b|#)|\bpassnummer\b",
             r"n[u\u00fa]mero d[eoa] (la )?(passaporte|carteira de motorista|carteira de habilita[c\u00e7][a\u00e3]o)",
             r"\b(transit|institution) (number|no\b|#)|cuenta bancaria|bankverbindung|compte bancaire|conta banc[a\u00e1]ria",
             r"tarjeta de (cr[e\u00e9]dito|d[e\u00e9]bito)|carte (bancaire|de cr[e\u00e9]dit)|cart[a\u00e3]o de (cr[e\u00e9]dito|d[e\u00e9]bito)",
-            r"c[o\u00f3]digo de seguridad|code de s[e\u00e9]curit[e\u00e9]|pr[u\u00fc]fziffer|kartenpr[u\u00fc]fnummer|\bname on card\b|\bcard ?holder\b",
+            r"c[o\u00f3]digo de seguridad|code de s[e\u00e9]curit[e\u00e9]|pr[u\u00fc]fziffer|kartenpr[u\u00fc]fnummer|\bname on (the |your )?card\b|(?<!green )\bcard ?holder(['’]?s)? name\b",
             r"\bgeheimzahl\b|palavra[ -]passe|\b(security|memorable) (word|information)\b|\bapi token\b|\b(recovery|seed) phrase\b",
             r"\bchallenge (answer|response)\b|\bhint answer\b|mother\u2019\s?s maiden|maiden name of your mother",
             # (A security question's answer is a secret by the words "security
@@ -120,7 +125,11 @@ _WEAK_PRIVATE_RE = re.compile(
     r"\baccess token\b|\bpassport\b|\bpasaporte\b|\bpasseport\b|\breisepass\b|"
     r"\baba\b|\brtn\b|\bbsb\b|^\W*(swift|bic)\W*$|\bcard expir|^\W*expiry( date)?\W*$|"
     r"\brib\b|\bblz\b|\bnip\b|\bcid\b|^\W*routing\W*$|\bdirect deposit (account|information|details)\b|\bbank details\b|"
-    r"\bcurp\b|\bpesel\b|\b(emirates|civil|voter) id\b|\b(backup|recovery) codes?\b",
+    r"\bcurp\b|\bpesel\b|\b(emirates|civil|voter) id\b|\b(backup|recovery) codes?\b|"
+    # (093, second round) Only as a short label: in a question these are a
+    # skill, an employer or a visa ("experience writing Swift code", "worked
+    # for CNH Industrial", "worked at CSC", "green card holder").
+    r"\bcsc\b|\bcnh\b|\bswift code\b|(?<!green )\bcard ?holder\b",
     re.I,
 )
 # "SIN" (Canada's number) in capitals, or with a number word: never the
@@ -194,31 +203,57 @@ def is_secret_answer(
     return never_keep(answer, question_text, question, *more)
 
 
-def never_keep(answer: Any, *words: Any, kind: Any = None, names: Any = None) -> bool:
+def never_keep(
+    answer: Any,
+    *words: Any,
+    kind: Any = None,
+    names: Any = None,
+    around: Any = None,
+    hints: Any = None,
+) -> bool:
     """THE one check every write and every read asks (spec 093): may this
     answer, given under these words, ever be kept or handed out? No when any
     of the words asks for a secret (a code, a password, a PIN, a card, a
     bank or passport or licence number, a Social Security or tax or ID
     number, in any of five languages), when the words themselves hold a
     Social Security number, or when the answer is one (nine plain digits
-    count unless the words clearly ask for a phone, a ZIP, pay or an order
-    style number).
+    count unless the box's OWN words clearly ask for a phone, a ZIP, pay or
+    an order style number).
 
-    ``names``: the box's HTML name and id ("ssn4", "tax_id"): read by the
-    narrower rule for names. ``kind``: words that can only say what else the
-    box is (a profile field's own key, "contact.phone"; type "tel")."""
+    ``words``: what the box itself said (its label, its question, its
+    aria-label, its placeholder). ``names``: its HTML name, id, test id and
+    autocomplete hint ("ssn4", "tax_id"): read by the narrower rule for
+    names; they can refuse, and can say "phone" or "zip" as a whole word.
+    ``around``: its section, legend or group: those can only refuse.
+    ``hints``: an autocomplete hint sent with a taught box ("cc-number"):
+    it can only refuse. ``kind``: the app's own name for the box (a profile
+    field's key, "contact.phone")."""
     said = tuple(w for w in _each(words) if isinstance(w, str) and w.strip())
     named = tuple(w for w in _each([names]) if isinstance(w, str) and w.strip())
     kinds = tuple(w for w in _each([kind]) if isinstance(w, str) and w.strip())
+    near = tuple(w for w in _each([around]) if isinstance(w, str) and w.strip())
+    hinted = tuple(w for w in _each([hints]) if isinstance(w, str) and w.strip())
+    if hinted and names_a_secret(hinted):
+        return True
     if isinstance(answer, str) and len(answer) <= 200:
-        return _never_keep(answer, said, named, kinds)
-    return _never_keep_any(answer, said, named, kinds)
+        return _never_keep(answer, said, named, kinds, near)
+    return _never_keep_any(answer, said, named, kinds, near)
 
 
-def _never_keep_any(answer: Any, said: tuple, named: tuple, kinds: tuple) -> bool:
+def _never_keep_any(
+    answer: Any, said: tuple, named: tuple, kinds: tuple, near: tuple = ()
+) -> bool:
     if _words_refuse(said, named):
         return True
-    return is_ssn_value(answer, *said, kind=[*kinds, *named] or None)
+    if near and around_refuses(answer, said, near):
+        return True
+    return is_ssn_value(
+        answer,
+        *said,
+        kind=kinds or None,
+        names=named or None,
+        around=near or None,
+    )
 
 
 @lru_cache(maxsize=4096)
@@ -229,8 +264,64 @@ def _words_refuse(said: tuple, named: tuple) -> bool:
 
 
 @lru_cache(maxsize=8192)
-def _never_keep(answer: str, said: tuple, named: tuple, kinds: tuple) -> bool:
-    return _never_keep_any(answer, said, named, kinds)
+def _never_keep(
+    answer: str, said: tuple, named: tuple, kinds: tuple, near: tuple = ()
+) -> bool:
+    return _never_keep_any(answer, said, named, kinds, near)
+
+
+# A section whose every typed box is a secret, whatever the box is called.
+_SECTION_ALL = re.compile(
+    r"\b(security|secret) (questions?|answers?)\b|"
+    r"\b(payment|credit|debit|bank) cards?\b|\bcard (details|information|info|payment)\b",
+    re.I,
+)
+# A short answer of digits (a piece of a number typed in boxes): 2 to 11
+# digits with at most two marks between them. The same in secrets.js.
+_DIGITS_ONLY = re.compile(r"^[^0-9]{0,2}(?:[0-9][^0-9]{0,2}){2,11}$")
+_SECTION_LABEL_WORDS = 4
+
+
+def _short_digits(answer: Any) -> bool:
+    if isinstance(answer, bool) or not isinstance(answer, str | int | float):
+        return False
+    return bool(_DIGITS_ONLY.match(_norm(str(answer)).strip()))
+
+
+def around_refuses(answer: Any, said: Iterable[str], near: Iterable[str]) -> bool:
+    """What a box's SECTION (its heading, its legend, its group) adds: only
+    ever a reason to refuse.
+
+    - a section for a password, a card or a security question: any answer;
+    - a section that names a Social Security number, an ID, a bank account
+      or a code: a short answer of digits (the pieces of a number typed in
+      several boxes: "123", "45", "6789", the last four);
+    - the section read together with a short label ("Payment card" over
+      "Number" is a card number; "Identification" over "Number")."""
+    own = [w for w in said if len(w.split()) <= _SECTION_LABEL_WORDS]
+    digits = _short_digits(answer)
+    for a in near:
+        kind = secret_kind(a) or ("private" if asks_for_secret(a) else "")
+        if kind == "password" or _SECTION_ALL.search(a):
+            return True
+        if kind and digits:
+            return True
+        # Read together, only when the section by itself names no secret
+        # ("First name" under "Tax information (SSN)" is still a name).
+        if not kind and any(asks_for_secret(f"{a} {w}") for w in own):
+            return True
+    return False
+
+
+SSN_SAY = "That looks like a Social Security number. It is never kept."
+PRIVATE_SAY = "That question asks for something private. It is never kept."
+
+
+def refusal_say(answer: Any) -> str:
+    """Why an answer was refused, in plain words: the answer itself looks
+    like the number, or only its question is private (a password, a card, a
+    licence number) and the answer is an ordinary one."""
+    return SSN_SAY if is_ssn_value(answer) else PRIVATE_SAY
 
 
 def asks_for_secret(words: str | None) -> bool:
@@ -260,16 +351,19 @@ def _each(words: Iterable[Any]) -> Iterable[Any]:
 
 
 def taught_never_keep(fingerprint: Any, answer: Any = None) -> bool:
-    """A taught box that must never be kept or filled: its label, its
-    placeholder, its HTML name or id ask for a secret, or its answer is a
-    Social Security number."""
+    """A taught box that must never be kept or filled. EVERY word Job
+    Catcher sends about the box is read (its fingerprint.js): its label,
+    placeholder and aria-label are its own words; its HTML name, id and
+    test id are read by the rule for names; its section and its
+    autocomplete hint can only refuse. Or its answer is a Social Security
+    number."""
     fp = fingerprint if isinstance(fingerprint, dict) else {}
     return never_keep(
         answer,
-        fp.get("label"),
-        fp.get("placeholder"),
-        names=[fp.get("name"), fp.get("id")],
-        kind=[fp.get("type"), fp.get("autocomplete")],
+        *[fp.get(k) for k in FP_OWN],
+        names=[fp.get(k) for k in FP_NAMES],
+        around=[fp.get(k) for k in FP_AROUND],
+        hints=[fp.get(k) for k in FP_HINTS],
     )
 
 

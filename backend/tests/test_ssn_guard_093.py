@@ -421,3 +421,96 @@ def test_characters_that_cannot_be_seen_never_hide_one():
         assert g.has_ssn_shape(f"123{chr(cp)}-45-6789"), hex(cp)
     for cp in (0x1F, 0x85, 0x0B):
         assert g.is_ssn_value(f"123{chr(cp)}45{chr(cp)}6789"), hex(cp)
+
+
+# ── Second round: only a box's OWN words can let nine digits be ────────────
+
+
+def test_only_what_is_asked_for_lets_nine_digits_be():
+    """An ordinary word counts only right before ID / number / no / # / code;
+    never in a sentence, between brackets, or beside "social", "background
+    check", "federal" or "tax"."""
+    for label in (
+        "Employee ID",
+        "Order number",
+        "Requisition #",
+        "What is your employee ID?",
+        "Phone",
+        "Telefonnummer",
+        "ZIP",
+        "Desired salary",
+    ):
+        assert g.nine_ok_words(label), label
+    for label in (
+        "Number (for payroll)",
+        "Number required for this job",
+        "Background check: number for this job",
+        "Phone (or Social)",
+        "Enter the 9 digit number for this application",
+        "Employee tax number",
+        "Federal employee number",
+        "Number we need to pay you",
+        "Job",
+        "Application",
+    ):
+        assert not g.nine_ok_words(label), label
+        assert never_keep(NINE, label), label
+
+
+def test_a_name_an_id_a_section_or_a_type_can_only_ever_refuse():
+    # A whole phone or ZIP word in a name is the one thing a name may say.
+    assert not g.is_ssn_value(NINE, "Number", names=["home_phone"])
+    assert not g.is_ssn_value(NINE, "Number", names=["postal-code"])
+    for name in (
+        "job_application[answers_attributes][0][text_value]",
+        "emp_field",
+        "application-field",
+        "customer_field",
+        "form-part-b",
+        "payroll_ref",
+        "telemetry",  # "tel" is not a whole word here
+    ):
+        assert g.is_ssn_value(NINE, "Number", names=[name]), name
+        assert never_keep(NINE, "Number", names=[name]), name
+    # What stands around a box never lets anything through.
+    for section in ("Application questions", "Employee information", "Phone"):
+        assert g.is_ssn_value(NINE, "Number", around=[section]), section
+    # ...and can refuse: a short number under a section that names an ID.
+    assert never_keep("6789", "Serial", around=["Social Security Number"])
+    assert not never_keep("Wren", "First name", around=["Tax information (SSN)"])
+    # A name that says "ssn" wins over a label that says "phone".
+    assert g.is_ssn_value(NINE, "Phone", names=["ssn"])
+
+
+@pytest.mark.parametrize("fp,answer", CASES["taught_refused"])
+def test_a_taught_box_is_refused_by_every_word_job_catcher_sends(fp, answer):
+    from app.services.secret_answers import taught_never_keep
+
+    assert taught_never_keep(fp, answer)
+    # The deep scrub (what goes out, what is stored beside it) agrees.
+    out = g.scrub_deep({"fingerprint": fp, "answer": answer}, out=True)
+    if answer.isdigit() and len(answer) == 9:
+        assert out["answer"] == g.REMOVED
+
+
+@pytest.mark.parametrize("fp,answer", CASES["taught_saved"])
+def test_an_ordinary_taught_box_still_saves(fp, answer):
+    from app.services.secret_answers import taught_never_keep
+
+    assert not taught_never_keep(fp, answer)
+
+
+def test_the_database_lets_through_whatever_the_app_does():
+    """The database's list of words is a substring of every label the app
+    accepts for nine digits: a CHECK is never the first to say no."""
+    import re
+
+    pg = re.compile(g.PG_NINE_OK)
+    wrong = [
+        row
+        for row in CASES["must_save"]
+        if g.SSN_NINE
+        and re.match(g.SSN_NINE, row[0].strip())
+        and not pg.search(" ".join(row[1]).lower())
+    ]
+    assert wrong == []

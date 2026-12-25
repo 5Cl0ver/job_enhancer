@@ -50,7 +50,7 @@ from app.schemas.apply import (
 from app.services import apply_driver as driver
 from app.services import apply_runs as svc
 from app.services import master_profile
-from app.services.secret_answers import never_keep
+from app.services.secret_answers import never_keep, refusal_say
 from app.utils.rate_limit import rate_limit_key
 
 router = APIRouter()
@@ -732,7 +732,7 @@ async def edit_fact(
     if never_keep(data.answer, asked):
         raise HTTPException(
             status_code=422,
-            detail="That looks like a Social Security number. It is never kept.",
+            detail=refusal_say(data.answer),
         )
     if await switch.uses_store(db, user):  # spec 083, W12
         if await legacy.edit_fact(db, user.id, fact_id, data.answer.strip()) is None:
