@@ -54,7 +54,23 @@ export function shownValue(el) {
   // A drawn tick box or choice (085 B1: role=checkbox / switch / option, a radio not drawn as a button).
   if (drawnChoice(el)) return isOn(el) ? "Yes" : "No";
   if (el.tagName === "BUTTON" || el.isContentEditable) return (el.textContent || "").trim();
-  return String(el.value ?? "").trim();
+  const own = String(el.value ?? "").trim();
+  // 091 FR-201: a drawn list's search box (react-select: Greenhouse, Ashby)
+  // holds only what is being typed; the choice shows beside it. With nothing
+  // typed, what the box shows IS that choice, so a pick the user makes is
+  // seen as theirs (and learned) like any typed answer.
+  if (!own && el.tagName === "INPUT" && el.getAttribute?.("role") === "combobox") return drawnChoiceText(el);
+  return own;
+}
+
+/** The choice a drawn list shows beside its (empty) search box, or "". */
+function drawnChoiceText(el) {
+  const control = el.closest?.(reactSelect.box);
+  if (!control || control === el) return "";
+  const one = control.querySelector(reactSelect.chosen);
+  if (one) return (one.textContent || "").trim();
+  const many = [...control.querySelectorAll(reactSelect.many)].map((n) => (n.textContent || "").trim()).filter(Boolean);
+  return many.join(", ");
 }
 
 /** Run a write as Job Catcher's (field: the box it writes; its result is remembered). */

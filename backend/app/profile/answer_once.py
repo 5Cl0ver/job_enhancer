@@ -377,6 +377,17 @@ def _words(text: str) -> str:
     return " ".join(str(text or "").lower().split())
 
 
+_SITE_LIKE = re.compile(r"^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(?:/[\w.~-]*)?$", re.I)
+
+
+def _site_like(detail: str | None) -> str | None:
+    """091 FR-405: an answer's ``source_detail`` is shown as the site only
+    when it is one ("jobs.lever.co"), never a raw code ("resume", "users",
+    "profile_facts:…")."""
+    d = (detail or "").strip()
+    return d if d and _SITE_LIKE.match(d) else None
+
+
 def _handle(row_id: Any, cleaned: str) -> str:
     return "w" + hashlib.sha256(f"{row_id}|{cleaned}".encode()).hexdigest()[:6]
 
@@ -591,7 +602,7 @@ async def _load_past(db, user_id: uuid.UUID) -> list[Past]:
                     scope=a.scope,
                     company_key=a.company_key,
                     saved_job_id=a.saved_job_id,
-                    site=(sites[0] if sites else a.source_detail) or None,
+                    site=(sites[0] if sites else _site_like(a.source_detail)) or None,
                     answered_at=_aware(a.updated_at),
                     essay=essay,
                     offer=bool(cf is not None and cf.reuse == "offer"),
