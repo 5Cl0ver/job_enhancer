@@ -335,8 +335,8 @@ npm run score && npm run score:084                                              
 | Round | Build | Report | More | Unseen | Wrong | Pairs carry / wrong | Notes |
 |---|---|---|---|---|---|---|---|
 | First baseline | 0.98.0 | 56.7% of 60 | 75.0% of 36 | 71.8% of 71 (U1) | 0 | 51.7% / 37 | SQLite, judged from the claim; pairs figure faulty |
-| R0 (after Area S) | 0.98.0 | | | (U2) | | | the "before" numbers |
-| R1 (after A + B) | | | | | | | |
+| R0 (pairs only) | 0.98.0 | not run | not run | not run | | 62.1% of 441 / 37 wrong cards | pairs track fixed (limiter, refused calls, an account with a profile); the live "before" stays the first baseline row |
+| R1 (2026-12-24) | 0.99.0 | 78.0% of 59 | 83.3% of 36 | 82.9% of 70 (U1) | 0 | 72.3% of 441 (95% range 68.0 to 76.3) / 0 wrong | one live run, 45 of 56 sites, all repeats 81.2% of 165 (first baseline 65.9% of 170, 1 wrong). Same harness as the first baseline: SQLite stand-in server, judged partly from the claim, and U1 is the contaminated unseen set (U2 was not picked). One card tap did not fill (Turner "Desired Salary"). |
 | R2 (after C + D) | | | | | | | |
 | R3 (after E–I) | | | | | | | |
 | Prove ×3 | 0.99.0 | | | (U2 + U3) | | | spread, both typing modes |
