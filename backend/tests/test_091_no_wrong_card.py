@@ -141,3 +141,25 @@ def test_is_entry_label_table():
         "Company website",
     ):
         assert not dec.is_entry_label(t), t
+
+
+# ── FR-202: a self-ID pick typed on a form is kept (it was refused, 422) ──
+def test_self_id_pick_is_kept_as_the_users_choice():
+    from app.profile import write
+
+    assert write.coerce("selfid.gender", "self_id", "Male") == (
+        {"on": True, "choices": ["Male"]},
+        "Male",
+    )
+    assert write.coerce("selfid.race", "self_id", ["White", "Asian"])[0] == {
+        "on": True,
+        "choices": ["White", "Asian"],
+    }
+    kept = {"on": False, "choices": ["Male"]}
+    assert write.coerce("selfid.gender", "self_id", kept) == (kept, "")
+    for bad in ("", [], None, 5):
+        with pytest.raises(write.BadValue):
+            write.coerce("selfid.gender", "self_id", bad)
+    # A consent kept in the same shape is never switched on by its words.
+    with pytest.raises(write.BadValue):
+        write.coerce("consent.sms", "self_id", "No")

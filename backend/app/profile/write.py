@@ -281,6 +281,17 @@ def coerce(key: str, ftype: str, raw: Any) -> tuple[Any, str]:
             raise BadValue(key, ftype)
         return value, text
     if ftype == "self_id":
+        # 091 FR-202: the user's own pick on a form arrives as the choice's
+        # words (or a list of ticks). It is their answer: kept as
+        # ``{on: true, choices: [...]}``. (It used to be refused, 422, while
+        # the panel said "Saved": nothing was ever kept.)
+        # Only who the person is (``selfid.*``): a consent kept in this
+        # shape ("SMS: No") is never switched on by its own words.
+        if key.startswith("selfid.") and isinstance(raw, str | list | tuple):
+            choices = [c[:200] for c in _strings(raw)][:20]
+            if not choices:
+                raise BadValue(key, ftype)
+            return {"on": True, "choices": choices}, ", ".join(choices)
         if not isinstance(raw, dict):
             raise BadValue(key, ftype)
         on = bool(raw.get("on"))
@@ -837,8 +848,31 @@ async def _own_field(db, user_id: uuid.UUID, cleaned: str) -> str | None:
 
 # 090 FR-108: the work-rights fields a typed answer may settle on (the user's
 # own answer, waiting for their tap). Never pay, age, self-ID or health.
+# 090 FR-108: work rights. 091 FR-204: who the person is and their age gates
+# too. Each is the user's OWN typed or picked answer, kept on its catalog
+# field (so every site's wording of the question finds it), unconfirmed until
+# their "Save for next time?" tap, never sent to the AI. Not here on purpose:
+# a criminal record, a birth date, a consent.
 SETTLE_SENSITIVE = frozenset(
-    {"auth.authorized", "auth.sponsorship", "auth.citizen", "auth.citizenship_country"}
+    {
+        "auth.authorized",
+        "auth.sponsorship",
+        "auth.citizen",
+        "auth.citizenship_country",
+        "auth.status",
+        "auth.visa_type",
+        "auth.clearance",
+        "auth.clearance_eligible",
+        "auth.government_employee",
+        "selfid.gender",
+        "selfid.pronouns",
+        "selfid.race",
+        "selfid.hispanic",
+        "selfid.veteran",
+        "selfid.disability",
+        "age.over_18",
+        "age.over_21",
+    }
 )
 
 

@@ -165,6 +165,9 @@ def value_for(q: dict) -> str:
 
 def same_value(a: str, b) -> bool:
     flat = lambda s: re.sub(r"[^a-z0-9]+", "", str(s).lower())  # noqa: E731
+    # A self-ID answer is kept as {on, choices}: its choices are the answer.
+    if isinstance(b, dict) and isinstance(b.get("choices"), list):
+        b = b["choices"] if b.get("on", True) else []
     vals = b if isinstance(b, list) else [b]
     yes = {"yes": {"yes", "true", "y"}, "no": {"no", "false", "n"}}
     fa = flat(a)
@@ -207,6 +210,10 @@ async def play(client: AsyncClient, pair: dict, n: int) -> dict:
     m = ((await call(client, "/v1/profile/resolve", {"questions": [q], "ai": False})).get("matches") or [{}])[0]
     if m.get("decision") in {"fill", "check"} and m.get("answer"):
         got, val, how = "fill", (m["answer"] or {}).get("value"), f"resolve:{m.get('decision')}:{m.get('field_key')}"
+        # The app says the box asks the opposite ("under 18?" of "18 or
+        # older"): Job Catcher writes the opposite, as the page does.
+        if m.get("transform") == "negate" and isinstance(val, bool):
+            val, how = (not val), how + ":negate"
     if got == "none":
         bx = next((x for x in (await call(client, "/v1/answers/answer-once", {"boxes": [box]})).get("boxes") or [] if x.get("box") == "q"), {})
         if bx.get("decision") in {"fill", "card"}:
@@ -221,7 +228,9 @@ async def play(client: AsyncClient, pair: dict, n: int) -> dict:
         out["outcome"] = "own_profile"
     elif pair["same"]:
         out["outcome"] = ("fill" if got == "fill" else "card") if carried_right else ("wrong_value" if got != "none" else "missed")
-    elif own:
+    elif own or (how.endswith(":negate") and not carried_right):
+        # The account's own profile, or the opposite question answered with
+        # the opposite (right, and not a carry of A's value).
         out["outcome"] = "clean"  # B filled from the account's own profile, not with A's answer
     else:
         out["outcome"] = "clean" if got == "none" else ("wrong_fill" if got == "fill" else "wrong_card")
