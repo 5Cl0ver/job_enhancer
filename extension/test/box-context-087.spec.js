@@ -47,3 +47,29 @@ describe("boxContext (087 T209)", () => {
     expect(row.ctx).toMatchObject({ autocomplete: "country", dial: true, neighbours: ["Phone"], repeatable: false });
   });
 });
+
+// ── 091 FR-103: a résumé entry's own boxes never go to answer once ─────────
+import { entryLabel, inEntry } from "../src/autofill/boxContext.js";
+
+describe("091: résumé entry boxes", () => {
+  it("knows an entry's own labels, and a question about the person is not one", () => {
+    for (const t of ["Title", "Job title", "Job Title*", "Position", "Role", "Position/Title", "Company", "Company name", "Employer", "Present", "Start", "Start date", "To", "Description", "Experience", "School", "Degree", "I currently work here"]) expect(entryLabel(t), t).toBe(true);
+    for (const t of ["Current company", "Desired salary", "Location", "Company website", "Why this role?", "How did you hear about this position?"]) expect(entryLabel(t), t).toBe(false);
+  });
+
+  it("a Title under an un-numbered Experience heading is the entry's (SBT Global's card)", () => {
+    expect(inEntry("Title", "Experience", [])).toBe(true);
+    expect(boxContext({ question: "Title", hints: { section: "Experience" } }).repeatable).toBe(true);
+    expect(boxContext({ question: "Position", hints: { section: "Work history" } }).repeatable).toBe(true);
+  });
+
+  it("with no heading, a neighbour that is an entry label says so", () => {
+    expect(boxContext({ question: "Title", hints: {} }, { neighbours: ["Company", "Start date"] }).repeatable).toBe(true);
+    expect(boxContext({ question: "Start date", hints: {} }, { neighbours: ["Email", "Phone"] }).repeatable).toBe(false);
+  });
+
+  it("a question about the person under Experience still goes", () => {
+    expect(boxContext({ question: "How many years of IT support experience do you have?", hints: { section: "Experience" } }).repeatable).toBe(false);
+    expect(boxContext({ question: "Current company", hints: { section: "Experience" } }).repeatable).toBe(false);
+  });
+});

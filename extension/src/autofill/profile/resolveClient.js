@@ -30,10 +30,10 @@
 // own fields, or null) and `matchLayer` for the fill record (data-model
 // 1.2). Never a value, a label or the question in either. `matchField` (the
 // full key) and `transform` stay on the page, for what it learns (save.js).
-import { gate } from "../classify/precedence.js";
+import { carryOn, gate } from "../classify/precedence.js";
 import { KEPT_EMPTY, asksForSeveral, fieldGuard, profileKeyFor } from "../classify/profileKeys.js";
 import { isCompoundQuestion } from "../classify/learnMeaning.js";
-import { isCoverLetterText, isCoverLetterUpload, isResumeText, isResumeUpload } from "../resolve.js";
+import { heardCard, isCoverLetterText, isCoverLetterUpload, isResumeText, isResumeUpload } from "../resolve.js";
 import { matchLocal } from "./match.js";
 import { CUSTOM_PREFIX, fieldOf, readIndex } from "./matchIndex.js";
 import { profileDecision, valueFor } from "./values.js";
@@ -57,23 +57,30 @@ export function legacyContradicts(legacyKey, matchLegacyKey) {
 }
 
 /** Today's profile key for a box, or null (never throws: a box mid-redraw has none). */
-// The matcher's layers that come from the user's own earlier answer to a
-// wording (090 FR-101): a fill from them says where it was answered.
-const OWN_LAYERS = new Set(["user_wording", "catalog_example", "pattern", "shared_wording"]);
+// 090 FR-101, 091 FR-401: every matcher fill says where its answer came
+// from. An answer the user typed on another site: "Your answer on <site>"
+// (whatever rule read this box: the answer's own source says whose it is).
+// Anything else: the profile, with how it got there ("Profile, from your
+// résumé", "Profile, from your old profile"), never the bare word alone.
 const OWN_SOURCES = new Set(["you", "form"]);
+const PROFILE_SOURCES = new Set(["you", "form", "resume", "import", "account", "claude", "derived", "restore"]);
 
 /**
- * "Your answer on <site>" (090 FR-101): a matcher fill from an answer the
- * user typed on another site. Null: the profile's own (no site to name).
  * @param {{layer?: string|null, sites_seen?: string[], answer?: {source?: string, updated_at?: string}|null}} m
  * @param {string} here this page's host
+ * @returns {{kind: "your_answer", site: string, answered_at?: string} | {kind: "profile", detail: string} | null}
  */
 export function matchOrigin(m, here = "") {
-  if (!m || !OWN_LAYERS.has(String(m.layer || "")) || !OWN_SOURCES.has(String(m.answer?.source || ""))) return null;
-  const host = String(here || "").toLowerCase().replace(/^www\./, "");
-  const site = (Array.isArray(m.sites_seen) ? m.sites_seen : []).map((s) => String(s || "").toLowerCase().replace(/^www\./, "")).find((s) => s && s !== host);
-  if (!site) return null;
-  return { kind: "your_answer", site: site.slice(0, 120), ...(m.answer?.updated_at ? { answered_at: String(m.answer.updated_at).slice(0, 40) } : {}) };
+  const source = String(m?.answer?.source || "");
+  if (!m || !PROFILE_SOURCES.has(source)) return null;
+  // A box read by its own autocomplete token (a name, an email) is who the
+  // person is: the profile's, wherever it was first typed.
+  if (OWN_SOURCES.has(source) && String(m.layer || "") !== "attribute") {
+    const host = String(here || "").toLowerCase().replace(/^www\./, "");
+    const site = (Array.isArray(m.sites_seen) ? m.sites_seen : []).map((s) => String(s || "").toLowerCase().replace(/^www\./, "")).find((s) => s && s !== host && s.split("/")[0] !== host);
+    if (site) return { kind: "your_answer", site: site.slice(0, 120), ...(m.answer?.updated_at ? { answered_at: String(m.answer.updated_at).slice(0, 40) } : {}) };
+  }
+  return { kind: "profile", detail: source };
 }
 
 export function legacyKeyOf(field) {
@@ -82,6 +89,14 @@ export function legacyKeyOf(field) {
   } catch {
     return null;
   }
+}
+
+const HOW_HEARD_FIELD = "app.how_heard";
+
+/** A kept answer's words (its text, else a plain string value), or "". */
+function heardText(answer) {
+  const v = answer?.value_text ?? answer?.value;
+  return typeof v === "string" ? v.trim().slice(0, 200) : "";
 }
 
 /** Today's link keys: a profile link, one per site. */
@@ -224,11 +239,15 @@ export function createResolveClient({ send, index, site = "", system = "", compa
    * says that field's opposite: `negate`, so what the user types there is
    * saved the right way round (save.js).
    */
-  function legacyLayer(legacy) {
+  function legacyLayer(legacy, copy = null) {
     const d = legacy();
     if (!d) return d;
     const hit = d.key && byLegacy.has(d.key) ? byLegacy.get(d.key) : null;
-    return { ...d, fieldKey: recordKey(hit?.key || null), matchField: hit?.key || null, matchLayer: "legacy", transform: hit?.negate ? "negate" : null };
+    // (091 climb 2) A fill from the profile says how the answer got there
+    // ("Profile, from your résumé"), as a matched fill does: never the bare word.
+    const entry = hit && !d.skip && d.source === "profile" && !d.origin ? copy?.fields?.[hit.key] : null;
+    const origin = entry && entry.value != null ? matchOrigin({ layer: "legacy", sites_seen: [], answer: entry }, site) : null;
+    return { ...d, fieldKey: recordKey(hit?.key || null), matchField: hit?.key || null, matchLayer: "legacy", transform: hit?.negate ? "negate" : null, ...(origin ? { origin } : {}) };
   }
 
   /**
@@ -267,7 +286,7 @@ export function createResolveClient({ send, index, site = "", system = "", compa
       if (!asking.has(field.id)) late.set(field.id, field);
       return PENDING;
     }
-    if (k.failed) return legacyLayer(legacy);
+    if (k.failed) return legacyLayer(legacy, copy);
     const m = k.match;
     const key = typeof m.field_key === "string" ? m.field_key : null;
     const info = key && ready ? fieldOf(ready, key) : null;
@@ -294,7 +313,7 @@ export function createResolveClient({ send, index, site = "", system = "", compa
         // as today, an answer from memory only offered on its card, and a
         // card with the user's earlier answer kept as it is. Never more than
         // today's path would do.
-        const l = legacyLayer(legacy);
+        const l = legacyLayer(legacy, copy);
         if (l && !l.skip && l.source === "profile") return l;
         if (l && !l.skip && typeof l.values?.[0] === "string") {
           return { skip: "unknown", ...(l.key ? { key: l.key } : {}), offer: l.values[0], fieldKey: l.fieldKey, matchField: l.matchField, matchLayer: l.matchLayer, transform: l.transform };
@@ -303,6 +322,15 @@ export function createResolveClient({ send, index, site = "", system = "", compa
         return { skip: "new_question", ...tag, fieldKey: null, matchField: null };
       }
       case "ask": {
+        // (091 climb 2) Today's path reads the box as the very field the
+        // matcher puts first, and fills it from the profile: two readers
+        // agree, so it is filled as today — never "Which is this?" with a
+        // far-off runner-up (seen live: a disability question asked beside
+        // "How you heard about the job").
+        const agreed = legacyLayer(legacy, copy);
+        // (A self-ID list is the same field on both paths: `sensitive_gender` is `selfid.gender`.)
+        const sameField = agreed && key && (agreed.matchField === key || (/^selfid\./.test(key) && agreed.key === `sensitive_${key.slice(7)}`));
+        if (agreed && !agreed.skip && sameField && (agreed.source === "profile" || agreed.sensitive === true)) return agreed;
         const choices = [key, m.runner_up]
           .filter((x, i, all) => typeof x === "string" && x && all.indexOf(x) === i)
           .map((x) => ({ field_key: x, label: String(fieldOf(ready, x)?.label || x).slice(0, 120) }));
@@ -312,11 +340,24 @@ export function createResolveClient({ send, index, site = "", system = "", compa
       case "check": {
         // A field this index doesn't describe can't be formatted, and a box
         // today's guard keeps for the user is never filled by a match: today's path.
-        if (!info || kept(field, info)) return legacyLayer(legacy);
+        if (!info || kept(field, info)) return legacyLayer(legacy, copy);
         // Today's reading names a key the profile keeps empty, or another
         // name (085-E round 2: "Name Pronunciation" linked to the full name):
         // today's path, never the match.
-        if (legacyContradicts(legacyKeyOf(field), info.legacy_key || null)) return legacyLayer(legacy);
+        if (legacyContradicts(legacyKeyOf(field), info.legacy_key || null)) return legacyLayer(legacy, copy);
+        // 091 FR-304: "How did you hear about us?" in any wording. Today's
+        // path answers first (where THIS job was found, the profile's usual
+        // answer to check, an earlier answer to offer). When it has nothing
+        // to show, the matcher's answer (the user's own, from another site)
+        // is offered on a card: one tap, never a fill, never a bare
+        // "isn't known here" with nothing to press.
+        if (key === HOW_HEARD_FIELD && carryOn(copy)) {
+          const l = legacyLayer(legacy, copy);
+          if (l && (!l.skip || l.hint || l.offer)) return l;
+          const said = heardText(m.answer || copy?.fields?.[key] || null);
+          if (said) return { ...heardCard(field, said, copy || {}), ...tag };
+          if (l) return l;
+        }
         const d = valueDecision(field, copy, m, info, m.answer || null);
         // No answer in the profile is no safety reason: today's path may have
         // worked one out itself (the first name as the preferred name, a
@@ -326,8 +367,13 @@ export function createResolveClient({ send, index, site = "", system = "", compa
         // waiting for confirmation (`confirm_sensitive`) or the sponsorship
         // note never comes here.
         if (d.skip === "no_answer" && !d.note) {
-          const l = legacyLayer(legacy);
+          const l = legacyLayer(legacy, copy);
           if (l && !l.skip) return l;
+          // (091 climb 2) Today's path has a one-tap card for it (the
+          // résumé's years as one of this list's ranges, an earlier answer to
+          // the same question): the card, never a bare "no answer".
+          // Only the résumé's years: no other offer of today's path rides in here.
+          if (l && l.skip && l.key === "years_experience" && typeof l.offer === "string" && l.offer) return l;
         }
         // Where the user answered it (090 FR-101): "Your answer on <site>" in Review.
         const origin = d.skip ? null : matchOrigin({ ...m, answer: m.answer || copy?.fields?.[key] || null }, site);
@@ -335,7 +381,7 @@ export function createResolveClient({ send, index, site = "", system = "", compa
       }
       default:
         // `fallback`, and anything this Job Catcher doesn't know: today's path.
-        return legacyLayer(legacy);
+        return legacyLayer(legacy, copy);
     }
   }
 

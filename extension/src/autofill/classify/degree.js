@@ -51,6 +51,8 @@ const DEGREE_WORDS = new Set([
   "doctorate", "doctoral", "doctor", "degree", "of", "s", "the", "or", "equivalent",
   "high", "school", "diploma", "secondary", "science", "sciences", "arts", "applied", "fine",
   "business", "administration", "engineering", "education", "philosophy", "medical", "juris",
+  // 091 FR-802: "College - Associates", "University - Bachelors" (BambooHR).
+  "college", "university",
 ]);
 
 // The kind after "of" ("Bachelor of Science", "Master of Business Administration").

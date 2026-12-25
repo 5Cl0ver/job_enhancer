@@ -6,7 +6,7 @@
 // secrets and sensitive answers are never kept; a new job starts afresh while
 // a Workday host hop with the same job keeps the record. Invented people only.
 import { describe, expect, it } from "vitest";
-import { IDLE_MS, SECRET_MASK, SENSITIVE_MASK, createReviewLog, keyFor, logBox, reviewKey, reviewTabKey } from "../src/background/reviewLog.js";
+import { IDLE_MS, SECRET_MASK, SENSITIVE_MASK, anotherApplication, createReviewLog, keyFor, logBox, postingOf, reviewKey, reviewTabKey } from "../src/background/reviewLog.js";
 import { hiddenFrameCount, reviewBoxes } from "../src/autofill/reviewSnap.js";
 import { chipFor, cleanOrigin, originOf, reviewCounts, reviewRows } from "../panel/src/lib/sources.ts";
 import { seenForPage } from "../panel/src/lib/aiSeen.ts";
@@ -98,7 +98,7 @@ describe("the review log: every box of every page (086 C)", () => {
 describe("where each answer came from (086 C)", () => {
   it("a given origin maps to its chip", () => {
     expect(chipFor({ kind: "profile" })).toBe("Your profile");
-    expect(chipFor({ kind: "your_answer", site: "jobs.lever.co", answered_at: "2026-12-03T10:00:00Z" })).toBe("Your answer on jobs.lever.co (Dec 3, 2026)");
+    expect(chipFor({ kind: "your_answer", site: "jobs.lever.co", answered_at: "2026-12-03T10:00:00Z" })).toBe("Your answer on Lever (Dec 3, 2026)");
     expect(chipFor({ kind: "ai_guess" })).toBe("AI guess");
     expect(chipFor({ kind: "ai_draft" })).toBe("AI draft");
     expect(chipFor({ kind: "ai_draft_edited" })).toBe("AI draft, edited");
@@ -120,7 +120,7 @@ describe("where each answer came from (086 C)", () => {
     const [shift, pt] = PAGE2.map((b) => logBox(b, 0));
     expect(chipFor(shift.origin)).toBe("AI guess");
     expect(shift.sure).toBe(false);
-    expect(chipFor(pt.origin)).toBe("Your answer on jobs.lever.co (Dec 3, 2026)");
+    expect(chipFor(pt.origin)).toBe("Your answer on Lever (Dec 3, 2026)");
   });
 
   it("typed or changed values are the user's; a required empty box is left for the user; an optional empty one isn't listed", () => {
@@ -212,6 +212,62 @@ describe("one record per application (086 C)", () => {
     tick(IDLE_MS + 1);
     expect(await log.forTab(7)).toBeNull();
     expect((await log.note(7, { url: "https://apply.workable.com/fernbrook/j/1", step: "Two", boxes: PAGE1 })).pages).toHaveLength(1);
+  });
+
+  // ── 091 FR-701: a review belongs to one application ───────────────────
+  const GH_A = "https://job-boards.greenhouse.io/northwind/jobs/5386949008";
+  const GH_B = "https://job-boards.greenhouse.io/harborline/jobs/8986901002";
+
+  it("two companies on one shared host with no job are two applications (Chime listed Anthropic's questions)", async () => {
+    const { log } = logWith();
+    await log.note(7, { url: GH_A, step: "", title: "Job Application for IT Support Engineer at Northwind", boxes: PAGE2 });
+    const rec = await log.note(7, { url: GH_B, step: "", boxes: PAGE1 });
+    expect(rec.pages).toHaveLength(1);
+    expect(JSON.stringify(rec)).not.toContain("Northwind");
+    expect(keyFor({ url: GH_A })).not.toBe(keyFor({ url: GH_B }));
+  });
+
+  it("the same saved job picked on another posting starts the review afresh", async () => {
+    const { log } = logWith();
+    await log.note(7, { savedJobId: "job-1", url: GH_A, step: "", boxes: PAGE2 });
+    const rec = await log.note(7, { savedJobId: "job-1", url: GH_B, step: "", boxes: PAGE1 });
+    expect(rec.pages).toHaveLength(1);
+    expect(rec.pages[0].boxes.map((b) => b.id)).toEqual(["first", "email", "cv"]);
+  });
+
+  it("the tab moved to another application before anything was filled there: no record is shown", async () => {
+    const { log } = logWith();
+    await log.note(7, { url: GH_A, step: "", boxes: PAGE2 });
+    expect(await log.forTab(7, GH_A)).not.toBeNull();
+    expect(await log.forTab(7, GH_B)).toBeNull();
+    await log.note(8, { savedJobId: "job-1", url: GH_A, step: "", boxes: PAGE2 });
+    expect(await log.forTab(8, GH_B)).toBeNull();
+    // A step of the same application (no posting id of its own) still shows it.
+    expect(await log.forTab(8, WD2)).not.toBeNull();
+  });
+
+  it("two jobs on one host no rule knows (091 Prove 3, a live payroll system's shared host): two applications", () => {
+    const A = "https://recruiting.payhost.example/Recruiting/Jobs/Apply/4692142";
+    const B = "https://recruiting.payhost.example/Recruiting/jobs/Apply/4693125";
+    const recA = { key: keyFor({ url: A }), site: "recruiting.payhost.example", posting: postingOf(A), pages: [] };
+    expect(postingOf(A)).not.toBe("");
+    expect(keyFor({ url: A })).not.toBe(keyFor({ url: B }));
+    expect(anotherApplication(recA, B)).toBe(true);
+    // The same job's own pages (its posting, its form, a later step) stay one application.
+    expect(anotherApplication(recA, "https://recruiting.payhost.example/Recruiting/Jobs/Details/4692142")).toBe(false);
+    expect(anotherApplication(recA, "https://recruiting.payhost.example/Recruiting/Jobs/Apply/4692142/step/2")).toBe(false);
+    expect(anotherApplication(recA, "https://recruiting.payhost.example/Recruiting/Jobs/Thanks")).toBe(false);
+    // An id in the address's query names the job too; a page number never does.
+    expect(anotherApplication({ key: "host:careers.example", site: "careers.example", posting: postingOf("https://careers.example/apply?jobId=880123") }, "https://careers.example/apply?jobId=880456")).toBe(true);
+    expect(anotherApplication({ key: "host:careers.example", site: "careers.example", posting: postingOf("https://careers.example/apply/880123?page=1") }, "https://careers.example/apply/880123?page=2")).toBe(false);
+    expect(postingOf("https://careers.example/apply/step/2")).toBe("");
+  });
+  it("anotherApplication: another posting, or another site with no job", () => {
+    expect(anotherApplication({ key: "job:1", site: "job-boards.greenhouse.io/northwind", posting: "greenhouse:5386949008" }, GH_B)).toBe(true);
+    expect(anotherApplication({ key: "job:1", site: "fernbrook.wd5.myworkdayjobs.com", posting: "" }, WD2)).toBe(false);
+    expect(anotherApplication({ key: "host:jobs.lever.co/kelso", site: "jobs.lever.co/kelso", posting: "" }, "https://jobs.lever.co/marlow/x/apply")).toBe(true);
+    expect(anotherApplication({ key: "host:jobs.lever.co/kelso", site: "jobs.lever.co/kelso", posting: "" }, "https://jobs.lever.co/kelso/x/apply/thanks")).toBe(false);
+    expect(anotherApplication({ key: "job:1", pages: [] }, GH_A)).toBe(false); // a record kept before 0.99.0
   });
 
   it("signing out clears every record", async () => {

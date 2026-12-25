@@ -54,7 +54,23 @@ export function shownValue(el) {
   // A drawn tick box or choice (085 B1: role=checkbox / switch / option, a radio not drawn as a button).
   if (drawnChoice(el)) return isOn(el) ? "Yes" : "No";
   if (el.tagName === "BUTTON" || el.isContentEditable) return (el.textContent || "").trim();
-  return String(el.value ?? "").trim();
+  const own = String(el.value ?? "").trim();
+  // 091 FR-201: a drawn list's search box (react-select: Greenhouse, Ashby)
+  // holds only what is being typed; the choice shows beside it. With nothing
+  // typed, what the box shows IS that choice, so a pick the user makes is
+  // seen as theirs (and learned) like any typed answer.
+  if (!own && el.tagName === "INPUT" && el.getAttribute?.("role") === "combobox") return drawnChoiceText(el);
+  return own;
+}
+
+/** The choice a drawn list shows beside its (empty) search box, or "". */
+function drawnChoiceText(el) {
+  const control = el.closest?.(reactSelect.box);
+  if (!control || control === el) return "";
+  const one = control.querySelector(reactSelect.chosen);
+  if (one) return (one.textContent || "").trim();
+  const many = [...control.querySelectorAll(reactSelect.many)].map((n) => (n.textContent || "").trim()).filter(Boolean);
+  return many.join(", ");
 }
 
 /** Run a write as Job Catcher's (field: the box it writes; its result is remembered). */
@@ -115,7 +131,10 @@ export function setNativeValue(el, value, { blur = true } = {}) {
 
 /** A real-looking click: pointer + mouse down/up, then click. */
 export function pointerClick(el) {
-  const opts = { button: 0 };
+  // `detail: 1` is one real click. A list that opens only for a counted
+  // click (BambooHR's State list checks `event.detail >= 1`, 091 FR-801)
+  // ignored the old `detail: 0`, which is what a keyboard "click" sends.
+  const opts = { button: 0, detail: 1 };
   const P = win(el).PointerEvent ? "PointerEvent" : "MouseEvent";
   fire(el, P, "pointerdown", opts);
   fire(el, "MouseEvent", "mousedown", opts);
@@ -180,6 +199,16 @@ export const same = (actual, wanted) => {
 const tidy = (s) => String(s ?? "").replace(/[\s\u00a0]+/g, " ").trim();
 
 const PHONE_LIKE = /^[\d\s()+.-]+$/;
+// A box that asks for a phone number: by its autocomplete, its name or its label.
+const PHONE_WORD = /\b(?:phone|mobile|cell(?:ular)?|tel(?:ephone)?)\b/i;
+// (Read in the question only: a placeholder's "Type here" says nothing.)
+const NOT_PHONE_WORD = /\b(?:ext(?:ension)?|bill|allowance|stipend|reimburse\w*)\b/i;
+function phoneBox(field) {
+  const el = field?.el;
+  if (/^tel/i.test(String(el?.getAttribute?.("autocomplete") || "").trim().split(/\s+/).pop() || "")) return true;
+  const says = [field?.question, field?.label, el?.getAttribute?.("name"), el?.id, el?.getAttribute?.("aria-label"), el?.getAttribute?.("placeholder")].map((t) => String(t || "").replace(/[_-]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2")).join(" | ");
+  return PHONE_WORD.test(says) && !NOT_PHONE_WORD.test(String(field?.question || ""));
+}
 /** The same phone number in the site's own layout: "(555) 010-4477" for "555-010-4477". */
 export function samePhoneDigits(actual, wanted) {
   if (!PHONE_LIKE.test(tidy(wanted)) || !PHONE_LIKE.test(tidy(actual))) return false;
@@ -347,7 +376,13 @@ function writeText(field, [value]) {
     // What the box held before: put back when the answer doesn't stick (085 E W5).
     const before = el.value ?? "";
     // Respect a field's max length (a phone box that takes 10 digits...).
-    const v = cutTo(value, field.hints?.maxLength || 0);
+    // A numbers-only box drops a phone's brackets, spaces and dashes, and
+    // with them most of the number (091): it gets the digits alone.
+    // Only a box that asks for a phone (091 review): a pay "75000.00", a
+    // range "50000-60000" or a ZIP+4 in a numbers-only box is never run
+    // together into another number.
+    const digitsOnly = el.type === "number" && phoneBox(field) && PHONE_LIKE.test(tidy(value)) && digits(value).length >= 7;
+    const v = cutTo(digitsOnly ? digits(value) : value, field.hints?.maxLength || 0);
     setNativeValue(el, v);
     // A page that drops a value set by script and keeps only typing (ADP's
     // sign-up and Personal Information boxes, spec 054: "The page didn't
@@ -386,6 +421,10 @@ export function garbledPhone(actual, wanted) {
   // another country): the same digits, but a code now in front that the
   // answer never had.
   if (a === w && w.length <= 10 && /^\s*\+/.test(String(actual ?? "")) && !/^\s*\+/.test(String(wanted ?? ""))) return true;
+  // Part of the number (091, a fresh live page: a numbers-only box kept
+  // "142" of "(503) 555-0142"): never the number. The same number without
+  // the +1 the answer wrote in front still is.
+  if (w.length >= 10 && a.length > 0 && a.length < w.length && w.includes(a) && w !== `1${a}`) return true;
   const i = w.length >= 7 ? a.lastIndexOf(w) : -1;
   if (i < 0 || a.length === w.length) return false;
   const rest = a.slice(0, i) + a.slice(i + w.length);
@@ -1101,8 +1140,25 @@ const TYPED_IN = "input:not([type=hidden]):not([type=checkbox]):not([type=radio]
  * holds this box alone. Never a list that already shows choices before
  * anything is typed (an always-open list elsewhere in the form).
  */
+const NEVER_SEARCHED = new Set(["tel", "email", "url", "number"]);
+
+/** Does another control say this list is its own (aria-controls / aria-owns)? */
+function ownedByAnother(box, el) {
+  if (!box.id) return false;
+  const root = el.getRootNode?.() || el.ownerDocument;
+  for (const o of root.querySelectorAll?.("[aria-controls], [aria-owns]") || []) {
+    if (o === el) continue;
+    const ids = `${o.getAttribute("aria-controls") || ""} ${o.getAttribute("aria-owns") || ""}`.split(/\s+/);
+    if (ids.includes(box.id)) return true;
+  }
+  return false;
+}
+
 function ownSuggestions(el) {
   if (el?.tagName !== "INPUT" || el.hasAttribute("list")) return null;
+  // 091 FR-810: a phone, email, link or number box is typed, never searched.
+  // (A phone's country picker draws an empty list beside it: not the phone's.)
+  if (NEVER_SEARCHED.has(String(el.getAttribute("type") || "").toLowerCase()) || /^(?:tel|email|url)/.test(String(el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/).pop() || "")) return null;
   const root = el.getRootNode?.() || el.ownerDocument;
   const ids = [el.getAttribute("aria-controls"), el.getAttribute("aria-owns")].flatMap((v) => String(v || "").split(/\s+/)).filter(Boolean);
   for (const id of ids) {
@@ -1113,7 +1169,7 @@ function ownSuggestions(el) {
   for (let i = 0; n && i < 2; i++, n = n.parentElement) {
     if (n.matches("form, fieldset, body") || n.querySelectorAll(TYPED_IN).length > 1) break;
     const box = n.querySelector(SUGGEST_BOX);
-    if (box && !box.contains(el) && !suggestionsIn(box).length) return box;
+    if (box && !box.contains(el) && !suggestionsIn(box).length && !ownedByAnother(box, el)) return box;
   }
   return null;
 }
@@ -1689,8 +1745,13 @@ async function writeChoice(field, candidates) {
   if (i < 0) return { ok: false, reason: "no_option" };
   if (!field.sensitiveOk && untouchableChoice(options[i].label, field.kind, field.question)) return { ok: false, reason: "consent" };
   const pick = options[i].el;
-  if (pick.tagName === "INPUT") clickChoice(pick);
-  else {
+  if (pick.tagName === "INPUT") {
+    clickChoice(pick);
+    // A radio the page itself keeps (Workable's, 091): it reads unticked
+    // until the page's own code agrees, a moment after the click. Read too
+    // soon it looked refused, was never listed, and showed ticked after all.
+    if (!isOn(pick)) await until(() => isOn(pick), CHOICE_SETTLE_MS);
+  } else {
     // A drawn choice (a <button> with aria-pressed: Ashby's Yes/No, 073):
     // already chosen, it's never pressed again — a second press un-chooses
     // it. The page may mark it chosen a moment after the click (Ashby: a
@@ -1909,6 +1970,20 @@ function optionScopes(field) {
 /** The options a dropdown is showing right now (minus `before`: options
  *  that were already open elsewhere on the page before we opened this one).
  *  Each: {el, label, click} — `click` is Workday's leaf node when there is one. */
+/**
+ * 091 FR-803: a row that takes up room and is still `visibility: hidden` (a
+ * menu fading in, BambooHR) is not on screen yet: a click there lands on
+ * whatever is under it.
+ */
+function hiddenByStyle(el) {
+  try {
+    const v = win(el).getComputedStyle?.(el)?.visibility;
+    return v === "hidden" || v === "collapse";
+  } catch {
+    return false;
+  }
+}
+
 export function visibleOptions(field, before = null) {
   const { scopes, owned } = optionScopes(field);
   const seen = new Set();
@@ -1926,7 +2001,7 @@ export function visibleOptions(field, before = null) {
     const top = rc || o.closest('[role="option"]') || o.closest(OPTION_BODY) || o;
     if (seen.has(top) || top.getAttribute("aria-disabled") === "true" || RC_DISABLED.test(top.className || "")) return;
     if (before?.has(top) && !own) return;
-    if (!shown(top)) return; // a closed menu's options
+    if (!shown(top) || hiddenByStyle(top)) return; // a closed menu's options
     seen.add(top);
     // Click the innermost part that listens: Workday's leaf node, else its option body.
     const leaf = top.matches(LEAF) ? top : top.querySelector(LEAF);
@@ -2203,6 +2278,9 @@ async function writeComboNow(field, candidates, { wait = 2500, io = SCRIPT_IO } 
       await io.type(el, "");
       opts = await waitForOptions(field, 600, before);
       i = firstMatch(candidates.filter((c) => !/^\+\s?\d{1,4}$/.test(String(c).trim())), opts);
+      // Still nothing by its words: the decision's own reading of the whole
+      // list (091: "Company website" is this list's "Career Site").
+      if (i < 0 && field.lastPick && opts.length) i = field.lastPick(opts);
     }
   }
   // 3) A long list that draws only what's in view: scroll for it.

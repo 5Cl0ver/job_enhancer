@@ -310,6 +310,15 @@ const NOT_BOARD_OPTION = /\bcompany|\bour\b|\bcareers? (site|page|website)|\bemp
 const COMPANY_SITE = /^\W*(the )?(company|employer|corporate|careers?)( ?'?s)?( own)?( (web ?site|site|careers?( page| site| website)?|page|portal))?\W*$/i;
 const COMPANY_SITE_OPTION = /\b(company|corporate|employer)('?s)?( own)? (web ?site|site|careers?|page|portal)\b|\bcareers? (page|site|website|portal|section)\b|\bour (web ?site|site|careers?)\b/i;
 const SITE_WORD = /\b(web ?site|site|careers?|page|portal)\b/i;
+// "<Name> Website", "<Name> Careers Site", "<Name> Careers Page" (091: "Tibber
+// Website", "Personio Website", "Persado Careers Site" where the company's
+// name isn't known here): a name, then the site — never some other kind of
+// site ("Other website", "Job website", "University website").
+const NAMED_SITE = /^\W*([\p{Lu}0-9][\w&.'’-]*)(?: [\p{Lu}0-9][\w&.'’-]*)?(?:'s|’s)? (?:[Ww]eb ?[Ss]ite|[Cc]areers? (?:[Ww]eb ?[Ss]ite|[Ss]ite|[Pp]age|[Pp]ortal)|[Cc]areers)\W*$/u;
+// A job board or social site is never the company's own site ("Indeed
+// Website", "LinkedIn Careers", "Handshake Careers": 091 review).
+const NOT_THE_COMPANY = /^(linkedin|indeed|zip ?recruiter|glassdoor|monster|dice|simply ?hired|career ?builder|wellfound|angel ?list|built|builtin|handshake|google|bing|yahoo|snagajob|idealist|usajobs|hired|craigslist|facebook|meta|twitter|x|instagram|tiktok|reddit|youtube|github|stack|otta|levels|blind|talent|jooble|adzuna|lensa|jobvite|workday|greenhouse|lever|ashby|workable|smartrecruiters|icims|taleo|joinhandshake|ladders|flexjobs|remote|remoteok|weworkremotely|themuse|muse|ycombinator|yc|hacker|welcome|xing|seek|reed|totaljobs|naukri|stepstone)$/i;
+const NOT_A_NAME = /^(other|another|job|jobs|third|external|recruit\w*|universit\w*|school|college|government|state|online|internet|social|news|search|employment|staffing|agency|partner|diversity|niche|professional|industry|association|alumni|community|local|personal|a|an|the|my|their|any|some)$/i;
 
 /**
  * The one choice that is the company's own site, for a source that means it
@@ -318,8 +327,13 @@ const SITE_WORD = /\b(web ?site|site|careers?|page|portal)\b/i;
  * @param {string} source
  * @param {Array<{label: string}>} options
  * @param {string} [company] this application's company, when known
+ * @param {{named?: boolean, site?: string}} [how] `named: false`: only a choice
+ *   that surely is the company's own site ("Company website", "Careers
+ *   page", this company's name, or a name in this page's own address,
+ *   `site`) — what a fill may use. A bare "<Name> Website" with the company
+ *   not known here may be mapped for a card's hint, never filled.
  */
-export function companySitePick(source, options, company = "") {
+export function companySitePick(source, options, company = "", { named = true, site = "" } = {}) {
   if (!COMPANY_SITE.test(String(source ?? "").trim()) || !options?.length) return -1;
   const words = (t) => String(t ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const name = words(company).split(" ").filter((w) => w.length >= 3 && !/^(inc|llc|ltd|corp|the|and|group|company)$/.test(w))[0] || "";
@@ -327,7 +341,17 @@ export function companySitePick(source, options, company = "") {
     .map((o, k) => {
       const l = String(o?.label ?? "");
       if (COMPANY_SITE_OPTION.test(l)) return k;
-      return name && SITE_WORD.test(l) && ` ${words(l)} `.includes(` ${name} `) ? k : -1;
+      if (name && SITE_WORD.test(l) && ` ${words(l)} `.includes(` ${name} `)) return k;
+      // A name this page can't check against its own company: good enough
+      // to OFFER (`named`), never to fill by itself, and never a job board.
+      const hit = NAMED_SITE.exec(l);
+      if (!hit || NOT_A_NAME.test(hit[1]) || NOT_THE_COMPANY.test(hit[1])) return -1;
+      // The name is in this page's own address ("Greenlight Website" on
+      // jobs.lever.co/greenlight, "Personio Website" on a personio host):
+      // this page's company, as surely as by its name.
+      const called = words(hit[1]).replace(/ /g, "");
+      if (called.length >= 4 && words(site).split(" ").includes(called)) return k;
+      return named ? k : -1;
     })
     .filter((k) => k >= 0);
   return hits.length === 1 ? hits[0] : -1;

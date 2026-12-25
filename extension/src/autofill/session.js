@@ -11,6 +11,10 @@ import { neverKeep, secretField, secretValueIn } from "./classify/secrets.js";
 import { PACKET_MAX, aiAskable, askRow, realOptions } from "./classify/aiPacket.js";
 import { combine } from "./classify/combine.js";
 import { LAYER as ONCE_LAYER, cardOf, decideBox, onceVerdicts, originOf, rowFor as onceRow } from "./answerOnce.js";
+import { inEntry } from "./boxContext.js";
+
+// 091 FR-109: an essay about this one company, job or application.
+export const ONE_APPLICATION = /\bcover letter\b|\bmotivation(?:al)? letter\b|\bwhy (?:do you want|are you interested|would you like|us\b|this\b|our\b|did you apply)|\binterest(?:ed)? in (?:this|the|our|working)\b|\b(?:about|join(?:ing)?|at|for|with) (?:us|our (?:company|team|mission))\b|\bthis (?:role|position|job|company|opportunity|team)\b/i;
 import { readBack } from "./readBack.js";
 import { FILL_KEYS as MAP_FILL_KEYS, buildMapPacket } from "./mapPacket.js";
 import { fingerprintOf, matchTaught } from "./fingerprint.js";
@@ -20,14 +24,15 @@ import { followUpAnswer, followUpChoice, followUpNote, followUpPlaces, followUpV
 import { siteKey } from "./hosts.js";
 import { rulesHere } from "./rulesSchema.js";
 import { voteFor } from "./votes.js";
-import { collectFields, fieldId, hasFormHere, isSignupPage, looksLikeApplication, passwordShown } from "./scan.js";
+import { collectFields, fieldId, hasFormHere, isSignupPage, itiDialCode, looksLikeApplication, passwordShown } from "./scan.js";
 import { readTypedDate, workdayDateOf, workdayFormDates } from "./sections/workday.js";
 import { degreePick } from "./classify/degree.js";
 import { learnVeto, oneLevelYesNo } from "./classify/carryVeto.js";
 import { COMPANY_KEYS, COMPUTED_KEYS, FORMAT_KEYS, IDENTITY, IDENTITY_KEYS, isCoverLetterText, isCoverLetterUpload, isResumeUpload, isSharedUpload, ownSensitiveKind, phoneInExtension, resolve, sensitivePick, uploadKind } from "./resolve.js";
 import { stepName } from "./applyPage.js";
 import { readReview, reviewChecks } from "./review.js";
-import { gate, isMoneyBox } from "./classify/precedence.js";
+import { carryOn, gate, homeDial, isMoneyBox } from "./classify/precedence.js";
+import { isoOfCountry, pickItiCountry } from "./itiPicker.js";
 import { isJunk, meaningOf, questionKind } from "./classify/kinds.js";
 import { weakLabel } from "./classify/weakLabel.js";
 
@@ -172,6 +177,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Boxes a page can quietly empty after taking a choice (Workday's search
 // prompt, a typeahead): read again after leaving them (spec 036).
 const RECHECK = new Set(["combobox", "chips"]);
+// Choices a page may tick by its own code a moment after the click (091).
+const LATE_KINDS = new Set(["radio", "buttons", "checkbox", "checkbox_list"]);
 // Boxes whose emptiness after a fill means it didn't stick (never a tick box:
 // unticked is an answer; never a file: Workday re-draws its box empty).
 const MUST_HOLD = new Set(["combobox", "chips", "select", "text", "textarea", "editable"]);
@@ -497,7 +504,9 @@ const SIGNUP_KEYS = new Set(["email", "email_confirm"]);
 // The whole question (spec 044): the panel wraps it; only a page's wall of text is cut.
 /** A required box still empty after a fill (069 C), in the panel's words. */
 export const REQUIRED_EMPTY = "Required, still empty";
-const shortLabel = (q) => (q.length > 400 ? q.slice(0, 399) + "…" : q) || "Unlabelled field";
+// (091 climb 2: an upload box with no label of its own was listed by its code name, "file-input": it is a "File upload".)
+const CODE_NAME = /^[a-z0-9]+(?:[-_.][a-z0-9]+)+$|^(?:file|upload|input)$/i;
+export const shortLabel = (q, kind = "") => (kind === "file" && CODE_NAME.test(String(q || "").trim()) ? "File upload" : (q.length > 400 ? q.slice(0, 399) + "…" : q) || "Unlabelled field");
 
 /** Today's reading of a box, as shadow mode names it (084, data-model 1.1): `taught`, its profile key or meaning, `site` / `learned` for a kept answer, or null when it left the box. */
 function legacyReading(d, taught) {
@@ -626,6 +635,11 @@ export function createSession(deps) {
   const declined = new Set();
   /** id → the source of an answer the page didn't take (for the fill record, spec 060). */
   const triedWith = new Map();
+  // Choices Job Catcher clicked that read as refused (091, Workable's radios:
+  // ticked by the page's own code a moment later, after the read): what was
+  // tried, so a box that holds it after all is listed as filled, with its
+  // Undo — never a tick on the page that no list names.
+  const lateTry = new Map();
   /** id → field: boxes Job Catcher filled that the user then emptied (the fill record's "changed by you"). */
   const emptiedByUser = new Map();
   /** The résumé on this page: attached / unverified / no_box / no_file / failed (spec 026, 037). */
@@ -671,6 +685,8 @@ export function createSession(deps) {
   const aiAsked = new Set();
   // id → a near wording's answer the rules only offered (071 C): the AI may agree with it.
   const tentative = new Map();
+  // Boxes that go to answer once only, never to an AI pass (091: a profile field kept empty).
+  const onceOnly = new Set();
   // Rung 3 (071 B): Chrome's own keys and clicks, only while a fill press
   // the user made runs (`allowTrusted`), never on a step filled by itself.
   let trustedOn = false;
@@ -748,6 +764,7 @@ export function createSession(deps) {
     already.clear();
     differs.clear();
     triedWith.clear();
+    lateTry.clear();
     emptiedByUser.clear();
     reviewed = { url: "", items: [] };
     stepKeys = new Set();
@@ -829,7 +846,7 @@ export function createSession(deps) {
   function entryFor(field, source, actual, snap) {
     return {
       id: field.id,
-      label: shortLabel(field.question),
+      label: shortLabel(field.question, field.kind),
       kind: field.kind,
       source,
       value: field.kind === "file" ? actual : String(actual ?? ""),
@@ -1028,6 +1045,8 @@ export function createSession(deps) {
     if (!res.ok) {
       // Job Catcher had an answer here and the page didn't take it (the fill record says so).
       triedWith.set(field.id, source);
+      // A choice the page may still take a moment later (091): looked at again in report().
+      if (LATE_KINDS.has(field.kind) && values?.length) lateTry.set(field.id, { values, source, snap });
       // A file the page may have taken (spec 037): never undone.
       if (res.reason === "unverified") return res;
       // A wrong choice the list wouldn't give back (090 FR-403): blocked for this page, said plainly.
@@ -1149,6 +1168,11 @@ export function createSession(deps) {
     return p && (p.section === "job" || p.section === "education") ? { section: p.section, block: p.block || 0 } : {};
   }
 
+  /** An essay box whose text belongs to one application: a cover letter, "why us", "why this role". */
+  function oneApplicationEssay(field) {
+    return isCoverLetterText(field) || ONE_APPLICATION.test(String(field.question || ""));
+  }
+
   function leave(field, reason, saved, key, note, hint, earlier) {
     // A reason this list doesn't know is still listed (spec 060): the panel
     // says "left for you" in plain words, never nothing. Only what is left
@@ -1166,7 +1190,7 @@ export function createSession(deps) {
       ...(tried ? { src: tried } : {}),
       item: {
         id: field.id,
-        label: shortLabel(field.question),
+        label: shortLabel(field.question, field.kind),
         reason,
         kind: field.kind,
         options: optionLabels(field),
@@ -1199,7 +1223,7 @@ export function createSession(deps) {
   function alreadyFilled(field, value) {
     if (filled.has(field.id)) return;
     differs.delete(field.id);
-    already.set(field.id, { field, item: { id: field.id, label: shortLabel(field.question), kind: field.kind, value: String(value ?? "").slice(0, 200) } });
+    already.set(field.id, { field, item: { id: field.id, label: shortLabel(field.question, field.kind), kind: field.kind, value: String(value ?? "").slice(0, 200) } });
   }
 
   /**
@@ -1216,7 +1240,7 @@ export function createSession(deps) {
       values,
       item: {
         id: field.id,
-        label: shortLabel(field.question),
+        label: shortLabel(field.question, field.kind),
         kind: field.kind,
         value: String(now ?? "").slice(0, 200),
         want: String(values[0] ?? "").slice(0, 200),
@@ -1298,6 +1322,20 @@ export function createSession(deps) {
     copy = { ...copy, site, host, line2Box, otherPhones, history }; // this site's own answers first (spec 018)
     // A phone shown with the profile's own country code is the profile's number (spec 056).
     homeCode = dialCode(copy.values?.phone_country);
+    // (091 climb 2) The main phone box's own country picker (intl-tel-input)
+    // shows another country's code: on a press, the profile's country is
+    // picked in it first, as a person would, so the number can go in. Only
+    // an empty box the user hasn't touched; a picker that can't be set keeps
+    // its "Pick +1 in its list first" note.
+    const homeDigits = homeDial(copy.values);
+    if (!auto && homeDigits && carryOn(copy)) {
+      for (const f of list) {
+        if (typeof f.hints?.itiDial !== "string" || f.hints.itiDial === homeDigits) continue;
+        if (profileKeyFor(f) !== "phone" || otherPhones.has(f.id) || mine.has(f.id) || hasValue(f) || userEdited(f.el)) continue;
+        const picked = await pickItiCountry(f.el, homeDigits, isoOfCountry(copy.values?.country?.[0])).catch(() => false);
+        if (picked) f.hints.itiDial = itiDialCode(f.el) ?? f.hints.itiDial;
+      }
+    }
     // A Create Account page (spec 034): the email (and "confirm email") only.
     // Passwords are never even seen (scan.js leaves them out); the agreement
     // is listed for the user; anything else (a security question) is theirs.
@@ -1537,6 +1575,18 @@ export function createSession(deps) {
         // A list on its first choice, or a box nobody's (a work phone), with
         // nothing to put there: as it was (spec 044).
         if (d.quiet || browserDefault(field) || (NEVER_LISTED.has(d.key) && !field.hints?.required)) return;
+        // (091, a fresh live page) A box read as a profile field the profile
+        // keeps empty ("…work from our office 3 days per week?" as the
+        // on-site preference) was left a bare "New question" though the user
+        // had answered it on another site: it goes to answer once too (a
+        // card or the user's own sure answer), never to the AI passes. Never
+        // a self-identification box, and never one left with its own note.
+        const emptyField = d.skip === "no_answer" && !d.note && !d.sensitive && !!(d.field_key || d.fieldKey) && !/^selfid\./.test(String(d.field_key || d.fieldKey));
+        if (emptyField && carryOn(copy) && AI_KINDS.has(field.kind) && !isPhoneExtension(field)) {
+          leftovers.push(field);
+          onceOnly.add(field.id);
+          tentative.delete(field.id);
+        } else onceOnly.delete(field.id);
         if ((d.skip === "unknown" || d.skip === "new_question") && AI_KINDS.has(field.kind) && !isPhoneExtension(field)) {
           leftovers.push(field);
           // A near wording's answer (offered, never filled by the rules): the
@@ -1552,7 +1602,10 @@ export function createSession(deps) {
         if (marksRequired && !field.hints?.required && (QUIET_OPTIONAL.has(d.skip) || (d.skip === "no_data" && QUIET_NO_DATA.has(d.key)) || (section && d.skip === "unknown"))) return;
         // An essay answer saved before, or an answer to a near rewording, is
         // offered ("Use saved answer"), never filled.
-        const saved = d.skip === "essay" ? (copy.answers || []).find((a) => a.question_key === answerKey("essay", "", field.key))?.answer : d.offer;
+        // 091 FR-109: never on a cover letter or a question about this one
+        // company or job: text written for another employer is not offered
+        // here (that row has "Write a draft").
+        const saved = d.skip === "essay" ? (oneApplicationEssay(field) ? undefined : (copy.answers || []).find((a) => a.question_key === answerKey("essay", "", field.key))?.answer) : d.offer;
         leave(field, d.skip, saved, d.key, d.note, d.hint, d.earlier);
         // The matcher's own reasons name the catalog field, and "Which is this?" its two choices (084 contracts 4).
         const left = viaMatcher && d.matchLayer !== "legacy" ? needYou.get(field.id) : null;
@@ -1578,10 +1631,12 @@ export function createSession(deps) {
       // A list whose choices show only when opened (Workday's "Select One"):
       // the user's sensitive choices are picked by meaning there (spec 052).
       const ownPick = d.sensitive && d.choices && field.kind === "combobox" && !field.pick;
-      if (ownPick) field.pick = (opts) => sensitivePick(d.choices, opts, d.sensitiveKind);
+      if (ownPick) field.pick = (opts) => sensitivePick(d.choices, opts, d.sensitiveKind, field.question, d.wide !== false);
       // A work-authorization answer or a sponsorship follow-up in such a list:
       // the one choice that says it, by meaning, once shown (spec 053).
       else if (d.pick && field.kind === "combobox" && !field.pick) field.pick = d.pick;
+      // A list you search by typing (091): read by meaning only once the search found nothing.
+      if (d.lastPick && field.kind === "combobox") field.lastPick = d.lastPick;
       // A place box may be a typeahead (Lever's location): its suggestion is picked.
       field.place = PLACE_KEYS.has(d.key);
       // A City list's choice must be the user's town in their state (053).
@@ -1592,6 +1647,7 @@ export function createSession(deps) {
       } finally {
         field.sensitiveOk = false;
         if (ownPick) delete field.pick;
+        delete field.lastPick;
       }
       // An old remembered answer the profile overrode: offered to forget (0.55.1).
       if (res.ok && d.stale && filled.has(field.id)) filled.get(field.id).entry.stale = d.stale;
@@ -2099,6 +2155,7 @@ export function createSession(deps) {
     const run = ++onceRun;
     const rows = [];
     const list = leftovers || [];
+    const entrySections = classifySections(list, sectionWays);
     for (const [at, f] of list.entries()) {
       if (rows.length >= 50) break;
       if (filled.has(f.id) || hasValue(f) || !onPage(f) || userEdited(f.el) || busy?.has(String(f.id))) continue;
@@ -2108,7 +2165,11 @@ export function createSession(deps) {
       const q = String(f.question || "");
       if (secretField(f) || fieldGuard(f) || ownQuestionKey(f) || LEGAL_KEYS.has(profileKeyFor(f)) || isMoneyBox(f) || PRIVATE.test(q) || LEGAL_QUESTION.test(q) || isLegalQuestion(q, f.kind) || isHealthQuestion(q)) continue;
       // The labels around it (087 T209): the page's words, sanitized in boxContext.js.
-      const near = [list[at - 1], list[at + 1]].filter(Boolean).map((x) => x.question);
+      const near = [list[at - 1], list[at + 1], list[at - 2], list[at + 2]].filter(Boolean).map((x) => x.question);
+      // 091 FR-103: a box of a job, school or reference entry is the résumé's
+      // to fill. A past answer to another question is never offered there
+      // ("Title" under Experience is not "How did you hear about this position?").
+      if (entrySections.get(f.id) || inEntry(f.question, f.hints?.section, near)) continue;
       const row = onceRow(f, realOptions(f), near);
       if (row) rows.push({ f, row });
     }
@@ -2210,7 +2271,7 @@ export function createSession(deps) {
       return secretField(f) || fieldGuard(f) || ownQuestionKey(f) || LEGAL_KEYS.has(profileKeyFor(f)) || isMoneyBox(f) || PRIVATE.test(q) || LEGAL_QUESTION.test(q) || isLegalQuestion(q, f.kind) || isHealthQuestion(q);
     };
     for (const f of leftovers || []) {
-      if (filled.has(f.id) || hasValue(f) || !onPage(f) || userEdited(f.el) || onceTaken.has(f.id) || busy?.has(String(f.id))) continue;
+      if (filled.has(f.id) || hasValue(f) || !onPage(f) || userEdited(f.el) || onceTaken.has(f.id) || onceOnly.has(f.id) || busy?.has(String(f.id))) continue;
       if (sensitive(f)) continue;
       open.push(f);
     }
@@ -2329,7 +2390,7 @@ export function createSession(deps) {
     for (const f of leftovers || []) {
       if (ask.length >= PACKET_MAX) break;
       if (aiAsked.has(f.id) || filled.has(f.id) || hasValue(f) || !onPage(f) || userEdited(f.el) || busy?.has(String(f.id))) continue;
-      if (onceTaken.has(f.id)) continue; // the user's own answer (086 A) beats an AI guess
+      if (onceTaken.has(f.id) || onceOnly.has(f.id)) continue; // the user's own answer (086 A) beats an AI guess
       // A drawn list shows its choices only when opened: a look at a few.
       let field = f;
       if (f.kind === "combobox" && !realOptions(f).length && peeked < 12) {
@@ -2612,7 +2673,7 @@ export function createSession(deps) {
     // (Read only: the page's boxes as the last scan left them are never changed here.)
     const listed = [...fields.values()].filter((f) => f.hints?.required && inAFill.has(f.id) && !said(f.id) && onPage(f) && !hasValue(f));
     return listed.concat(followUps(said, new Set(listed.map((f) => f.id))))
-      .map((f) => ({ id: f.id, label: shortLabel(f.question), kind: f.kind, value: "", want: "", note: REQUIRED_EMPTY, required: true }));
+      .map((f) => ({ id: f.id, label: shortLabel(f.question, f.kind), kind: f.kind, value: "", want: "", note: REQUIRED_EMPTY, required: true }));
   }
 
   /**
@@ -2632,10 +2693,36 @@ export function createSession(deps) {
       .filter((f) => els.has(f.el) && f.hints?.required && !taken.has(f.id) && !said(f.id) && shown(f) && !hasValue(f));
   }
 
+  /**
+   * A choice Job Catcher clicked that read as refused and holds the answer
+   * after all (091): listed as filled. One that holds something else is
+   * listed as it is ("check this box"), never passed over because it isn't empty.
+   */
+  function lateTaken() {
+    for (const [id, t] of lateTry) {
+      const left = needYou.get(id);
+      if (!left || filled.has(id) || !left.field.el?.isConnected) {
+        lateTry.delete(id);
+        continue;
+      }
+      const field = left.field;
+      if (!hasValue(field)) continue;
+      lateTry.delete(id);
+      if (userEdited(field.el)) continue; // the user's own pick since
+      const now = readField(field);
+      if (t.values.some((v) => agrees(field, now, v))) {
+        needYou.delete(id);
+        filled.set(id, { field, snap: t.snap, values: t.values, fill: left.fill ?? fillNo, entry: entryFor(field, t.source, now, t.snap), method: "set", fresh: true });
+        mark(field, t.source);
+      } else left.item.page_value = true;
+    }
+  }
+
   /** The review the side panel shows (serializable): the boxes on the page
    * NOW. A one-address application (Workday) swaps its steps in place, and
    * the last step's boxes must never be reported again (spec 029). */
   function report() {
+    lateTaken();
     // A box Job Catcher filled that the page has emptied since (spec 036): not
     // filled — it still needs an answer ("didnt_stick"). One the user emptied
     // is theirs: no longer listed as Job Catcher's.

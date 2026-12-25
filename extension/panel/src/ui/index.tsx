@@ -344,7 +344,7 @@ export function InfoBubble({ help }: { help: { title: string; what: string; why:
  * tap shows all of it (spec 050) — never cut off with no way to read it.
  * Short text is plain text.
  */
-export function ClampText({ text, className, long = 60 }: { text: string; className?: string; long?: number }) {
+export function ClampText({ text, className, long = 60, clamp = "line-clamp-2" }: { text: string; className?: string; long?: number; clamp?: "line-clamp-2" | "line-clamp-6" }) {
   const [open, setOpen] = React.useState(false);
   if (text.length <= long) return <p className={cn("break-words", className)}>{text}</p>;
   return (
@@ -356,7 +356,7 @@ export function ClampText({ text, className, long = 60 }: { text: string; classN
         onClick={() => setOpen((v) => !v)}
         className={cn(
           "w-full cursor-pointer break-words rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          !open && "line-clamp-2",
+          !open && clamp,
         )}
       >
         {text}

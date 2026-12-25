@@ -1,8 +1,9 @@
 // Decide what goes in a field: the profile, then a remembered answer, or a
 // reason to leave it. PURE: unit-tested in test/fill-engine.spec.js and
 // test/trust-044.spec.js (one ordered source per key: the profile first).
+import { notMine } from "./classify/notMine.js";
 import { answerKey, closestAnswer, isCompanySpecific, isOwnKey, isPlaceholderOption, isUsersOwn, matchOption, ownKey, ownSensitiveKey, sameWords, yesNo } from "./classify/answers.js";
-import { keptPick, mapKeptAnswer, noMatchNote } from "./classify/optionMatch.js";
+import { OTHER_IDENTITY, keptPick, mapKeptAnswer, noMatchNote, sameGroupChoice } from "./classify/optionMatch.js";
 import { disabilityMeaning, veteranMeaning } from "./classify/sensitiveMeaning.js";
 import { formerEmployerAnswer, formerEmployerQuestion } from "./classify/formerEmployer.js";
 import { BOOL_KEYS, DECLINE, DECLINE_FORMS, HEARD_ABOUT, LEGAL_KEYS, OTHER_PERSON, dateForBox, fieldGuard, fitsKey, isPhoneExtension, profileKeyFor, sensitiveKind, untouchableChoice, valueForms } from "./classify/profileKeys.js";
@@ -10,7 +11,7 @@ import { STANDING_KINDS, questionKind } from "./classify/kinds.js";
 import { isCatchAll } from "./profile/values.js";
 import { SECRET_NOTE, secretAnswer, secretField, withoutSecrets } from "./classify/secrets.js";
 import { isTiesQuestion, otherCountry } from "./classify/choiceSafety.js";
-import { HEARD_NOTE, OTHER_COUNTRY, followUpAnswer, gate, isMoneyBox } from "./classify/precedence.js";
+import { HEARD_NOTE, OTHER_COUNTRY, carryOn, followUpAnswer, gate, isMoneyBox } from "./classify/precedence.js";
 import { askedCurrency, askedUnit, payAmount } from "./classify/pay.js";
 import { companySitePick, heardPick, statusPick } from "./classify/meaningLibrary.js";
 import { yesTick } from "./classify/question.js";
@@ -26,7 +27,7 @@ const HELP_CHOICE = /\baccommodat\w*|\bdisab\w*|\bmedical\w*|\bassist\w*|\blimit
 function askingHelp(field) {
   return (field.options || []).some((o) => HELP_CHOICE.test(String(o?.label ?? "")));
 }
-import { withoutThreshold, yearsOption, yearsSubject, yearsThreshold, yearsValue } from "./classify/years.js";
+import { resumeYearsOf, withoutThreshold, yearsOption, yearsSubject, yearsSubjectList, yearsThreshold, yearsValue } from "./classify/years.js";
 import { degreeLevel, degreePick } from "./classify/degree.js";
 import { OFFER_AFTER_VETO, VETO_NOTES, fillVeto } from "./classify/carryVeto.js";
 
@@ -342,14 +343,15 @@ const NOW_PAY = /\b(current(ly)?|present|last|previous|prior|most recent)\b/i;
 function sameMeaningOffer(field, copy, key) {
   const q = String(field.question || "");
   const money = key === "desired_salary" || isMoneyBox(field);
-  const office = !money && ON_SITE.test(q) && !/\bremote\b/i.test(q);
+  // (Never a health or accommodation question that only mentions an "in-person interview": 091 climb 2, seen live.)
+  const office = !money && ON_SITE.test(q) && !/\bremote\b/i.test(q) && !isHealthQuestion(q);
   if (!money && !office) return null;
   const unit = askedUnit(q);
   const cur = (c) => (c === "USD" ? "" : c);
   const fits = (a) => {
     const t = String(a.question_text || "");
     if (!t) return false;
-    if (office) return ON_SITE.test(t) && !/\bremote\b/i.test(t) && numbersIn(t).join() === numbersIn(q).join();
+    if (office) return !isHealthQuestion(t) && ON_SITE.test(t) && !/\bremote\b/i.test(t) && numbersIn(t).join() === numbersIn(q).join();
     if (!isMoneyBox({ question: t, kind: "text" })) return false;
     if (askedUnit(t) !== unit || cur(askedCurrency(t)) !== cur(askedCurrency(q))) return false;
     // What they earn now is not what they ask for.
@@ -560,11 +562,11 @@ function checked(field, copy, d) {
  * saved answer" put another job's board on a job found on the company's own site).
  */
 function heardAnswer(field, copy) {
-  if (copy.foundOn) return heardFill(field, copy.foundOn, {}, copy.company);
+  if (copy.foundOn) return heardFill(field, copy.foundOn, {}, copy.company, pageAddress(copy));
   // Not known (spec 057): the profile's own "How did you hear" answer, as
   // "check this" — it may be another job's source.
   const mine = String((copy.values?.how_heard || [])[0] || "").trim();
-  if (mine) return heardFill(field, mine, { check: HEARD_CHECK }, copy.company);
+  if (mine) return heardFill(field, mine, { check: HEARD_CHECK }, copy.company, pageAddress(copy));
   // The user's last answer to it, remembered everywhere (079 C7): never
   // filled (another job's source), but its card says "Asked before" with
   // that answer one tap away — never "New question" — when this box can take it.
@@ -577,9 +579,45 @@ function heardAnswer(field, copy) {
   return { skip: "unknown", key: "how_heard", note: HEARD_NOTE, ...(kept ? { earlier: String(kept.answer).trim().slice(0, 120) } : {}) };
 }
 
+/**
+ * 091 FR-304: the user's earlier "How did you hear" answer (from the profile
+ * matcher: their own answer on another site) as a card on this box. Never a
+ * fill: where a job was found is each job's own. With a choice this box can
+ * take: "Asked before" with that answer one tap away; with none: the earlier
+ * answer said beside the box.
+ */
+export function heardCard(field, answer, copy) {
+  const mine = String(answer ?? "").trim();
+  if (!mine) return { skip: "unknown", key: "how_heard", note: HEARD_NOTE };
+  const again = keptHeard(field, mine, copy);
+  if (again) return { skip: "unknown", key: "how_heard", note: HEARD_NOTE, hint: { how: "kept", answer: again, question: "" } };
+  return { skip: "unknown", key: "how_heard", note: HEARD_NOTE, earlier: mine.slice(0, 120) };
+}
+
+// Where the person is AND whether they would move, in one question.
+const LIVES_OR_RELOCATES = /\b(?:located|live|living|based|resid(?:e|ing|ent))\b[^?]*\b(?:or|and)\b[^?]*\brelocat|\brelocat[^?]*\b(?:or|and)\b[^?]*\b(?:located|live|living|based|resid(?:e|ing|ent))\b|\bcommut/i;
+
+export const RELOCATE_CHECK = "From your profile: would you relocate. Check it fits this place.";
+// Would the person move: asked of them, about the future. Never relocation
+// help, a move already made, or a question turned around ("unable to relocate").
+const RELOCATE_ASK = /\b(?:willing|open|able|prepared|ready|plan(?:ning)?|consider(?:ing)?|would you|will you|can you)\b[^?]{0,80}\brelocat(?:e|ing|ion)\b/i;
+const NOT_RELOCATE_ASK = /\b(?:assistance|package|benefits?|reimburs\w*|bonus|allowance|support|stipend|relocated|have you|did you|unwilling|not willing|unable|not able|not open|which|what|where|how)\b/i;
+function asksToRelocate(question) {
+  const q = String(question || "");
+  return RELOCATE_ASK.test(q) && !NOT_RELOCATE_ASK.test(q);
+}
+/** Does the question name the city the profile says the person lives in? */
+function namesHome(question, copy) {
+  const q = String(question || "").toLowerCase();
+  return [].concat(copy.values?.city || []).some((c) => {
+    const city = String(c || "").split(",")[0].trim().toLowerCase();
+    return city.length >= 3 && q.includes(city);
+  });
+}
+
 /** The earlier "How did you hear" answer as this box would take it: a list's own choice for it, or "" (none fits). */
 function keptHeard(field, answer, copy) {
-  if (!CHOICE_KINDS.has(field.kind)) return answer;
+  if (!CHOICE_KINDS.has(field.kind) && field.kind !== "checkbox_list") return answer;
   const options = (field.options || []).filter((o) => o?.label);
   // A list drawn only when opened (Greenhouse's): the earlier answer is
   // still offered on its card (089), and a tap looks for it in the list —
@@ -591,6 +629,9 @@ function keptHeard(field, answer, copy) {
   return i >= 0 ? options[i].label : "";
 }
 
+/** This page's own address words (the site key and host): where a company's name shows on a board or its own site. */
+const pageAddress = (copy) => `${copy?.site || ""} ${copy?.host || ""}`;
+
 export const HEARD_CHECK = "Where you found this job isn't known here: this is your profile's usual answer. Check it fits.";
 
 /**
@@ -599,14 +640,26 @@ export const HEARD_CHECK = "Where you found this job isn't known here: this is y
  * (meaningLibrary.js heardPick); a drawn list picks it once shown. None
  * fits: the user's. `heard` marks the only answer the gate lets through.
  */
-function heardFill(field, source, extra = {}, company = "") {
+function heardFill(field, source, extra = {}, company = "", site = "") {
   const base = { source: "profile", key: "how_heard", heard: true, ...extra };
-  if (!CHOICE_KINDS.has(field.kind)) return { values: [source], ...base };
+  // (A tick-all list too, 091: "Company website" was looked for by its own
+  // words among the ticks, and "Careers Website" never found.)
+  if (!CHOICE_KINDS.has(field.kind) && field.kind !== "checkbox_list") return { values: [source], ...base };
   const options = (field.options || []).filter((o) => o?.label);
-  // (A box you type in searches for the source itself: a chooser would stop the typing.)
-  if (!options.length) return field.kind === "combobox" ? { values: [source], ...base, ...(typedBox(field) ? {} : { pick: (opts) => heardPick(source, opts, matchOption) }) } : { skip: "unknown", key: "how_heard", note: HEARD_NOTE };
-  let i = heardPick(source, options, matchOption);
-  if (i < 0) i = companySitePick(source, options, company || "");
+  // The list's own choice for the source, once its choices show: the source
+  // itself, its one "Job Board" choice, or the company's own site however
+  // the list words it ("Career Site", "Careers Page", "<Company> Website").
+  // (091 review) A fill takes only a choice that surely is the company's
+  // site: "<Name> Website" only for this page's own company (by its name,
+  // or the name in the page's address); any other name is left for the user.
+  const pick = (opts) => {
+    const k = heardPick(source, opts, matchOption);
+    return k >= 0 ? k : companySitePick(source, opts, company || "", { named: false, site });
+  };
+  // (A box you type in searches for the source itself first: a chooser would
+  // stop the typing. `lastPick`: its whole list, read by meaning, when the search found nothing.)
+  if (!options.length) return field.kind === "combobox" ? { values: [source], ...base, ...(typedBox(field) ? { lastPick: pick } : { pick }) } : { skip: "unknown", key: "how_heard", note: HEARD_NOTE };
+  const i = pick(options);
   return i >= 0 ? { values: [options[i].label], ...base } : { skip: "unknown", key: "how_heard", note: HEARD_NOTE };
 }
 
@@ -703,15 +756,58 @@ function yearsAnswer(field, copy) {
     if (i >= 0) return { values: [field.options[i].label], source: "profile", key: "years_experience" };
   }
   const offer = learned?.tier === "close" || learned?.tier === "offer" ? { offer: learned.answer } : {};
+  // Years WITH something, and the résumé's years in all (091): never
+  // written, but what the total already says is one tap away on a card.
+  if (subject && total != null && carryOn(copy)) {
+    const options = (field.options || []).filter((o) => o?.label);
+    // Years of the résumé's own kind of work (091 climb 2): "at least one
+    // year of desktop support?" with a desktop support job of a year or more
+    // is Yes on a card; "how many years in help desk or similar roles?" is
+    // those jobs' years on a card. A kind no job names stays the user's.
+    const asked = yearsSubject(withoutThreshold(field.question)) || subject;
+    const own = LIKE_THE_RESUME.test(asked) ? null : resumeYearsOf(yearsSubjectList(withoutThreshold(field.question)) || asked, copy.history, copy.now instanceof Date ? copy.now : new Date());
+    const years = (n) => `${n} ${n === 1 ? "year" : "years"}`;
+    const from = own ? `Your résumé shows ${years(own.years)} of this kind of work${own.title ? ` (${own.title})` : ""}.` : "";
+    if (own && need != null && own.years >= need && YES_NO_KINDS.has(field.kind) && !typedBoxOnly(field)) {
+      const yes = options.filter((o) => /^\s*yes\b/i.test(String(o.label)));
+      const said = options.length ? (yes.length === 1 && options.length <= 3 ? yes[0].label : "") : field.kind === "combobox" ? "Yes" : "";
+      if (said) return { skip: "unknown", key: "years_experience", offer: said, note: `${from} Check before you use it.` };
+    }
+    if (own && own.years >= 1 && need == null && /\bhow many\b/i.test(String(field.question || ""))) {
+      if (field.kind === "text") return { skip: "unknown", key: "years_experience", offer: String(own.years), note: `${from} Check it fits what this asks about.` };
+      const i = options.length ? yearsOption(own.years, options) : -1;
+      if (i >= 0) return { skip: "unknown", key: "years_experience", offer: options[i].label, note: `${from} Check it fits what this asks about.` };
+    }
+    // "At least 5 years of IT support?" with 4 years of work in all: No.
+    if (need != null && Number(total) < need && YES_NO_KINDS.has(field.kind) && !typedBoxOnly(field)) {
+      const no = options.filter((o) => /^\s*no\b/i.test(String(o.label)));
+      const said = options.length ? (no.length === 1 && options.length <= 3 ? no[0].label : "") : field.kind === "combobox" ? "No" : "";
+      if (said) return { skip: "unknown", key: "years_experience", offer: said, note: `Your résumé shows ${total} years of work in all, fewer than the ${need} it asks about. Check before you use it.` };
+    }
+    // "How many years of relevant experience?" with ranges to pick from: the
+    // range the total falls in. Only where it asks about experience like the
+    // résumé's own ("relevant", "related", "professional"): years of one
+    // skill ("…building backend services?") may be none of them, and a card
+    // there would offer a wrong answer (seen live: "2 to 4 years").
+    if (need == null && options.length && field.kind !== "text" && /\bhow many\b/i.test(String(field.question || "")) && LIKE_THE_RESUME.test(subject)) {
+      const i = yearsOption(Number(total), options);
+      if (i >= 0) return { skip: "unknown", key: "years_experience", offer: options[i].label, note: `Your résumé shows ${total} years of work in all. Check it fits what this asks about.` };
+    }
+  }
+  const about = subject ? yearsSubject(withoutThreshold(field.question)) || subject : "";
   const note = subject
     ? total != null
-      ? `Your résumé shows ${total} years of work in all. How many with ${subject} is yours to say.`
-      : `How many years with ${subject} is yours to say.`
+      ? `Your résumé shows ${total} years of work in all. How many with ${about} is yours to say.`
+      : `How many years with ${about} is yours to say.`
     : total != null
       ? `Your résumé shows ${total} years of work, but none of its choices fit.`
       : "Your résumé has no dated jobs to count years from.";
   return { skip: "unknown", note, ...offer };
 }
+
+const LIKE_THE_RESUME = /^(?:(?:relevant|related|applicable|similar|prior|previous|professional|work|working|overall|direct|directly|industry)\s*)+$/i;
+/** A box only typed in (never a list of choices). */
+const typedBoxOnly = (field) => ["text", "textarea", "editable"].includes(field.kind);
 
 function decide(field, copy) {
   // A job is suggested here and no files were chosen for this fill (spec
@@ -789,6 +885,35 @@ function decide(field, copy) {
   // never the user's own details for someone else; with several phone boxes,
   // the number in the main one only (071 A: the page's others are `otherPhones`)
   const key = mainPhoneOnly(profileKeyFor(field), field, copy);
+  // 091 FR-104: a box that names another owner or thing ("Company website",
+  // "Manager's LinkedIn", "Work email", "Country where you studied", a box
+  // for one country only) never gets the user's own detail. Left empty.
+  if (notMine(field.question, key)) return field.hints?.required ? { skip: "unknown" } : { skip: "unknown", quiet: true };
+  // 091 FR-105, FR-106: "willing to relocate" is the profile's answer to
+  // that question, a named place included ("relocate to Austin?"). One that
+  // also asks where the person IS ("are you located within, or planning to
+  // relocate to within, a reasonable commute of our office?") is two
+  // questions in one: the profile's answer is offered on a card, never
+  // written. (Seen live: "No" was written for someone who lives there.)
+  if (key === "willing_to_relocate" && (isCompoundQuestion(field.question, field.kind) || LIVES_OR_RELOCATES.test(String(field.question || "")))) {
+    const mine = (copy.values?.willing_to_relocate || [])[0];
+    // (Never a Yes or No offered where it asks which places: 091 climb 2.)
+    const asksWhich = /\b(?:which|what|where)\b/i.test(String(field.question || ""));
+    return { skip: "unknown", key, ...(typeof mine === "string" && mine && !asksWhich ? { offer: mine } : {}) };
+  }
+  // (091 climb 2) Moving for the job, asked with a condition or a place the
+  // reading above leaves alone ("If not currently in the Bay Area, are you
+  // willing to relocate near our office?", "Are you based in New York or
+  // willing to relocate…?", "…open to relocating at your own expense?"):
+  // the profile's answer is one tap away on a card, never written. Not where
+  // the question names the place the profile says the person lives in.
+  if (!key && carryOn(copy) && CHOICE_KINDS.has(field.kind) && asksToRelocate(field.question) && !namesHome(field.question, copy)) {
+    const mine = (copy.values?.willing_to_relocate || [])[0];
+    if (typeof mine === "string" && mine) return { skip: "unknown", key: "willing_to_relocate", offer: mine, note: RELOCATE_CHECK };
+  }
+  // "Do you need sponsorship for a security clearance?" is not the visa
+  // sponsorship the profile knows: never its answer.
+  if ((key === "requires_sponsorship" || key === "no_sponsorship_needed") && /\bclearance\b/i.test(String(field.question || ""))) return { skip: "unknown" };
   if (key === "how_heard") return heardAnswer(field, copy);
   // "What is your current immigration status?" for someone who needs no
   // sponsorship: Not Applicable, when the list says so (spec 053).
@@ -991,9 +1116,9 @@ export const OWN_SENSITIVE = new Set(["gender", "hispanic", "race", "veteran", "
  * @param {{answer: string, question_key: string, question_text?: string, options?: string[]}} kept
  * @param {{kind?: string, more?: object}} [how] the sensitive kind, and what else the decision carries
  */
-export function keptChoice(field, kept, { kind = "", more = {} } = {}) {
+export function keptChoice(field, kept, { kind = "", more = {}, wide = true } = {}) {
   const from = { answer: kept.answer, options: kept.options || [], question: kept.question_text || "" };
-  const page = { question: field.question, kind };
+  const page = { question: field.question, kind, wide };
   // (`keptQuestion`: the question it was the answer to, for the quick card's hint — spec 060 B.)
   const base = { source: "learned", learnKey: kept.question_key, kept: String(kept.answer), keptQuestion: String(kept.question_text || ""), ...more };
   const options = (field.options || []).filter((o) => o?.label);
@@ -1055,13 +1180,13 @@ function ownSensitive(field, copy) {
   // wording of the status never un-teaches this one.
   const here = ownAnswer(field, copy);
   if (here && String(here.answer ?? "").trim()) {
-    const same = keptChoice(field, here, { kind, more: { key: `sensitive_${kind}`, sensitive: true } });
+    const same = keptChoice(field, here, { kind, wide: carryOn(copy), more: { key: `sensitive_${kind}`, sensitive: true } });
     if (!same.skip) return same;
   }
   const key = ownSensitiveKey(kind);
   const kept = (copy.answers || []).find((a) => a.question_key === key && isUsersOwn(a) && String(a.answer ?? "").trim());
   if (!kept) return null;
-  return keptChoice(field, kept, { kind, more: { key: `sensitive_${kind}`, sensitive: true } });
+  return keptChoice(field, kept, { kind, wide: carryOn(copy), more: { key: `sensitive_${kind}`, sensitive: true } });
 }
 
 /**
@@ -1087,9 +1212,9 @@ function sensitiveAnswer(field, copy) {
     // the writer picks by meaning once it's open (Workday's "Not Declared",
     // "I do not wish to self-identify", spec 052).
     const values = choices.flatMap((c) => (DECLINE.test(c) ? DECLINE_FORMS : [c]));
-    return { values, source: "profile", key, sensitive: true, choices, sensitiveKind: kind };
+    return { values, source: "profile", key, sensitive: true, choices, sensitiveKind: kind, wide: carryOn(copy) };
   }
-  const i = sensitivePick(choices, options, kind);
+  const i = sensitivePick(choices, options, kind, field.question, carryOn(copy));
   return i >= 0 ? { values: [options[i].label], source: "profile", key, sensitive: true } : null;
 }
 
@@ -1105,7 +1230,7 @@ function sensitiveAnswer(field, copy) {
  * @param {Array<{label: string}>} options
  * @param {string} [kind] the sensitive kind ("veteran", "disability", …)
  */
-export function sensitivePick(choices, options, kind = "") {
+export function sensitivePick(choices, options, kind = "", question = "", wide = true) {
   const meaningOf = MEANINGS[kind];
   for (const choice of choices || []) {
     let i = -1;
@@ -1115,10 +1240,36 @@ export function sensitivePick(choices, options, kind = "") {
       i = matchOption(choice, options, { strict: true });
       if (i < 0) i = matchOption(choice, options);
       if (i >= 0 && DECLINE.test(options[i].label)) i = -1;
+      // A choice that says another identity than the answer does (091, a
+      // fresh live page: "Male" picked "Transgender (male)" by its shared
+      // word, beside a plain "Man"): never by a loose match.
+      if (i >= 0 && anotherIdentity(choice, options[i].label)) i = -1;
     }
+    // The site's own wording of the same status (091), read as a kept answer
+    // is (classify/optionMatch.js, closed-world): "I am not a veteran" on a
+    // list that asks only about protected veterans is its one "I am not a
+    // protected veteran"; "Male" is "Man"; "Hispanic or Latino" is "Hispanic
+    // or Latinx". The same choice a list with its choices on show already got.
+    if (i < 0 && wide && !DECLINE.test(choice)) i = otherWording(choice, options, kind, question);
     if (i >= 0) return i;
   }
   return -1;
+}
+
+/** `label` names an identity (transgender, non-binary, the other sex…) the answer doesn't. */
+function anotherIdentity(answer, label) {
+  return OTHER_IDENTITY.test(String(label || "")) && !OTHER_IDENTITY.test(String(answer || ""));
+}
+
+function otherWording(choice, options, kind, question) {
+  const labels = (options || []).filter((o) => o?.label);
+  if (!labels.length) return -1;
+  const at = (k) => (k >= 0 ? options.indexOf(labels[k]) : -1);
+  const group = at(sameGroupChoice(kind, choice, labels));
+  if (group >= 0) return group;
+  if (kind !== "veteran" && kind !== "disability") return -1;
+  const m = mapKeptAnswer({ answer: choice }, { options: labels, kind, question });
+  return m && !DECLINE.test(m.label) ? at(m.index) : -1;
 }
 
 // (What a veteran / disability choice means, for the profile's own choices: classify/sensitiveMeaning.js.)

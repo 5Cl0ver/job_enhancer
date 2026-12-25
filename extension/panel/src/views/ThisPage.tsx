@@ -19,6 +19,7 @@ import { draftFrom, payloadFrom, workplaceOfRead, workplaceSays, workplaceShown,
 import { workdayAddress } from "../../../src/autofill/track.js";
 import { isSignIn } from "../../../src/tabJob.js";
 import { Apply, JobLinks } from "@/views/Apply";
+import { useWorkChoice } from "@/views/WorkChoice";
 import { Trouble } from "@/views/Trouble";
 import { Point, startPointing } from "@/views/Point";
 
@@ -27,6 +28,7 @@ export function ThisPage({ onWrite }: { onWrite: (jobListingId: string | null, o
   const ctx = tab.ctx;
   const { match, hidden, choices, notThisJob, linkAgain, savedHere, confirmJob } = usePageJob();
   const { suggestion, loadedFor } = useJobSuggestion();
+  const work = useWorkChoice();
   // Whether this page is a saved job is known only once My Jobs has loaded
   // (spec 053): until then nothing that depends on it shows above Autofill,
   // so a block appearing then going ("Not saved yet?") never moves the
@@ -68,7 +70,10 @@ export function ThisPage({ onWrite }: { onWrite: (jobListingId: string | null, o
   // An application no saved job is surely (spec 053): ask which, before any
   // résumé goes in (the background holds the file boxes until then). Never
   // on a sign-in site (login.icims.com, 080 B6): it's no job page.
-  const askJob = known && !match && !suggestion && loadedFor === tab.url && (ctx.kind === "application" || !!p?.app) && saved.jobs.length > 0 && !isSignIn(tab.url);
+  // 091 FR-601: ONE job question. With the work switch on, the fill card's
+  // own "Which job is this for?" asks it (and its answer is the page's);
+  // this older card shows only while that switch is off.
+  const askJob = known && work.loaded === true && !work.on && !match && !suggestion && loadedFor === tab.url && (ctx.kind === "application" || !!p?.app) && saved.jobs.length > 0 && !isSignIn(tab.url);
   // "Is this <job>?" Yes is also the one tap for its résumé (085 C, the
   // work_experience switch on; refused by the background when it's off).
   const whichYes = async (id: string) => {
@@ -211,6 +216,9 @@ function WhichJob({
     setBusy(true);
     setNote("");
     const r = (await send({ type: "chooseResume", tabId: tab.id, resumeId: null, filename: "" })) as { ok?: boolean } | null;
+    // 091 FR-603: "my usual résumé" is the answer to the job question too,
+    // whichever card asked it (refused while the work switch is off: fine).
+    if (r?.ok) await send({ type: "confirmWorkChoice", tabId: tab.id, jobId: null }).catch(() => null);
     setBusy(false);
     if (r?.ok) setChosen(true);
     else setNote("Couldn't save that. Try again.");

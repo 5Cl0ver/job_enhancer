@@ -8,9 +8,14 @@
 import { cleanQuestion } from "./question.js";
 import { plainQuestion } from "./plainQuestion.js";
 
-/** "How did you hear about us?", however it's worded (also used by profileKeys). */
+/**
+ * "How did you hear about us?", however it's worded (also used by profileKeys).
+ * Never the box under it that is only for some answers (091: "If you selected
+ * Other please tell us how you learned about this job." was filled with the
+ * profile's usual source on a live page): that one is the user's.
+ */
 export const HEARD_ABOUT =
-  /how did you (first )?(hear|find|learn|come across)|\bhow you (first )?(heard|found|learned|came across) (about )?(this|the|our|us)\b|where did you (first )?(hear|find|see|learn|come across)|\bwhere (you )?(first )?(heard|found|saw|learned|came across) (about )?(this|the|our|us)\b|source of (this )?(application|referral)|^\W*(referral |recruit(ment|ing) |job |candidate |applicant )?source( type)?(\W+(required|optional))?\W*$|^\W*how (you )?heard\W*$/i;
+  /^(?!\W*if\b[^?.]{0,60}\b(?:other|selected|chose|chosen|picked|answered|referr\w*|job board|applicable)\b)[\s\S]*?(?:how did you (first )?(hear|find|learn|come across)|\bhow you (first )?(heard|found|learned|came across) (about )?(this|the|our|us)\b|where did you (first )?(hear|find|see|learn|come across)|\bwhere (you )?(first )?(heard|found|saw|learned|came across) (about )?(this|the|our|us)\b|source of (this )?(application|referral)|^\W*(referral |recruit(ment|ing) |job |candidate |applicant )?source( type)?(\W+(required|optional))?\W*$|^\W*how (you )?heard\W*$)/i;
 
 // Ordered: the FIRST match wins. `choice`: only a box with choices (a Yes/No
 // list, a dropdown) is this kind — a text box with these words is something

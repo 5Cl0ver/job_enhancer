@@ -28,7 +28,7 @@ from app.models.resume import Resume
 from app.models.ssn_events import ssn_removed
 from app.models.taught_field import TaughtField
 from app.models.user import User
-from app.profile import legacy, switch
+from app.profile import answer_once_switch, legacy, switch
 from app.profile import read as profile_read
 from app.schemas.resume import CoverLetterFileOut
 from app.services import (
@@ -91,6 +91,11 @@ async def get_bundle(
     # the answers kept per past job. Said every time, so a new answer (or the
     # switch turned off) reaches Job Catcher at its next check.
     work = await work_follow_ups.bundle_part(db, user)
+    # 091 FR-1005: the 0.99.0 carry behaviour (new cards and fills in Job
+    # Catcher), unless admin turned it off. Said every time, like the above.
+    carry = (
+        await answer_once_switch.state_for(db, user, key=answer_once_switch.CARRY_KEY)
+    )["on"]
     if version and version == current:
         return {
             "changed": False,
@@ -100,6 +105,7 @@ async def get_bundle(
             "rules": rules,
             "matcher": matcher,
             "work": work,
+            "carry_091": carry,
         }
     if on:
         bundle = await profile_read.autofill_bundle(
@@ -118,6 +124,7 @@ async def get_bundle(
     bundle["rules"] = rules
     bundle["matcher"] = matcher
     bundle["work"] = work
+    bundle["carry_091"] = carry
     # Not read into work history yet: read it after responding; the next change
     # check picks it up (the version includes when it was read).
     resume_id = bundle.pop("resume_id", None)

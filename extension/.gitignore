@@ -13,3 +13,6 @@ test/lab/any-box-085/app.js
 # Real pages saved by people's "Save this page for testing" (spec 053): private,
 # downloaded by the owner from Admin > Saved test pages. NEVER commit them.
 test/real-private/
+# The carry scoreboard (spec 091) writes what it read off real pages here when
+# no private folder is given (CARRY_PRIVATE). NEVER commit it.
+test/carry/.out/

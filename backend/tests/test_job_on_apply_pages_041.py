@@ -76,6 +76,7 @@ async def test_the_bundle_says_whether_ai_writing_is_on(
     again.pop("rules")  # the rule map's ETag (072 D1)
     again.pop("matcher")  # the rules matcher's mode (084 D41)
     again.pop("work")  # the work-experience switch (085 C)
+    again.pop("carry_091")  # the 0.99.0 carry switch (091 FR-1005)
     assert again == {
         "changed": False,
         "version": first["version"],

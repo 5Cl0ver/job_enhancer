@@ -59,7 +59,7 @@ test("employment blocks get the résumé's jobs — never your own address or ph
   await page.close();
 });
 
-test("answers are saved as you move on: everyday ones everywhere, this company's for this site, essays offered not filled; Undo removes one", async () => {
+test("answers are saved as you move on: everyday ones everywhere, this company's for this site, a 'why us' essay never offered at another company; Undo removes one", async () => {
   const page = await ext.context.newPage();
   await page.goto(lab.url("/lab/learn.html"));
   expect((await ext.autofill(page)).ok).toBe(true);
@@ -91,7 +91,7 @@ test("answers are saved as you move on: everyday ones everywhere, this company's
   await ext.worker.evaluate(() => chrome.storage.local.remove(["je_autofill"]));
 
   // Another company's application (another site): the everyday answer fills;
-  // "worked for our company" doesn't; the essay is offered, never filled.
+  // "worked for our company" doesn't; the essay about that company is neither filled nor offered.
   const other = await ext.context.newPage();
   await other.goto(lab.otherOrigin("/lab/learn.html"));
   expect((await ext.autofill(other)).ok).toBe(true);
@@ -101,8 +101,11 @@ test("answers are saved as you move on: everyday ones everywhere, this company's
   const p2 = await ext.context.newPage();
   await p2.goto(`chrome-extension://${ext.extensionId}/dist/panel/index.html?tab=${await ext.tabIdOf(other)}`);
   await openList(p2, /^Need you/);
-  await p2.getByRole("button", { name: /^Use '/ }).click();
-  await expect(other.locator("#why")).toHaveValue(/Brightfold's mission/);
+  // 091 FR-109: "Why do you want to work here?" written for Brightfold is
+  // never offered at another company: the row is there, with no "Use '…'".
+  await expect(p2.getByText(/why do you want to work here/i).first()).toBeVisible({ timeout: 8000 });
+  await expect(p2.getByRole("button", { name: /^Use '/ })).toHaveCount(0);
+  await expect(other.locator("#why")).toHaveValue("");
   await Promise.all([page.close(), panel.close(), other.close(), p2.close()]);
 });
 

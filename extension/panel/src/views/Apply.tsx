@@ -26,7 +26,7 @@ import { pressSays, retryOnce } from "@/lib/press";
 import { filesLabel, type SavedJob } from "@/lib/context";
 import { useJobSuggestion } from "@/lib/suggestion";
 import { openShortcuts, useShortcut } from "@/lib/shortcut";
-import { BOOL_PROFILE, CHOICE_KINDS, PROFILE_LABELS, aiAction, buildCards, draftAction } from "@/lib/quickCards";
+import { BOOL_PROFILE, CHOICE_KINDS, PROFILE_LABELS, aiAction, buildCards, draftAction, whyLine } from "@/lib/quickCards";
 import { EssayDraft, useEssayOn } from "@/components/EssayDraft";
 import { HistoryHelp, UseAi } from "@/components/UseAi";
 import { QuickCards } from "@/views/QuickCards";
@@ -40,6 +40,7 @@ import { startPointing } from "@/views/Point";
 import { AnswerOnceCard, OnceFrom } from "@/components/AnswerOnceCard";
 import { shownValue } from "../../../src/autofill/shownValue.js";
 import { MapCard } from "@/components/MapCard";
+import { chipFor } from "@/lib/sources";
 import { usePanel, type FillAlready, type FillCheck, type FillEntry, type FillNeed, type FillStatus, type FillSuggestion, type Focus, type Presence, type SavedAnswer } from "@/lib/store";
 
 const SOURCE: Record<string, { label: string; tone: string }> = {
@@ -56,7 +57,8 @@ export const WHY: Record<string, string> = {
   secret: "Only you type this, on the page",
   // 090 US6: plain words, one next step.
   sensitive: "Private question: you answer it on the page.",
-  pay_range: "Your saved pay doesn't fit this job",
+  // (091: said of every pay box, it read "doesn't fit this job" beside a note that the job's pay isn't known, and a button to use it.)
+  pay_range: "Pay: yours to confirm",
   consent: "An agreement only you can tick",
   // A marketing sign-up ("Receive updates from…", 073): never filled for you.
   marketing: "A sign-up for emails: only you choose to subscribe",
@@ -553,7 +555,7 @@ export function Apply({
             <Section title="Need you" count={needYou.length} dot="bg-needs" open={isOpen("need")} onToggle={() => toggle("need")}>
               <HistoryHelp key={`${tab.id}|${tab.url}`} needs={needYou} tabId={tab.id ?? undefined} />
               {needsFirst(needYou).map((n) => (
-                <NeedRow key={`${n.frameId}:${n.id}`} need={n} letterJob={fillJob} again={again} onLetter={fillJob ? () => onWrite(fillJob.job_listing_id, true) : undefined} onFill={() => void autofill(null)} />
+                <NeedRow key={`${n.frameId}:${n.id}`} need={n} letterJob={fillJob} again={again} onLetter={fillJob ? () => onWrite(fillJob.job_listing_id, true) : undefined} onFill={() => void autofill(null)} jobAsked={workAsk} />
               ))}
             </Section>
           )}
@@ -1362,15 +1364,23 @@ function EntryRow({ entry }: { entry: FillEntry }) {
   const act = useAction();
   const [editing, setEditing] = React.useState(false);
   const [undoFailed, setUndoFailed] = React.useState(false);
-  const src = entry.fixed ? { label: "You", tone: "bg-muted text-foreground" } : SOURCE[entry.source] || SOURCE.profile;
+  const base = entry.fixed ? { label: "You", tone: "bg-muted text-foreground" } : SOURCE[entry.source] || SOURCE.profile;
+  // (091 climb 2) A profile answer says how it got there ("Profile, from
+  // your résumé"), never the bare word: the same words as the Review.
+  const from = !entry.fixed && entry.source === "profile" && entry.origin?.kind === "profile" && entry.origin.detail ? chipFor({ kind: "profile", detail: entry.origin.detail }) : "";
+  const src = from && from !== "Your profile" ? { ...base, label: from } : base;
   return (
     <li className="px-4 py-2.5">
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
           <ClampText text={entry.label} className="text-xs text-muted-foreground" />
           <ClampText text={entry.value || "—"} className="font-medium" />
+          {/* Under the answer, never beside it (091 Prove: a long "Profile, from your old
+              profile" beside three buttons squeezed the question to one letter a line). */}
+          <span className={cn("mt-1 inline-block max-w-full truncate rounded-full px-2 py-0.5 align-top text-[10.5px] font-medium", src.tone)} title={src.label} data-testid="source-chip">
+            {src.label}
+          </span>
         </div>
-        <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-medium", src.tone)}>{src.label}</span>
         {/* Its box left the page (a section saved, a row removed): nothing there to show or fix. */}
         {entry.saved && <span className="shrink-0 text-[10.5px] text-muted-foreground">Not on the page now</span>}
         {!entry.saved && (
@@ -1401,8 +1411,10 @@ function EntryRow({ entry }: { entry: FillEntry }) {
       {/* A choice Undo can't take back (none was chosen before), or one it
           tried and couldn't: said, so the user changes it on the page (spec 052). */}
       {(undoFailed || (!entry.can_undo && !entry.saved && UNDO_CHOICE.has(entry.kind) && !isDialCode(entry))) && (
-        <p className="mt-1 text-[11px] text-needs" data-testid="cant-undo">
-          {entry.locked ? WONT_EMPTY : `${undoFailed ? "Couldn't undo this one." : "Undo can't clear this choice."} Change it on the page if it's wrong.`}
+        // (091: a plain choice that can't be un-chosen is no warning — said quietly, in
+        // grey; only an Undo that was tried and failed, or a locked list, is orange.)
+        <p className={`mt-1 text-[11px] ${undoFailed || entry.locked ? "text-needs" : "text-muted-foreground"}`} data-testid="cant-undo">
+          {entry.locked ? WONT_EMPTY : undoFailed ? "Couldn't undo this one. Change it on the page if it's wrong." : "To change it, pick another choice on the page."}
         </p>
       )}
       {entry.unsure && (!entry.fixed || !!entry.verify) && (
@@ -1601,7 +1613,7 @@ function CheckRow({ item }: { item: FillCheck }) {
  * opens Write on "Myself" for THAT job (`onLetter`, spec 041); with no job
  * it's only a file to upload.
  */
-function NeedRow({ need, letterJob, again = "Fill again", onLetter, onFill }: { need: FillNeed; letterJob?: SavedJob | null; again?: string; onLetter?: () => void; onFill?: () => void }) {
+function NeedRow({ need, letterJob, again = "Fill again", onLetter, onFill, jobAsked = false }: { need: FillNeed; letterJob?: SavedJob | null; again?: string; onLetter?: () => void; onFill?: () => void; /** 091 FR-601: the card above is already asking which job. */ jobAsked?: boolean }) {
   const act = useAction();
   const { tab } = usePanel();
   const [editing, setEditing] = React.useState(false);
@@ -1657,9 +1669,9 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter, onFill }: { 
             {need.required && need.reason !== "required" && <span data-testid="need-required"> · {WHY.required}</span>}
           </p>
           {/* Why it was left, said plainly (spec 052): a pay outside the job's, years with one skill… */}
-          {need.note && (
+          {whyLine(need) && (
             <p className="break-words text-xs text-muted-foreground" data-testid="need-note">
-              {need.note}
+              {whyLine(need)}
             </p>
           )}
           {/* Choices you can't answer from here (an agreement…): listed so you know them. */}
@@ -1705,10 +1717,19 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter, onFill }: { 
           </Button>
         )}
       </div>
-      {picksJob && onFill && (
+      {picksJob && onFill && !jobAsked && (
         <div className="pt-1.5">
           <JobPick action="Fill my jobs here" onDone={() => onFill()} />
         </div>
+      )}
+      {/* 091 FR-601: one job question at a time. The card above asks it; this row points there. */}
+      {picksJob && jobAsked && (
+        <p className="pt-1.5 text-xs text-muted-foreground" data-testid="need-pick-above">
+          Pick the job above.{" "}
+          <button type="button" className="cursor-pointer text-primary underline underline-offset-2" onClick={() => document.querySelector('[data-testid="work-choice"]')?.scrollIntoView({ block: "center", behavior: "smooth" })}>
+            Show me
+          </button>
+        </p>
       )}
       {adding && (
         <>
@@ -1815,6 +1836,9 @@ function Learned() {
   const [keepP, setKeepP] = React.useState<Record<string, boolean>>({});
   const [busy, setBusy] = React.useState(false);
   const [note, setNote] = React.useState("");
+  // (091 climb 2) "Saved to your profile" is said about the page it was saved
+  // on: another page (the next site's "Ready to fill") never still shows it.
+  React.useEffect(() => setNote(""), [tab.url]);
   if (!tab.id || (!profileKeys.length && !careerKeys.length && !note)) return null;
   // Only first answers (nothing in the profile yet, 090 FR-108): "Save for next time?".
   const firstOnly = !profileKeys.length && careerKeys.length > 0 && careerKeys.every((k) => career[k].first);

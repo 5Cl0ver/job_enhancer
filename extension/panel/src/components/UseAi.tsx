@@ -19,7 +19,7 @@ import { send } from "@/lib/chrome";
 import { CHOICE_KINDS, historyNeeds } from "@/lib/quickCards";
 import type { FillNeed } from "@/lib/store";
 import { useEssayOn } from "@/components/EssayDraft";
-import { AI_WAIT, AiSaidLine, aiSaid } from "@/components/AiSaid";
+import { AI_WAIT, AiSaidLine, aiReply, aiSaid } from "@/components/AiSaid";
 
 type Status = "ok" | "no_job" | "needs_tap" | "refused" | "off" | "ai_failed" | "limit" | "no_history";
 
@@ -99,14 +99,16 @@ export function UseAi({ need, tabId }: { need: FillNeed; tabId: number }) {
     setBusy(true);
     setError("");
     const rid = extra.resume_id || tapped;
-    const r = ((await send({
-      type: "aiAnswer",
-      tabId,
-      question: need.label,
-      ...(choices.length ? { options: choices } : { max }),
-      ...(rid ? { resume_id: rid, resume_tapped: true } : {}),
-      ...(extra.again ? { again: true } : {}),
-    })) || {}) as AnswerReply;
+    const r = aiReply<AnswerReply>(
+      await send({
+        type: "aiAnswer",
+        tabId,
+        question: need.label,
+        ...(choices.length ? { options: choices } : { max }),
+        ...(rid ? { resume_id: rid, resume_tapped: true } : {}),
+        ...(extra.again ? { again: true } : {}),
+      }),
+    );
     setBusy(false);
     setReply(r);
     if (r.status === "ok" && !r.pick) {
@@ -163,6 +165,7 @@ export function UseAi({ need, tabId }: { need: FillNeed; tabId: number }) {
             void ask({ resume_id: o.resume_id });
           }}
         />
+        {busy && <Muted data-testid="ai-wait">{AI_WAIT}</Muted>}
       </div>
     );
   }
@@ -221,7 +224,7 @@ export function HistoryHelp({ needs, tabId }: { needs: readonly FillNeed[]; tabI
     const rid = resumeId || tapped;
     // Only what the outline needs: never what a box holds.
     const sent = boxes.map((n) => ({ id: n.id, label: n.label, kind: n.kind, options: n.options, section: n.section, block: n.block, max: n.max }));
-    const r = ((await send({ type: "historyHelp", tabId, needs: sent, ...(rid ? { resume_id: rid, resume_tapped: true } : {}) })) || {}) as HelpReply;
+    const r = aiReply<HelpReply>(await send({ type: "historyHelp", tabId, needs: sent, ...(rid ? { resume_id: rid, resume_tapped: true } : {}) }));
     setBusy(false);
     setReply(r);
     setDone({});
@@ -252,7 +255,8 @@ export function HistoryHelp({ needs, tabId }: { needs: readonly FillNeed[]; tabI
           <Button variant="outline" size="sm" className="self-start" busy={busy} onClick={() => ask()} data-testid="history-ask">
             <Sparkles aria-hidden /> Place my résumé with AI
           </Button>
-          {reply?.status && <Muted data-testid="history-said">{said(reply.status)}</Muted>}
+          {busy && <Muted data-testid="history-wait">{AI_WAIT}</Muted>}
+          {reply?.status && !busy && <Muted data-testid="history-said">{said(reply.status)}</Muted>}
         </div>
       ) : reply.status === "needs_tap" ? (
         <div className="pt-1">

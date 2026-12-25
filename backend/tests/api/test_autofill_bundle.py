@@ -64,6 +64,8 @@ class TestBundle:
         # The work-experience switch (085 C): on by default since 088, with no
         # answers kept yet.
         assert again.pop("work") == {"mode": "on", "follow_ups": []}
+        # The 0.99.0 carry switch (091 FR-1005): on unless admin turned it off.
+        assert again.pop("carry_091") is True
         assert again == {
             "changed": False,
             "version": v,

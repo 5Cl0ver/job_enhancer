@@ -99,6 +99,26 @@ _OFFICE_DAYS = re.compile(
     r"\b(?:office|on[- ]?site|in[- ]person|hybrid)\b[^?]{0,60}\bdays?\b",
     re.I,
 )
+# 091 climb 2: coming in to a workplace, asked without a day count or in
+# other words ("work in a hybrid capacity from our Chicago office", "work
+# from our Foster City HQ 3 days per week", "commute into Downtown Denver 5
+# times a week ... in office"). The same question as the one above: still
+# only ever offered.
+_OFFICE_COME_IN = re.compile(
+    r"\b(?:hq|headquarters)\b[^?]{0,60}\b(?:days?|times?)\b|"
+    r"\b(?:days?|times?)\b[^?]{0,60}\b(?:hq|headquarters)\b|"
+    r"\bcommut(?:e|ing|able)\b[^?]{0,160}"
+    r"\b(?:office|hq|headquarters|on[- ]?site|in[- ]person|days?|times?)\b|"
+    r"\b(?:hybrid|on[- ]?site|in[- ]office|in[- ]person)\b[^?]{0,80}"
+    r"\b(?:office|hq|headquarters)\b",
+    re.I,
+)
+# Never a choice of office, a count to type, a preference or a move.
+_NOT_COME_IN = re.compile(
+    r"\bwhich\b|\bhow (?:many|often|far|long)\b|\bprefer|\brelocat|\bremote\b|"
+    r"\bwhere\b|\bwhat\b|\bclosest\b|\bnearest\b",
+    re.I,
+)
 _PLACEHOLDER = "<company>"
 
 
@@ -110,7 +130,10 @@ def how_heard(text: str | None) -> bool:
 
 def office_days(text: str | None) -> bool:
     """How many days in the office / on site (090 FR-104)."""
-    return bool(_OFFICE_DAYS.search(str(text or "")))
+    t = str(text or "")
+    if _OFFICE_DAYS.search(t):
+        return True
+    return bool(_OFFICE_COME_IN.search(t)) and not _NOT_COME_IN.search(t)
 
 
 def job_relative(text: str | None, company_names: Iterable[str] = ()) -> bool:

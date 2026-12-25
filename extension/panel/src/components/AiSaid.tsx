@@ -39,8 +39,23 @@ export const TOPIC_WORDS: Record<string, string> = {
   gap: "employment-gap",
 };
 
-/** The waiting line while the AI writes (090 FR-203; the app gives an essay 42 s). */
-export const AI_WAIT = "Writing… this can take up to 45 s.";
+/** The waiting line while the AI writes (091 FR-502, FR-505: the app gives up inside 20 s, the panel at 30). */
+export const AI_WAIT = "Writing… up to 30 s.";
+
+const KNOWN: ReadonlySet<string> = new Set(["ok", "no_job", "needs_tap", "refused", "off", "ai_failed", "limit", "no_history"]);
+
+/**
+ * 091 FR-503: whatever came back from a Use AI press, the row has something
+ * to show. No reply, an empty one, the panel's own time-out (`timedOut`) or
+ * a status this panel doesn't know all become "no draft" with Try again;
+ * never a silent return to the first button.
+ */
+export function aiReply<T extends AiOutcome>(r: unknown): T {
+  const o = (r && typeof r === "object" ? r : {}) as Record<string, unknown>;
+  if (typeof o.status === "string" && KNOWN.has(o.status)) return o as T;
+  const late = o.timedOut === true || o.reason === "slow";
+  return { status: "ai_failed", why: late ? "timeout" : "failed" } as T;
+}
 
 /** The one line and button for an outcome that isn't an answer. */
 export function aiSaid(r: AiOutcome): { text: string; button: AiButton; label?: string } {
@@ -54,7 +69,8 @@ export function aiSaid(r: AiOutcome): { text: string; button: AiButton; label?: 
     case "off":
       return { text: "Turn on Smart boost to use AI.", button: "boost", label: "Turn on" };
     case "limit":
-      return { text: "That's today's AI answers. Try again tomorrow.", button: null };
+      // 091 FR-506: a limit still has a next step (the box is theirs to answer).
+      return { text: "That's today's AI answers. Answer this one yourself; AI is back tomorrow.", button: "show", label: "Show me" };
     case "no_history":
       return { text: "Your résumé hasn't been read yet.", button: "read", label: "Read my résumé" };
     default:

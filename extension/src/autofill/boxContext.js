@@ -24,6 +24,42 @@ const NOT_A_LABEL = /\d|@|https?:|www\.|\.(?:pdf|docx?|txt|rtf|png|jpe?g)\b/i;
 const AUTOCOMPLETE = /^[a-z0-9-]+$/;
 const NEIGHBOURS_MAX = 4;
 
+// 091 FR-103: the labels of one job, school or reference entry, with nothing
+// else said (the same list as the app's answer_anywhere/decide.py
+// `_ENTRY_LABEL`). "Current company", "Desired salary" and "Location" are
+// not here: they are questions about the person, asked once per form.
+const ENTRY_LABEL = new RegExp(
+  [
+    "^(?:(?:job|position|role|work)[ /]*)?(?:title|position|role)(?: title)?$",
+    "^position ?/ ?title$",
+    "^(?:company|employer|organi[sz]ation)(?: name)?$",
+    "^(?:present|current|start|end|from|to|until)$",
+    "^(?:start|end|from|to) (?:date|month|year)$",
+    "^(?:description|summary|responsibilities|duties|experience|experience summary|job description|role description)$",
+    "^(?:school|degree|major|field of study|discipline)(?: name)?$",
+    "^i (?:currently|still) (?:work|study) here$",
+    "^currently (?:work|study) here$",
+  ].join("|"),
+);
+
+/** Is this wording a résumé entry's own label ("Title", "Company", "Start date")? */
+export function entryLabel(text) {
+  const t = squash(String(text ?? "").toLowerCase().replace(/[^a-z0-9/ ]+/g, " "));
+  return ENTRY_LABEL.test(t);
+}
+
+/**
+ * 091 FR-103: an entry label under a heading that names past jobs or schools
+ * (numbered or not), or beside another entry label ("Title" next to
+ * "Company"), sits in a résumé entry. Its answer is that entry's, from the
+ * résumé: never a past answer to some other question.
+ */
+export function inEntry(question, section, neighbours = []) {
+  if (!entryLabel(question)) return false;
+  if (REPEAT_WORDS.test(squash(section))) return true;
+  return (neighbours || []).some((n) => entryLabel(typeof n === "string" ? n : n?.question));
+}
+
 /** A section heading's row number when it names a repeated block, else null. */
 export function rowOf(section) {
   const s = squash(section);
@@ -65,7 +101,7 @@ export function boxContext(field, { neighbours = [] } = {}) {
   return {
     section: NOT_A_LABEL.test(section) && row == null ? "" : section,
     row,
-    repeatable: row != null,
+    repeatable: row != null || inEntry(field?.question, section, neighbours),
     hidden: false, // a box Job Catcher can't see is never sent (onPage)
     autocomplete: autocompleteOf(h.autocomplete),
     dial: Boolean(h.dialCode || h.itiDial) || opts.some((o) => DIAL.test(o)),

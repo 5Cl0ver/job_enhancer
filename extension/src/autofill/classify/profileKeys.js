@@ -286,7 +286,8 @@ const RULES = [
   { key: "skills", re: /^(key |technical |relevant |professional |core |your )?skills( (and|&) (expertise|competencies|qualifications))?\s*(\(.*\))?\s*:?$|^list (of )?(your )?(key |relevant |technical )?skills[^?]*$/i },
   // Per hour / per year beside the salary (iCIMS' "Desired Salary Time Frame").
   { key: "salary_period", re: /(salary|pay|compensation|wage)[\s_-]*(time[\s_-]*frame|period|frequency|basis|unit|interval)\b/i },
-  { key: "desired_salary", re: /desired[\s_-]*(salary|pay|compensation)|\b(ideal|target|expected)[\s_-]*(annual[\s_-]*|yearly[\s_-]*|base[\s_-]*)?(salary|pay|compensation)\b|salary[\s_-]*(expectation|requirement)|expected[\s_-]*(salary|pay|compensation)|compensation[\s_-]*expect|^salary$/i },
+  // (091 Prove: "desired total compensation", "expected total base pay compensation": words between; never one end of a range.)
+  { key: "desired_salary", re: /\b(desired|ideal|target|expected)[\s_-]+(?:(?:total|annual|yearly|base|gross|cash|starting|overall)[\s_-]+){1,3}(salary|pay|compensation)\b(?![\s_-]*(range|band))(?![^?.]*\b(range|band)\b[^?.]*\b(min(imum)?|max(imum)?|low(er)?|high(er)?|start|end|beginning|top|bottom)\b)|desired[\s_-]*(salary|pay|compensation)|\b(ideal|target|expected)[\s_-]*(annual[\s_-]*|yearly[\s_-]*|base[\s_-]*)?(salary|pay|compensation)\b|salary[\s_-]*(expectation|requirement)|expected[\s_-]*(salary|pay|compensation)|compensation[\s_-]*expect|^salary$/i },
   // A date to start, split in boxes ("Earliest Available Date Month", Oracle).
   { key: "start_date_month", re: /(start|available|availability)[\s\S]*\bmonth\W*$/i },
   { key: "start_date_day", re: /(start|available|availability)[\s\S]*\bday\W*$/i },
@@ -303,7 +304,8 @@ const RULES = [
   // A third (or later) address line (Dayforce, spec 041): never line 1's copy.
   { key: "address_line3", re: /address[\s_-]*line[\s_-]*[3-9]|\baddress[\s_-]*[3-9]\b/i },
   // "Address (line 2)" (Taleo, spec 044) and "Address 2" are never the street.
-  { key: "address_line2", re: /address[\s_-]*\(?\s*line[\s_-]*2|\baddress[\s_-]*2\b|apartment|\bapt\b|\bunit\b|suite/i },
+  // 091 FR-108: "suite" only as an address part ("Apt / Suite", "Suite number"), never "Google suite of products".
+  { key: "address_line2", re: /address[\s_-]*\(?\s*line[\s_-]*2|\baddress[\s_-]*2\b|apartment|\bapt\b|\bunit\b|\bsuite\b(?!\s+of\b)(?=\s*(?:$|[#/,)(:*]|number|no\b|or\b))|(?:apt|apartment|unit|floor)\W*(?:or\W*)?suite/i },
   { key: "address_line1", re: /address[\s_-]*\(?\s*line[\s_-]*1|street[\s_-]*address|^street|^address\b|^address line$|home address/i },
   { key: "city", re: /\bcity\b|\btown\b/i },
   { key: "postal_code", re: /postal|\bzip\b|zip[\s_-]*code|post[\s_-]*code/i },

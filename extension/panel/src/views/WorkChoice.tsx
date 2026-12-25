@@ -31,9 +31,25 @@ export interface WorkState {
   asking: boolean;
   /** Confirmed for this application: `jobId` null = the usual résumé. */
   confirmed: { jobId: string | null; title: string } | null;
+  /** The background has answered for this tab (091 FR-601: until then nobody asks a job question). */
+  loaded?: boolean;
 }
 
 const OFF: WorkState = { on: false, tie: null, asking: false, confirmed: null };
+
+// 091 FR-604: what changing means the answer may have changed. The first
+// four are 085's; the rest are a job saved or linked from this page, a
+// "Not this job", and this tab's own confirm.
+const RELOAD_SESSION = ["je_work_ok", "je_tab_press", "je_page_confirm", "je_not_this"];
+const RELOAD_LOCAL = ["je_autofill", "je_page_job", "je_saved_cache"];
+
+/** Does a storage change mean the work choice should be asked for again? */
+export function workChoiceChanged(changes: Record<string, unknown>, area: string, tabId: number | null | undefined): boolean {
+  const keys = Object.keys(changes || {});
+  if (area === "session") return keys.some((k) => RELOAD_SESSION.includes(k) || (tabId != null && k === `je_confirm_tab:${tabId}`));
+  if (area === "local") return keys.some((k) => RELOAD_LOCAL.includes(k));
+  return false;
+}
 
 /** The background's word on this tab; `refresh` after a fill or a tap. */
 export function useWorkChoice(): WorkState & { refresh: () => void } {
@@ -47,17 +63,25 @@ export function useWorkChoice(): WorkState & { refresh: () => void } {
     const load = async () => {
       if (tabId == null) return setState(OFF);
       const r = (await send({ type: "getWorkChoice", tabId })) as Partial<WorkState> | null;
-      if (live) setState(r?.on ? { on: true, tie: r.tie || null, asking: !!r.asking, confirmed: r.confirmed || null } : OFF);
+      if (live) setState(r?.on ? { on: true, tie: r.tie || null, asking: !!r.asking, confirmed: r.confirmed || null, loaded: true } : { ...OFF, loaded: true });
     };
+    // Another page: what was known is the last page's until the answer comes.
+    setState((was) => (was.loaded ? { ...was, loaded: false } : was));
     load();
-    // A tap, a press on a listing, the switch or the saved jobs changing.
+    // A tap, a press on a listing, the switch, the saved jobs or the page's own job changing.
     const onChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
-      if ((area === "session" && (changes.je_work_ok || changes.je_tab_press)) || (area === "local" && (changes.je_autofill || changes.je_page_job))) load();
+      if (workChoiceChanged(changes, area, tabId)) load();
     };
     chrome.storage.onChanged.addListener(onChanged);
+    // The page's fill session started over (a new step, a reload).
+    const onMessage = (msg: { type?: string; tabId?: number }) => {
+      if (msg?.type === "sessionChanged" && (msg.tabId == null || msg.tabId === tabId)) load();
+    };
+    chrome.runtime?.onMessage?.addListener?.(onMessage);
     return () => {
       live = false;
       chrome.storage.onChanged.removeListener(onChanged);
+      chrome.runtime?.onMessage?.removeListener?.(onMessage);
     };
   }, [tabId, url, n]);
   return { ...state, refresh: () => setN((x) => x + 1) };

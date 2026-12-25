@@ -118,7 +118,7 @@ def run_rules(
     bare = Counter(r.cleaned for r in box_reads.values() if r.bare and r.cleaned)
     out: list[Decision] = []
     for b in boxes:
-        if b.ctx.hidden or b.ctx.repeatable:
+        if b.ctx.hidden or b.ctx.repeatable or rules.in_entry(b.question, b.ctx):
             out.append(Decision(b.id, "none", "skipped"))
             continue
         br = box_reads[b.id]

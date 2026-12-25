@@ -24,7 +24,7 @@ import { TAP_MAX, WONT_EMPTY } from "@/lib/choices";
 import { appUrl, noWriteSays, send } from "@/lib/chrome";
 import { cn } from "@/lib/utils";
 import { UPDATE_TO_FILL } from "@/lib/update";
-import { PROFILE_LABELS, aiLine, buildCards, deckReducer, hintLine, keepValue, keyAction, sureCards, toAsk, viaOf, type AiSuggestion, type Card as QuickCard } from "@/lib/quickCards";
+import { PROFILE_LABELS, aiLine, buildCards, deckReducer, hintLine, keepValue, keyAction, sureCards, toAsk, viaOf, whyLine, type AiSuggestion, type Card as QuickCard } from "@/lib/quickCards";
 import { AiSeenLink } from "@/views/AiSeen";
 import { AnswerOnceCard } from "@/components/AnswerOnceCard";
 import { MapCard } from "@/components/MapCard";
@@ -362,9 +362,16 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
           <div className="flex flex-col gap-3.5" data-testid="quick-card" data-card={card.key}>
             <div className="flex items-start gap-2">
               <div className="min-w-0 flex-1">
-                <ClampText text={label} long={110} className="text-xl font-semibold leading-snug" />
+                {/* (091 climb 2) The one question to answer is read whole: six lines before it folds, never two. */}
+                <ClampText text={label} long={110} clamp="line-clamp-6" className="text-xl font-semibold leading-snug" />
                 {card.mode === "profile" && <p className="mt-1 text-xs text-muted-foreground">Not in your profile yet: answered here, it's saved to your profile ({PROFILE_LABELS[card.need.key || ""]}).</p>}
                 {card.mode !== "profile" && card.need.required && <p className="mt-1 text-xs text-muted-foreground">The page requires this one.</p>}
+                {/* (091 climb 2) Why it is the user's, or where a suggestion comes from: said on the card too, not only in the list below. */}
+                {card.mode !== "profile" && whyLine(card.need) && (
+                  <p className="mt-1 break-words text-xs text-muted-foreground" data-testid="quick-note">
+                    {whyLine(card.need)}
+                  </p>
+                )}
                 {/* 086 A: the user's own answer to this question, asked elsewhere in other words. */}
                 <AnswerOnceCard key={card.key} need={card.need} tabId={tab.id} />
                 {/* 087: what the AI read this box asks, when the profile has it. */}

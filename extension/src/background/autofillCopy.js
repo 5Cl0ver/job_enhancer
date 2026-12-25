@@ -30,6 +30,10 @@ export function fileNameOf(res, fallback = "resume.pdf") {
   }
 }
 const REFRESH_MS = 60_000;
+/** 091 FR-107: a held copy this old is checked before a press fills from it… */
+export const FRESH_MS = 10_000;
+/** …and the press waits this long at most for that check. */
+export const FRESH_WAIT_MS = 1_500;
 // The answer matcher's part of the bundle (084) when it says none: today's path.
 const OFF = Object.freeze({ mode: "off", index_etag: null, ai: "off" });
 const MODES = new Set(["off", "shadow", "on"]);
@@ -164,7 +168,7 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh, onRu
       // The shared rule map changed, or was turned off (072 D1): said every time.
       if (onRules && b.rules) onRules(b.rules).catch(() => {});
       if (b.changed === false) {
-        await chrome.storage.local.set({ [COPY]: { ...held, fetched_at: Date.now(), ai_writing: aiWriting, smart_boost: smartBoost, matcher: matcherOf(b), work: workOf(b) } });
+        await chrome.storage.local.set({ [COPY]: { ...held, fetched_at: Date.now(), ai_writing: aiWriting, smart_boost: smartBoost, matcher: matcherOf(b), work: workOf(b), carry_091: b.carry_091 !== false } });
         // A résumé that failed to download last time: try again.
         if (held?.resume) await fetchResume(headers, held.resume, gen).catch(() => {});
         return true;
@@ -191,6 +195,8 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh, onRu
           // the job-scoped ones, and the sensitive fields still to confirm
           // (keys only).
           matcher: matcherOf(b),
+          // 091 FR-1005: the 0.99.0 carry cards and fills, unless admin turned them off.
+          carry_091: b.carry_091 !== false,
           fields: isObject(b.fields) ? b.fields : {},
           job_fields: Array.isArray(b.job_fields) ? b.job_fields : [],
           needs_confirm: Array.isArray(b.needs_confirm) ? b.needs_confirm.filter((k) => typeof k === "string") : [],
@@ -313,8 +319,16 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh, onRu
       await refresh();
       ({ [COPY]: held } = await chrome.storage.local.get(COPY));
       if (!held) return { signedIn: true, copy: null, resume: null, waited, error: "unreachable" };
-    } else if (Date.now() - (held.fetched_at || 0) > REFRESH_MS) {
-      refresh(); // in the background: this press uses what's held
+    } else if (Date.now() - (held.fetched_at || 0) > FRESH_MS) {
+      // 091 FR-107: a copy older than a few seconds is checked before this
+      // press writes from it (a link the user just removed from their
+      // profile was still filled for up to a minute). The check is cheap
+      // and is waited for only briefly: a sleeping server never holds the
+      // press, it goes on with what's held and the check ends by itself.
+      const checked = refresh().catch(() => false);
+      await Promise.race([checked, new Promise((r) => setTimeout(r, FRESH_WAIT_MS))]);
+      ({ [COPY]: held } = await chrome.storage.local.get(COPY));
+      if (!held) return { signedIn: true, copy: null, resume: null, waited, error: "unreachable" };
     }
     // The résumé picked for this application (spec 020) wins — for the file
     // AND the jobs, schools and skills filled — then the usual one. Sections

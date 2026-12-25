@@ -11,7 +11,7 @@
       "Where are you currently located? | combobox | left for you (no_option)",
       "When can you start a new role? | date | filled (profile)",
       "Are you authorized to work in the country where the job is located? | buttons (2) | left for you (rejected)",
-      "We may provide immigration and sponsorship support to new employees based on th… | buttons (2) | left for you (unknown)",
+      "Will you now or in the future require sponsorship for employment visa status in… | buttons (2) | left for you (rejected)",
       "Are you able to work from our US office three days per week? | buttons (2) | left for you (unknown)",
       "Additional Information | textarea | left for you (essay)",
       "I acknowledge that I have opened, read, and understood the Arbitration Agreemen… | checkbox (1) | left for you (consent)",
@@ -186,7 +186,7 @@
     }
   },
   "lever-a-1": {
-    "press": "filled 10, left 10",
+    "press": "filled 8, left 12",
     "boxes": [
       "Resume/CV ATTACH RESUME/CV | file | would fill: profile (resume_file)",
       "Full name | text | filled (profile)",
@@ -200,8 +200,8 @@
       "Language Skill(s) (Check all that apply) | checkbox_list (33) | left for you (unknown)",
       "Preferred Name | What would you like us to call you? | text | filled (profile)",
       "Name Pronunciation | How do you pronounce your name? | text | left for you (no_data)",
-      "Are you legally authorized to work in the country for which you are applying? | radio (2) | filled (profile)",
-      "Will you now or in the future require sponsorship for employment visa status (e… | radio (2) | filled (profile)",
+      "Are you legally authorized to work in the country for which you are applying? | radio (2) | left for you (unknown)",
+      "Will you now or in the future require sponsorship for employment visa status (e… | radio (2) | left for you (unknown)",
       "Which university are you currently attending or did you last attend? Please sel… | select (3302) | would leave: sensitive",
       "Please tell us how you heard about this opportunity. | select (21) | left for you (unknown)",
       "What has been your favorite project or proudest accomplishment? Why? | textarea | left for you (unknown)",
@@ -212,8 +212,8 @@
       "Additional information | textarea | left for you (essay)"
     ],
     "matcher_on": {
-      "press": "filled 9, left 11",
-      "filled": 9
+      "press": "filled 8, left 12",
+      "filled": 8
     }
   },
   "lever-a-2": {

@@ -18,6 +18,7 @@ import { Alert, Button, Card, Muted } from "@/ui";
 import { send } from "@/lib/chrome";
 import { seenForPage } from "@/lib/aiSeen";
 import { answerOffer, chipTone, reviewCounts, reviewRows, sameLinkFor, shortDate, type OncePair, type ReviewRecord, type ReviewRow } from "@/lib/sources";
+import { usePanelMaybe } from "@/lib/store";
 import { shownValue } from "../../../src/autofill/shownValue.js";
 import { cn } from "@/lib/utils";
 import { AiSeen } from "@/views/AiSeen";
@@ -169,6 +170,12 @@ function Row({ row, tabId, onSeen }: { row: ReviewRow; tabId: number; onSeen: (p
   const offer = answerOffer(row);
   const kind = row.origin?.kind;
   const ai = kind === "ai_guess" || kind === "ai_draft" || kind === "ai_draft_edited";
+  // (091 climb 2) An empty box that has a one-tap suggestion waiting on its
+  // card says so: never a bare "Empty · Left for you" beside an answer on offer.
+  const needYou = usePanelMaybe()?.fill.needYou || [];
+  const waiting = row.empty && row.onShow ? needYou.find((n) => n.id === row.id && n.frameId === row.frame) : undefined;
+  const raw = waiting ? (waiting as { once?: { value?: string } }).once?.value || waiting.saved || "" : "";
+  const suggested = raw.length > 60 ? `${raw.slice(0, 59)}…` : raw;
   async function verdict(v: "right" | "not_same") {
     const r = await send({ type: "reviewVerdict", tabId, page: row.page, id: row.id, frame: row.frame, verdict: v, current: row.onShow });
     if (r?.ok) setSaid(v);
@@ -208,6 +215,11 @@ function Row({ row, tabId, onSeen }: { row: ReviewRow; tabId: number; onSeen: (p
           </span>
         )}
       </div>
+      {suggested && (
+        <span className="text-muted-foreground" data-testid="review-offer">
+          A suggestion is waiting on its card: “{suggested}”. One tap there uses it.
+        </span>
+      )}
       {link && (
         <span className="text-muted-foreground" data-testid="review-same-link">
           Filled because you said same{shortDate(link.updated_at || undefined) ? ` on ${shortDate(link.updated_at || undefined)}` : ""}.

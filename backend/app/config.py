@@ -28,9 +28,11 @@ class Settings(BaseSettings):
     # schedule ([410] Gone, e.g. meta/llama-3.2-11b-vision-instruct on
     # 2026-11-05), so the list is config, not code, and a daily check marks a
     # retired one for the owner. NVIDIA_MODELS is a comma-separated list.
+    # 091 FR-501: the first default of 090 (nemotron-3.5-bolt-e4b) never
+    # answered (12 of 12 timeouts, again on 2026-12-24); these two answer a
+    # short draft in 1 to 4 s with thinking off.
     nvidia_models_raw: str = Field(
-        default="nvidia/nemotron-3.5-bolt-e4b,"
-        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+        default="nvidia/nemotron-3-nano-omni-30b-a3b-reasoning,qwen/qwen4-35b-a3b",
         validation_alias="NVIDIA_MODELS",
     )
     # Optional single-model override (older deployments set NVIDIA_MODEL):

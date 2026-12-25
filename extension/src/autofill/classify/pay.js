@@ -137,6 +137,6 @@ export function payDecision(expectation, pay, question) {
   if (!want) return { fill: false, note: "No pay saved in your profile." };
   const off = payMismatch(expectation, pay, question);
   if (off) return { fill: false, note: off.note };
-  if (!jobPay(pay)) return { fill: false, note: `This job's pay isn't known here. Your saved pay is ${money(want)} a year: yours to fill.` };
+  if (!jobPay(pay)) return { fill: false, note: `This job's pay isn't known here, so your saved pay (${money(want)} a year) isn't filled by itself.` };
   return { fill: true };
 }

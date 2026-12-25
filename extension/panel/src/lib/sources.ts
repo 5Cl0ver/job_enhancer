@@ -6,6 +6,8 @@
 // (src/background/reviewLog.js) imports it too. Unit-tested in
 // test/review-sources-086c.spec.js.
 
+import { siteName } from "../../../src/autofill/siteName.js";
+import { instantOf } from "../../../src/autofill/answerOnce.js";
 export const ORIGIN_KINDS = ["profile", "your_answer", "ai_guess", "ai_draft", "ai_draft_edited", "resume", "letter", "you_typed", "left_for_you"] as const;
 export type OriginKind = (typeof ORIGIN_KINDS)[number];
 
@@ -77,20 +79,36 @@ export function originOf(b: SourceFacts): Origin | null {
 /** A date for a chip: "Dec 3, 2026", or "" when there's none. */
 export function shortDate(at: number | string | undefined): string {
   if (at == null || at === "") return "";
-  const d = new Date(at);
+  // (A time with no zone is the app's UTC, never this computer's own: 091.)
+  const d = new Date(instantOf(at));
   if (Number.isNaN(d.getTime())) return "";
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
+
+// How a profile answer got there (the app's answer source), in plain words.
+const PROFILE_FROM: Record<string, string> = {
+  you: "Profile, from your answers",
+  form: "Profile, from your answers",
+  resume: "Profile, from your résumé",
+  import: "Profile, from your old profile",
+  account: "Profile, from your account",
+  claude: "Profile, from a chat with Claude",
+  derived: "Profile, worked out from your answers",
+  restore: "Profile, restored by you",
+};
 
 /** The chip's words. */
 export function chipFor(o: Origin | null): string {
   if (!o) return "";
   switch (o.kind) {
     case "profile":
-      return "Your profile";
+      // 091 FR-401: how it got into the profile, in plain words (never the raw code).
+      return PROFILE_FROM[o.detail || ""] || "Your profile";
     case "your_answer": {
       const when = shortDate(o.answered_at);
-      if (o.site) return when ? `Your answer on ${o.site} (${when})` : `Your answer on ${o.site}`;
+      // 091 FR-402: "Your answer on Chime (Greenhouse)", never a raw host.
+      const where = o.site ? siteName(o.site) || o.site : "";
+      if (where) return when ? `Your answer on ${where} (${when})` : `Your answer on ${where}`;
       return when ? `Your earlier answer (${when})` : "Your earlier answer";
     }
     case "ai_guess":

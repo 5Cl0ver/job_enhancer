@@ -813,6 +813,8 @@ async function loadCopy({ auto = false, nonce = null } = {}) {
     // bundle says so), and with it on, the career profile's answers by
     // field, the job's own ones, and the sensitive fields still to confirm.
     matcher: copy.matcher || null,
+    // 091 FR-1005: admin's switch for the 0.99.0 carry cards and fills (on unless said off).
+    carry091: copy.carry_091 !== false,
     fields: copy.fields || {},
     job_fields: copy.job_fields || [],
     needs_confirm: copy.needs_confirm || [],

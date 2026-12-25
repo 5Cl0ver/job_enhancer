@@ -362,6 +362,36 @@ class EngineSwitchIn(BaseModel):
     pilot_users: list[uuid.UUID] | None = Field(None, max_length=sw.MAX_PILOT_USERS)
 
 
+@router.get("/carry/switch")
+async def get_carry_switch(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Spec 091 FR-1005: is 0.99.0's new learning on for this user (on by
+    default for everyone); the setting itself for admin."""
+    out = {"on": (await sw.state_for(db, user, key=sw.CARRY_KEY))["on"]}
+    if user.role == "admin":
+        out["setting"] = {"mode": (await sw.setting(db, key=sw.CARRY_KEY))["mode"]}
+    return out
+
+
+class CarrySwitchIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["off", "on"]
+
+
+@router.put("/carry/switch")
+async def put_carry_switch(
+    body: CarrySwitchIn,
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    full = await sw.set_setting(db, mode=body.mode, key=sw.CARRY_KEY)
+    await db.commit()
+    return {"setting": {"mode": full["mode"]}}
+
+
 @router.get("/answer-anywhere/switch")
 async def get_answer_anywhere_switch(
     user: User = Depends(get_current_user),
