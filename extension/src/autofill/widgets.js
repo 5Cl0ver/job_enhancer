@@ -366,7 +366,10 @@ function writeText(field, [value]) {
     // What the box held before: put back when the answer doesn't stick (085 E W5).
     const before = el.value ?? "";
     // Respect a field's max length (a phone box that takes 10 digits...).
-    const v = cutTo(value, field.hints?.maxLength || 0);
+    // A numbers-only box drops a phone's brackets, spaces and dashes, and
+    // with them most of the number (091): it gets the digits alone.
+    const digitsOnly = el.type === "number" && PHONE_LIKE.test(tidy(value)) && digits(value).length >= 7;
+    const v = cutTo(digitsOnly ? digits(value) : value, field.hints?.maxLength || 0);
     setNativeValue(el, v);
     // A page that drops a value set by script and keeps only typing (ADP's
     // sign-up and Personal Information boxes, spec 054: "The page didn't
@@ -405,6 +408,10 @@ export function garbledPhone(actual, wanted) {
   // another country): the same digits, but a code now in front that the
   // answer never had.
   if (a === w && w.length <= 10 && /^\s*\+/.test(String(actual ?? "")) && !/^\s*\+/.test(String(wanted ?? ""))) return true;
+  // Part of the number (091, a fresh live page: a numbers-only box kept
+  // "142" of "(503) 555-0142"): never the number. The same number without
+  // the +1 the answer wrote in front still is.
+  if (w.length >= 10 && a.length > 0 && a.length < w.length && w.includes(a) && w !== `1${a}`) return true;
   const i = w.length >= 7 ? a.lastIndexOf(w) : -1;
   if (i < 0 || a.length === w.length) return false;
   const rest = a.slice(0, i) + a.slice(i + w.length);

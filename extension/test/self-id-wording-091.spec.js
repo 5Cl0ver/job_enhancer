@@ -29,6 +29,16 @@ describe("the profile's sensitive choice, in a list read once it opens", () => {
     expect(sensitivePick(["Female"], CHIME_GENDER, "gender", "I identify my gender as:")).toBe(2);
     expect(sensitivePick(["Male"], opts("Man", "Non-binary", "Woman", "I prefer to self-describe", "I don't wish to answer"), "gender")).toBe(0);
   });
+  it("Male is never 'Transgender (male)' (Prove run 2, a fresh page): a choice that says another identity is the user's", () => {
+    const list = opts("Woman", "Man", "Non-Binary / Third Gender", "Transgender (male)", "Transgender (female)", "Prefer not to disclose", "Other");
+    expect(sensitivePick(["Male"], list, "gender", "Gender identity")).toBe(-1); // "Man" beside a choice that says "male" too: the user's
+    expect(sensitivePick(["Male"], opts("Female", "Trans male", "Non-binary"), "gender")).toBe(-1);
+    expect(sensitivePick(["Female"], opts("Male", "Transgender female", "Non-binary"), "gender")).toBe(-1);
+    // The plain choice with a note is still the answer.
+    expect(sensitivePick(["Male"], opts("Female", "Male (he/him)", "Non-binary"), "gender")).toBe(1);
+    // An answer that says it itself still finds its own choice.
+    expect(sensitivePick(["Transgender (male)"], list, "gender")).toBe(3);
+  });
   it("a choice never lands on a declining one", () => {
     expect(sensitivePick(["Male"], opts("Woman", "I don't wish to answer"), "gender")).toBe(-1);
   });

@@ -3,7 +3,7 @@
 // test/trust-044.spec.js (one ordered source per key: the profile first).
 import { notMine } from "./classify/notMine.js";
 import { answerKey, closestAnswer, isCompanySpecific, isOwnKey, isPlaceholderOption, isUsersOwn, matchOption, ownKey, ownSensitiveKey, sameWords, yesNo } from "./classify/answers.js";
-import { keptPick, mapKeptAnswer, noMatchNote, sameGroupChoice } from "./classify/optionMatch.js";
+import { OTHER_IDENTITY, keptPick, mapKeptAnswer, noMatchNote, sameGroupChoice } from "./classify/optionMatch.js";
 import { disabilityMeaning, veteranMeaning } from "./classify/sensitiveMeaning.js";
 import { formerEmployerAnswer, formerEmployerQuestion } from "./classify/formerEmployer.js";
 import { BOOL_KEYS, DECLINE, DECLINE_FORMS, HEARD_ABOUT, LEGAL_KEYS, OTHER_PERSON, dateForBox, fieldGuard, fitsKey, isPhoneExtension, profileKeyFor, sensitiveKind, untouchableChoice, valueForms } from "./classify/profileKeys.js";
@@ -1235,6 +1235,10 @@ export function sensitivePick(choices, options, kind = "", question = "") {
       i = matchOption(choice, options, { strict: true });
       if (i < 0) i = matchOption(choice, options);
       if (i >= 0 && DECLINE.test(options[i].label)) i = -1;
+      // A choice that says another identity than the answer does (091, a
+      // fresh live page: "Male" picked "Transgender (male)" by its shared
+      // word, beside a plain "Man"): never by a loose match.
+      if (i >= 0 && anotherIdentity(choice, options[i].label)) i = -1;
     }
     // The site's own wording of the same status (091), read as a kept answer
     // is (classify/optionMatch.js, closed-world): "I am not a veteran" on a
@@ -1245,6 +1249,11 @@ export function sensitivePick(choices, options, kind = "", question = "") {
     if (i >= 0) return i;
   }
   return -1;
+}
+
+/** `label` names an identity (transgender, non-binary, the other sex…) the answer doesn't. */
+function anotherIdentity(answer, label) {
+  return OTHER_IDENTITY.test(String(label || "")) && !OTHER_IDENTITY.test(String(answer || ""));
 }
 
 function otherWording(choice, options, kind, question) {

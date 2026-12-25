@@ -334,6 +334,9 @@ export function mapKeptAnswer(kept, page) {
   return hit(one(said.filter((_, k) => read[k] === want)), "yes_no");
 }
 
+/** A gender choice's words for an identity a plain "Male" / "Female" doesn't say. */
+export const OTHER_IDENTITY = /\btrans(gender|sexual)?\b|\bnon[- ]?binary\b|\bgender ?(queer|fluid|non[- ]?conforming)\b|\bqueer\b|\bintersex\b|\bagender\b|\btwo[- ]spirit\b|\bthird gender\b/i;
+
 /** Kinds where a choice either IS the group or isn't (no "protected", no "in the past"). */
 const GROUP_KINDS = new Set(["gender", "race", "hispanic"]);
 
