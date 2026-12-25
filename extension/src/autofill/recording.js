@@ -20,7 +20,9 @@
 //   abbreviations, salaries in their usual forms), then any other email
 //   address and phone number. Returns how many were replaced, by kind.
 
-import { idBoxWords, isSsnValue, scrubDeep as noSsnDeep, scrubSsn } from "./classify/ssn.js";
+import { holdsSsn, idBoxWords, isSsnValue, isSsnValueOf, scrubDeep as noSsnDeep, scrubHtml, scrubSsn } from "./classify/ssn.js";
+import { namesASecret } from "./classify/secrets.js";
+import { privateElement } from "./privateBox.js";
 
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
 // Never recorded: code, things that load from the site, and the page's own noise.
@@ -97,7 +99,7 @@ function attrsOf(el, tag, box, secretChoice) {
       if (el.checked && !secretChoice) out.push(["checked", ""]);
       if (el.getAttribute("value") != null) out.push(["value", el.getAttribute("value")]);
     } else if (type === "hidden") {
-      const v = String(el.value ?? "");
+      const v = secretChoice ? "" : String(el.value ?? "");
       const id = `${el.getAttribute("name") || ""} ${el.getAttribute("id") || ""}`.trim();
       if (v) out.push(["value", TOKEN_NAME.test(id) || OPAQUE.test(v) || v.length > 64 ? "[TOKEN]" : v]);
     } else if (type !== "password" && type !== "file" && !secretChoice) {
@@ -139,7 +141,17 @@ export function snapshotHtml(doc, { boxOf = () => null, questionOf = () => null,
     if (tag === "option") return false;
     if (idBoxWords(words)) return true;
     const type = (el.getAttribute?.("type") || "").toLowerCase();
-    if (type === "checkbox" || type === "radio" || type === "hidden") return false;
+    if (type === "checkbox" || type === "radio") return false;
+    if (type === "hidden") {
+      // A hidden box is the page's own, with no words: its name and id say
+      // what it is ("applicant[ssn]"), and nine digits in it are never
+      // recorded unless they say a phone or a ZIP (spec 093).
+      const names = [el.getAttribute?.("name"), el.getAttribute?.("id")];
+      return namesASecret(names) || isSsnValueOf(String(el.value ?? ""), [], null, { names });
+    }
+    // Spec 093: every word the box has (its name, its group, its
+    // placeholder's drawing, three boxes side by side), and what it holds.
+    if (privateElement(el, (x) => questionOf(x) || "")) return true;
     return isSsnValue(String(el.value ?? ""), words, el.getAttribute?.("placeholder"), el.getAttribute?.("aria-label"));
   };
   const walk = (node) => {
@@ -480,10 +492,27 @@ export function scrub(recording, secrets) {
   // The user's own details first; then anything shaped like a Social
   // Security number, whoever it belongs to (spec 092).
   const mine = scrubDeep(recording, secrets, byKind);
-  const out = noSsnDeep(mine);
+  // Spec 093: each page is also read as it READS, not only as it is
+  // written (a number split over three tags, a label and its value in two
+  // cells, nine digits standing alone in the text, a typed value).
+  let out = noSsnDeep(mine);
+  if (Array.isArray(out?.frames)) {
+    const frames = out.frames.map((f) => {
+      if (!f || typeof f.html !== "string") return f;
+      const html = scrubHtml(f.html);
+      return html === f.html ? f : { ...f, html };
+    });
+    if (frames.some((f, i) => f !== out.frames[i])) out = { ...out, frames };
+  }
   if (out !== mine) byKind.ssn = (byKind.ssn || 0) + 1;
   const replaced = Object.values(byKind).reduce((a, b) => a + b, 0);
   return { recording: { ...out, replaced }, replaced, byKind };
+}
+
+/** Does a scrubbed recording still hold anything the rule knows (the last look before it is packed)? */
+export function stillHoldsSsn(recording) {
+  if (holdsSsn(recording)) return true;
+  return (recording?.frames || []).some((f) => typeof f?.html === "string" && scrubHtml(f.html) !== f.html);
 }
 
 /** A web address with no query, fragment or session id (where tokens and names live). */

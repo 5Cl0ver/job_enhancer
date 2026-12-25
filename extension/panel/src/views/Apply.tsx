@@ -38,6 +38,7 @@ import { TypingCard } from "@/views/Typing";
 import { NextPage, StepModeAsk, StepModeChoice } from "@/views/StepMode";
 import { startPointing } from "@/views/Point";
 import { AnswerOnceCard, OnceFrom } from "@/components/AnswerOnceCard";
+import { shownValue } from "../../../src/autofill/shownValue.js";
 import { MapCard } from "@/components/MapCard";
 import { chipFor } from "@/lib/sources";
 import { usePanel, type FillAlready, type FillCheck, type FillEntry, type FillNeed, type FillStatus, type FillSuggestion, type Focus, type Presence, type SavedAnswer } from "@/lib/store";
@@ -1079,7 +1080,7 @@ function SavedRow({ tabId, saved }: { tabId: number; saved: SavedAnswer }) {
       <p className="text-[11px] text-muted-foreground">{SCOPE[saved.scope] || SCOPE.all}</p>
       {profile ? (
         <div className="flex items-center justify-between gap-2">
-          <ClampText text={saved.answer} className="min-w-0 flex-1 text-xs" />
+          <ClampText text={shownValue(saved.answer, saved.question_text)} className="min-w-0 flex-1 text-xs" />
           <Button variant="ghost" size="sm" onClick={() => openMemory()}>
             Edit in app
           </Button>
@@ -1193,7 +1194,7 @@ function FocusCard({ focus }: { focus: Focus }) {
             {focus.answer ? (
               <>
                 <span className="text-muted-foreground">I'd answer </span>
-                <b className="font-semibold">{focus.answer}</b>
+                <b className="font-semibold">{shownValue(focus.answer, focus.field?.label)}</b>
                 <span className="text-muted-foreground">
                   {" "}
                   ({focus.unsure ? "from a similar question: check it" : FOCUS_FROM[focus.source] || "Job Catcher"})
@@ -1464,7 +1465,7 @@ function StaleAnswer({ stale }: { stale: { key: string; answer: string } }) {
   if (state === "done") return <p className="mt-1 text-[11px] text-muted-foreground">Forgotten.</p>;
   return (
     <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
-      <span className="min-w-0 break-words">Your profile won over an old saved answer: “{stale.answer}”.</span>
+      <span className="min-w-0 break-words">Your profile won over an old saved answer: “{shownValue(stale.answer)}”.</span>
       <button
         type="button"
         disabled={state === "busy"}

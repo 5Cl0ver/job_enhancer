@@ -13,10 +13,30 @@ describe("capture slots", () => {
   });
   afterEach(() => vi.useRealTimers());
 
+  // Spec 093: a picture is taken only of a page whose frames could be asked
+  // to hide their private boxes first.
+  const CHECKED = { tabs: { query: async () => [{ id: 1 }] }, scripting: { executeScript: async () => [{ result: 0 }] } };
+
+  it("a page that cannot be checked is never photographed (spec 093)", async () => {
+    const shot = vi.fn().mockResolvedValue(JPEG);
+    for (const c of [
+      { tabs: { captureVisibleTab: shot } }, // nothing to ask with
+      { tabs: { query: async () => [{ id: 1 }], captureVisibleTab: shot }, scripting: { executeScript: async () => Promise.reject(new Error("no")) } },
+      { tabs: { query: async () => [{ id: 1 }], captureVisibleTab: shot }, scripting: { executeScript: async () => [] } },
+    ]) {
+      const p = capture(c, 1);
+      await vi.runAllTimersAsync();
+      expect(await p).toBeNull();
+    }
+    expect(shot).not.toHaveBeenCalled();
+  });
+
   it("spaces every caller's captures, even ones asked at the same moment", async () => {
     const times = [];
     const c = {
+      ...CHECKED,
       tabs: {
+        ...CHECKED.tabs,
         captureVisibleTab: vi.fn(async () => {
           times.push(Date.now());
           return JPEG;
@@ -34,7 +54,7 @@ describe("capture slots", () => {
   });
 
   it("a hidden window is no photo, and still uses its slot", async () => {
-    const c = { tabs: { captureVisibleTab: vi.fn().mockRejectedValueOnce(new Error("hidden")).mockResolvedValue(JPEG) } };
+    const c = { ...CHECKED, tabs: { ...CHECKED.tabs, captureVisibleTab: vi.fn().mockRejectedValueOnce(new Error("hidden")).mockResolvedValue(JPEG) } };
     const first = capture(c, 1);
     const second = capture(c, 1);
     await vi.runAllTimersAsync();

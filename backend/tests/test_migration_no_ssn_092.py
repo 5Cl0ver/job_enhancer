@@ -724,4 +724,7 @@ def test_the_migration_uses_the_apps_own_rule():
         encoding="utf-8"
     )
     assert "PG_SSN_SHAPE" in src and "ANSWER_COLUMNS" in src
-    assert ssn_guard.PG_SSN_SHAPE == ssn_guard.SSN_SHAPE
+    # 093 widened the app's rule; the pattern 092's CHECKs were made with is
+    # kept word for word, so this migration never changes meaning.
+    assert ssn_guard.PG_SSN_SHAPE.startswith(r"(?<![0-9])(?<![0-9][-.])(?<![+])")
+    assert "ECHO_COLUMNS_092" in src

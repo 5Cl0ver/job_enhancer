@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import FastAPI, HTTPException, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from slowapi import Limiter, _rate_limit_exceeded_handler
@@ -74,6 +75,14 @@ async def _scheduler_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         trigger="date",
         run_date=datetime.now(UTC) + timedelta(seconds=20),
         id="ssn_scrub",
+        replace_existing=True,
+    )
+    # ...and once a day (spec 093), for a server that stays up for weeks.
+    scheduler.add_job(
+        ssn_scrub.scrub,
+        trigger="interval",
+        hours=24,
+        id="ssn_scrub_daily",
         replace_existing=True,
     )
     from app.services import keep_warm
@@ -385,6 +394,22 @@ async def validation_exception_handler(
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         content=content,
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def request_validation_handler(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    """Spec 093: a request the app cannot read is answered with WHERE the
+    problem is and WHAT it is, never with what was sent (FastAPI's own reply
+    repeats the sender's input, which then lands in a report or a log)."""
+    errors = [
+        {"type": e.get("type"), "loc": list(e.get("loc") or ()), "msg": e.get("msg")}
+        for e in exc.errors()
+    ]
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, content={"detail": errors}
     )
 
 

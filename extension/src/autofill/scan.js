@@ -201,6 +201,41 @@ export function questionFor(el) {
 }
 
 /**
+ * What a box's own HTML says about it. Spec 093: ALL of it, so a box that
+ * only its name, its aria-label, its title, its test id, its placeholder's
+ * drawing or its fieldset's legend calls a Social Security box is private
+ * (classify/secrets.js secretField reads these).
+ */
+export function elementHints(el) {
+  const attr = (n) => el.getAttribute?.(n) || "";
+  let legend = "";
+  try {
+    const set = el.closest?.("fieldset");
+    const first = set && [...set.children].find((c) => c.tagName === "LEGEND");
+    legend = first ? clean(first.textContent).slice(0, 160) : "";
+  } catch {
+    legend = "";
+  }
+  return {
+    autocomplete: attr("autocomplete"),
+    type: attr("type").toLowerCase(),
+    name: attr("name"),
+    id: el.id || "",
+    placeholder: attr("placeholder"),
+    accept: attr("accept"),
+    maxLength: Number(attr("maxlength")) || 0,
+    // A short number box under "Enter the code" is a code box (spec 055).
+    inputMode: attr("inputmode"),
+    ariaLabel: attr("aria-label"),
+    title: attr("title"),
+    testId: attr("data-testid") || attr("data-test-id") || attr("data-automation-id") || attr("data-qa"),
+    className: typeof el.className === "string" ? el.className.slice(0, 200) : "",
+    pattern: attr("pattern"),
+    legend,
+  };
+}
+
+/**
  * The title of the box's OWN group (spec 020 review): its fieldset's legend, a
  * role=group/region's name (Workday's panels), or the nearest heading inside
  * the same form before it — never a heading outside the form (a job
@@ -912,15 +947,7 @@ export function collectFields(root, opts = {}) {
     fields.push(f);
   };
   const hintsOf = (el) => ({
-    autocomplete: el.getAttribute?.("autocomplete") || "",
-    type: (el.getAttribute?.("type") || "").toLowerCase(),
-    name: el.getAttribute?.("name") || "",
-    id: el.id || "",
-    placeholder: el.getAttribute?.("placeholder") || "",
-    accept: el.getAttribute?.("accept") || "",
-    maxLength: Number(el.getAttribute?.("maxlength")) || 0,
-    // A short number box under "Enter the code" is a code box (spec 055).
-    inputMode: el.getAttribute?.("inputmode") || "",
+    ...elementHints(el),
     section: sectionHeading(el),
     group: groupTitle(el),
     help: helpText(el),

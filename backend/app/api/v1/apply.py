@@ -50,7 +50,7 @@ from app.schemas.apply import (
 from app.services import apply_driver as driver
 from app.services import apply_runs as svc
 from app.services import master_profile
-from app.services.ssn_guard import is_ssn_value
+from app.services.secret_answers import never_keep, refusal_say
 from app.utils.rate_limit import rate_limit_key
 
 router = APIRouter()
@@ -723,10 +723,16 @@ async def edit_fact(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> FactOut:
-    if is_ssn_value(data.answer):  # spec 092: never kept
+    # Specs 092, 093: never kept, by the answer's shape or under a question
+    # that asks for a secret (the fact's own question says what was asked).
+    if await switch.uses_store(db, user):
+        asked = (await legacy.fact_question(db, user.id, fact_id) or {}).get("question")
+    else:
+        asked = (await _fact(db, user, fact_id)).question
+    if never_keep(data.answer, asked):
         raise HTTPException(
             status_code=422,
-            detail="That looks like a Social Security number. It is never kept.",
+            detail=refusal_say(data.answer),
         )
     if await switch.uses_store(db, user):  # spec 083, W12
         if await legacy.edit_fact(db, user.id, fact_id, data.answer.strip()) is None:

@@ -76,5 +76,5 @@ def test_one_head():
     from alembic.script import ScriptDirectory
 
     assert ScriptDirectory.from_config(Config("alembic.ini")).get_heads() == [
-        "n092a1b2c3d4"
-    ]  # 092 follows
+        "o093a1b2c3d4"
+    ]  # 092, then 093, follow

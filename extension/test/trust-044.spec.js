@@ -169,7 +169,8 @@ describe("question kinds (FR-012)", () => {
     expect(resolve(q, copy(PROFILE, [{ question_key: "@background_check", answer: "Yes" }])).values).toEqual(["Yes"]);
     const lic = field("Do you have a valid driver's license?", { kind: "select", options: opts("Yes", "No") });
     expect(resolve(lic, copy(PROFILE, [{ question_key: "@license", answer: "Yes" }])).values).toEqual(["Yes"]);
-    expect(resolve(field("Driver's License Number"), copy(PROFILE, [{ question_key: "@license", answer: "Yes" }])).skip).toBe("sensitive");
+    // 093: a licence NUMBER is a secret (never read, never filled), like a passport's.
+    expect(resolve(field("Driver's License Number"), copy(PROFILE, [{ question_key: "@license", answer: "Yes" }])).skip).toBe("secret");
     expect(resolve(field("I authorize a background check", { kind: "checkbox" }), copy(PROFILE, [{ question_key: "@background_check", answer: "Yes" }])).skip).toBe("consent");
   });
 });

@@ -7,6 +7,7 @@
 // account before Add.
 import * as React from "react";
 import { Button } from "@/ui";
+import { shownValue } from "../../../src/autofill/shownValue.js";
 import { send } from "@/lib/chrome";
 import { usePanel } from "@/lib/store";
 
@@ -62,7 +63,7 @@ export function SignedOutAnswers({ email }: { email: string }) {
               <ul className="flex flex-col gap-1 text-[13px]" data-testid="signed-out-answer-list">
                 {answers.map((a, i) => (
                   <li key={i} className="break-words">
-                    <span className="text-muted-foreground">{short(a.question_text)}:</span> {a.answer}
+                    <span className="text-muted-foreground">{short(a.question_text)}:</span> {shownValue(a.answer, a.question_text)}
                     {a.profile && <span className="block text-[12px] text-muted-foreground">Goes to your profile</span>}
                   </li>
                 ))}

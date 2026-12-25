@@ -930,7 +930,7 @@ describe("spec 023: the screen now, the confirmation, the small fixes", () => {
         get: vi.fn(async (id) => ({ id, state: "normal" })),
         update: vi.fn(),
       },
-      scripting: { executeScript: vi.fn().mockResolvedValue([]) },
+      scripting: { executeScript: vi.fn().mockResolvedValue([{ result: 0 }]) },
     };
   }
 

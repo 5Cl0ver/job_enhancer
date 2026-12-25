@@ -26,7 +26,7 @@ from app.models.taught_field import TaughtField
 from app.schemas.user import ApplicationProfileSchema
 from app.services.effective_settings import years_from_history
 from app.services.resume_reader import has_page_break_words
-from app.services.secret_answers import is_secret_answer
+from app.services.secret_answers import is_secret_answer, taught_never_keep
 from app.services.ssn_guard import REMOVED, is_ssn_value
 
 BUNDLE_SHAPE = "060"
@@ -90,7 +90,13 @@ def _no_ssn(profile: dict) -> dict:
     """The profile without any value shaped like a Social Security number
     (spec 092): such a field goes out empty, never filled anywhere."""
     return {
-        k: (None if is_ssn_value(v) or (isinstance(v, str) and REMOVED in v) else v)
+        # The field's own name says what it is ("phone", "postal_code"): only
+        # those may hold nine digits (spec 093).
+        k: (
+            None
+            if is_ssn_value(v, kind=k) or (isinstance(v, str) and REMOVED in v)
+            else v
+        )
         for k, v in profile.items()
     }
 
@@ -176,7 +182,7 @@ async def build_bundle(db: AsyncSession, user_id: uuid.UUID, email: str) -> dict
             for t in taught
             if not _junk(t.answer)
             and not ssn_removed(t)
-            and not is_ssn_value(t.answer, (t.fingerprint or {}).get("label"))
+            and not taught_never_keep(t.fingerprint, t.answer)
         ],
         # Job Catcher already turned this account's one-site answers into
         # answers for every site (spec 020): never again.

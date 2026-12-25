@@ -12,6 +12,7 @@
 // criminal answers as "(your saved answer)", never the value.
 //
 // PURE (storage and clock handed in): unit-tested in test/review-log-086c.spec.js.
+import { neverKeep } from "../autofill/classify/secrets.js";
 import { cleanOrigin, originOf } from "../../panel/src/lib/sources.ts";
 import { postingKey, siteKey } from "../autofill/hosts.js";
 
@@ -105,7 +106,9 @@ export function maskedValue(box) {
   const value = str(box.value, VALUE_MAX);
   if (!value) return "";
   const q = str(box.question, 300);
-  if (box.mask === "secret" || box.inputType === "password" || SECRET_WORDS.test(q)) return SECRET_MASK;
+  // Spec 093: the one rule too (every word for a secret, a value that is a
+  // Social Security number), whatever the page's reader said.
+  if (box.mask === "secret" || box.inputType === "password" || SECRET_WORDS.test(q) || neverKeep(value, q)) return SECRET_MASK;
   if (box.mask === "sensitive" || SENSITIVE_WORDS.test(q)) return SENSITIVE_MASK;
   return value;
 }

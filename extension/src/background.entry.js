@@ -9,7 +9,7 @@
 //
 // Bundled by esbuild. config.js is loaded at runtime from the extension root.
 import { friendlyApiError } from "./errors.js";
-import { guardFetch, purgeStorage } from "./background/ssnNet.js";
+import { guardFetch, guardStorage, purgeStorage } from "./background/ssnNet.js";
 import { parseSummary } from "./savedSync.js";
 import { reinjectOpenTabs } from "./background/reinject.js";
 import { createAutofillCopy } from "./background/autofillCopy.js";
@@ -55,6 +55,7 @@ import { keptOptions } from "./autofill/classify/optionMatch.js";
 import { refusedStatus, saveInChunks } from "./background/answerSaves.js";
 import { PROFILE_PREFIX, QUEUE_ALARM, createAnswerQueue, keepTimer, mergeQueued, ownerFrom, ownerlessCount, ownerlessList, signedOutCopy } from "./background/answerQueue.js";
 import { secretAnswer, secretValue, withoutSecrets } from "./autofill/classify/secrets.js";
+import { PRIVATE_SAY, answerRefusal } from "./autofill/shownValue.js";
 import { applicantHost, applyFrameHost, pageId, postingKey, siteKey } from "./autofill/hosts.js";
 import { addressNamesJob, answerLasts, bestJobMatch, carriedJob, confirmKeys, confirmedJob, memoLasts } from "../panel/src/lib/context.ts";
 import { onJobBoard, pageOf, postingLevelId, sameApplication as samePosting } from "./tabJob.js";
@@ -76,6 +77,10 @@ const cfg = self.JOB_ENHANCER_CONFIG;
 // storage (read once each time Job Catcher starts, is installed or updated;
 // only a count is ever noted).
 guardFetch(self, cfg.API_BASE);
+// ...and on every write to Job Catcher's own storage (spec 093), so nothing
+// waits for the next start.
+guardStorage(chrome.storage.local);
+guardStorage(chrome.storage.session);
 const purgeSsn = () =>
   Promise.all([purgeStorage(chrome.storage.local), purgeStorage(chrome.storage.session)])
     .then(([a, b]) => a + b)
@@ -2132,12 +2137,17 @@ async function setJobResume(jobId, resumeId, usual = false) {
  * learn key, and in the local copy at once so the next fill uses it.
  * Returns the answer it replaced, for Undo.
  */
+
 async function learnAnswer(learn, answer) {
   const { je_autofill: held } = await chrome.storage.local.get("je_autofill");
   const previous = (held?.answers || []).find((a) => a.question_key === learn.key)?.answer ?? null;
   const item = { question_key: learn.key, question_text: String(learn.question_text || learn.key).slice(0, 500), answer: String(answer).slice(0, 2000) };
+  // Refused as a secret (spec 093): nothing is kept on this browser either.
+  const refused = answerRefusal(item);
+  if (refused) return { ok: false, error: refused };
   const out = await saveCustomAnswers([item]);
   if (out.error) return { ok: false, error: out.error };
+  if (out.secrets) return { ok: false, error: PRIVATE_SAY };
   if (held) {
     held.answers = [...(held.answers || []).filter((a) => a.question_key !== item.question_key), item];
     await chrome.storage.local.set({ je_autofill: held });
@@ -2215,8 +2225,10 @@ async function saveTaught({ site, fingerprint, profile_key, answer }, { owner } 
   const token = await getValidToken();
   if (!token) return { error: "NOT_SIGNED_IN" };
   if (owner !== undefined && (await queueOwner()) !== owner) return { error: "OWNER_CHANGED" };
-  // A Social Security number is never a taught answer (spec 092).
-  if (!profile_key && secretValue(answer, fingerprint?.label)) return { error: "Private. Job Catcher never keeps it." };
+  // A Social Security number is never a taught answer (spec 092), and a box
+  // whose label, placeholder, name or id asks for a secret is never taught
+  // at all (spec 093).
+  if (secretAnswer({ fingerprint, question_text: fingerprint?.label, answer: profile_key ? "" : answer })) return { error: "Private. Job Catcher never keeps it." };
   const res = await fetch(`${cfg.API_BASE}/v1/autofill/taught`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
@@ -3541,7 +3553,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       } else if (msg.type === "fixSavedJob") {
         sendResponse(await fixSavedJob(msg.id, msg.patch));
       } else if (msg.type === "editSavedAnswer") {
-        const out = await keepCustomAnswers([{ question_key: msg.question_key, question_text: msg.question_text, answer: String(msg.answer || "").slice(0, 4000) }]);
+        const edited = { question_key: msg.question_key, question_text: msg.question_text, answer: String(msg.answer || "").slice(0, 4000) };
+        // Refused as a secret (spec 093): never put in the tab's saved list either.
+        const refused = answerRefusal(edited);
+        const out = refused ? { error: refused } : await keepCustomAnswers([edited]);
         if (!out.error) {
           autofill.refresh();
           await updateSaved(msg.tabId, (list) => list.map((x) => (x.question_key === msg.question_key ? { ...x, answer: msg.answer } : x)));
