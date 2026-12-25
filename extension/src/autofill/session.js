@@ -24,14 +24,15 @@ import { followUpAnswer, followUpChoice, followUpNote, followUpPlaces, followUpV
 import { siteKey } from "./hosts.js";
 import { rulesHere } from "./rulesSchema.js";
 import { voteFor } from "./votes.js";
-import { collectFields, fieldId, hasFormHere, isSignupPage, looksLikeApplication, passwordShown } from "./scan.js";
+import { collectFields, fieldId, hasFormHere, isSignupPage, itiDialCode, looksLikeApplication, passwordShown } from "./scan.js";
 import { readTypedDate, workdayDateOf, workdayFormDates } from "./sections/workday.js";
 import { degreePick } from "./classify/degree.js";
 import { learnVeto, oneLevelYesNo } from "./classify/carryVeto.js";
 import { COMPANY_KEYS, COMPUTED_KEYS, FORMAT_KEYS, IDENTITY, IDENTITY_KEYS, isCoverLetterText, isCoverLetterUpload, isResumeUpload, isSharedUpload, ownSensitiveKind, phoneInExtension, resolve, sensitivePick, uploadKind } from "./resolve.js";
 import { stepName } from "./applyPage.js";
 import { readReview, reviewChecks } from "./review.js";
-import { gate, isMoneyBox } from "./classify/precedence.js";
+import { gate, homeDial, isMoneyBox } from "./classify/precedence.js";
+import { isoOfCountry, pickItiCountry } from "./itiPicker.js";
 import { isJunk, meaningOf, questionKind } from "./classify/kinds.js";
 import { weakLabel } from "./classify/weakLabel.js";
 
@@ -503,7 +504,9 @@ const SIGNUP_KEYS = new Set(["email", "email_confirm"]);
 // The whole question (spec 044): the panel wraps it; only a page's wall of text is cut.
 /** A required box still empty after a fill (069 C), in the panel's words. */
 export const REQUIRED_EMPTY = "Required, still empty";
-const shortLabel = (q) => (q.length > 400 ? q.slice(0, 399) + "…" : q) || "Unlabelled field";
+// (091 climb 2: an upload box with no label of its own was listed by its code name, "file-input": it is a "File upload".)
+const CODE_NAME = /^[a-z0-9]+(?:[-_.][a-z0-9]+)+$|^(?:file|upload|input)$/i;
+export const shortLabel = (q, kind = "") => (kind === "file" && CODE_NAME.test(String(q || "").trim()) ? "File upload" : (q.length > 400 ? q.slice(0, 399) + "…" : q) || "Unlabelled field");
 
 /** Today's reading of a box, as shadow mode names it (084, data-model 1.1): `taught`, its profile key or meaning, `site` / `learned` for a kept answer, or null when it left the box. */
 function legacyReading(d, taught) {
@@ -834,7 +837,7 @@ export function createSession(deps) {
   function entryFor(field, source, actual, snap) {
     return {
       id: field.id,
-      label: shortLabel(field.question),
+      label: shortLabel(field.question, field.kind),
       kind: field.kind,
       source,
       value: field.kind === "file" ? actual : String(actual ?? ""),
@@ -1175,7 +1178,7 @@ export function createSession(deps) {
       ...(tried ? { src: tried } : {}),
       item: {
         id: field.id,
-        label: shortLabel(field.question),
+        label: shortLabel(field.question, field.kind),
         reason,
         kind: field.kind,
         options: optionLabels(field),
@@ -1208,7 +1211,7 @@ export function createSession(deps) {
   function alreadyFilled(field, value) {
     if (filled.has(field.id)) return;
     differs.delete(field.id);
-    already.set(field.id, { field, item: { id: field.id, label: shortLabel(field.question), kind: field.kind, value: String(value ?? "").slice(0, 200) } });
+    already.set(field.id, { field, item: { id: field.id, label: shortLabel(field.question, field.kind), kind: field.kind, value: String(value ?? "").slice(0, 200) } });
   }
 
   /**
@@ -1225,7 +1228,7 @@ export function createSession(deps) {
       values,
       item: {
         id: field.id,
-        label: shortLabel(field.question),
+        label: shortLabel(field.question, field.kind),
         kind: field.kind,
         value: String(now ?? "").slice(0, 200),
         want: String(values[0] ?? "").slice(0, 200),
@@ -1307,6 +1310,20 @@ export function createSession(deps) {
     copy = { ...copy, site, host, line2Box, otherPhones, history }; // this site's own answers first (spec 018)
     // A phone shown with the profile's own country code is the profile's number (spec 056).
     homeCode = dialCode(copy.values?.phone_country);
+    // (091 climb 2) The main phone box's own country picker (intl-tel-input)
+    // shows another country's code: on a press, the profile's country is
+    // picked in it first, as a person would, so the number can go in. Only
+    // an empty box the user hasn't touched; a picker that can't be set keeps
+    // its "Pick +1 in its list first" note.
+    const homeDigits = homeDial(copy.values);
+    if (!auto && homeDigits) {
+      for (const f of list) {
+        if (typeof f.hints?.itiDial !== "string" || f.hints.itiDial === homeDigits) continue;
+        if (profileKeyFor(f) !== "phone" || otherPhones.has(f.id) || mine.has(f.id) || hasValue(f) || userEdited(f.el)) continue;
+        const picked = await pickItiCountry(f.el, homeDigits, isoOfCountry(copy.values?.country?.[0])).catch(() => false);
+        if (picked) f.hints.itiDial = itiDialCode(f.el) ?? f.hints.itiDial;
+      }
+    }
     // A Create Account page (spec 034): the email (and "confirm email") only.
     // Passwords are never even seen (scan.js leaves them out); the agreement
     // is listed for the user; anything else (a security question) is theirs.
@@ -2632,7 +2649,7 @@ export function createSession(deps) {
     // (Read only: the page's boxes as the last scan left them are never changed here.)
     const listed = [...fields.values()].filter((f) => f.hints?.required && inAFill.has(f.id) && !said(f.id) && onPage(f) && !hasValue(f));
     return listed.concat(followUps(said, new Set(listed.map((f) => f.id))))
-      .map((f) => ({ id: f.id, label: shortLabel(f.question), kind: f.kind, value: "", want: "", note: REQUIRED_EMPTY, required: true }));
+      .map((f) => ({ id: f.id, label: shortLabel(f.question, f.kind), kind: f.kind, value: "", want: "", note: REQUIRED_EMPTY, required: true }));
   }
 
   /**

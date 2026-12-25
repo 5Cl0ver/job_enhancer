@@ -220,6 +220,10 @@ export function buildCards(needs: readonly FillNeed[], ai: Record<string, AiSugg
       const held = flag && need.value?.trim() ? (choices.length ? sameChoice(choices, need.value) : need.value.trim()) : null;
       pick = held ?? (flag === "ai_disagrees" ? null : aiPick);
     }
+    // (091 climb 2) A one-tap suggestion with no earlier question behind it (the
+    // résumé's years, the profile's "would you relocate"): its choice is
+    // marked "suggested", so the note above the choices says which one it means.
+    if (!hint && !pick && !flag && mode === "answer" && need.saved && choices.length) pick = sameChoice(choices, need.saved);
     cards.push({ key, need, mode, choices, hint, pick, ...(need.ai ? { ai: need.ai, aiPick } : {}), ...(flag ? { flag } : {}) });
   }
   return cards;

@@ -27,7 +27,7 @@ const HELP_CHOICE = /\baccommodat\w*|\bdisab\w*|\bmedical\w*|\bassist\w*|\blimit
 function askingHelp(field) {
   return (field.options || []).some((o) => HELP_CHOICE.test(String(o?.label ?? "")));
 }
-import { withoutThreshold, yearsOption, yearsSubject, yearsThreshold, yearsValue } from "./classify/years.js";
+import { resumeYearsOf, withoutThreshold, yearsOption, yearsSubject, yearsSubjectList, yearsThreshold, yearsValue } from "./classify/years.js";
 import { degreeLevel, degreePick } from "./classify/degree.js";
 import { OFFER_AFTER_VETO, VETO_NOTES, fillVeto } from "./classify/carryVeto.js";
 
@@ -343,14 +343,15 @@ const NOW_PAY = /\b(current(ly)?|present|last|previous|prior|most recent)\b/i;
 function sameMeaningOffer(field, copy, key) {
   const q = String(field.question || "");
   const money = key === "desired_salary" || isMoneyBox(field);
-  const office = !money && ON_SITE.test(q) && !/\bremote\b/i.test(q);
+  // (Never a health or accommodation question that only mentions an "in-person interview": 091 climb 2, seen live.)
+  const office = !money && ON_SITE.test(q) && !/\bremote\b/i.test(q) && !isHealthQuestion(q);
   if (!money && !office) return null;
   const unit = askedUnit(q);
   const cur = (c) => (c === "USD" ? "" : c);
   const fits = (a) => {
     const t = String(a.question_text || "");
     if (!t) return false;
-    if (office) return ON_SITE.test(t) && !/\bremote\b/i.test(t) && numbersIn(t).join() === numbersIn(q).join();
+    if (office) return !isHealthQuestion(t) && ON_SITE.test(t) && !/\bremote\b/i.test(t) && numbersIn(t).join() === numbersIn(q).join();
     if (!isMoneyBox({ question: t, kind: "text" })) return false;
     if (askedUnit(t) !== unit || cur(askedCurrency(t)) !== cur(askedCurrency(q))) return false;
     // What they earn now is not what they ask for.
@@ -596,6 +597,24 @@ export function heardCard(field, answer, copy) {
 // Where the person is AND whether they would move, in one question.
 const LIVES_OR_RELOCATES = /\b(?:located|live|living|based|resid(?:e|ing|ent))\b[^?]*\b(?:or|and)\b[^?]*\brelocat|\brelocat[^?]*\b(?:or|and)\b[^?]*\b(?:located|live|living|based|resid(?:e|ing|ent))\b|\bcommut/i;
 
+export const RELOCATE_CHECK = "From your profile: would you relocate. Check it fits this place.";
+// Would the person move: asked of them, about the future. Never relocation
+// help, a move already made, or a question turned around ("unable to relocate").
+const RELOCATE_ASK = /\b(?:willing|open|able|prepared|ready|plan(?:ning)?|consider(?:ing)?|would you|will you|can you)\b[^?]{0,80}\brelocat(?:e|ing|ion)\b/i;
+const NOT_RELOCATE_ASK = /\b(?:assistance|package|benefits?|reimburs\w*|bonus|allowance|support|stipend|relocated|have you|did you|unwilling|not willing|unable|not able|not open|which|what|where|how)\b/i;
+function asksToRelocate(question) {
+  const q = String(question || "");
+  return RELOCATE_ASK.test(q) && !NOT_RELOCATE_ASK.test(q);
+}
+/** Does the question name the city the profile says the person lives in? */
+function namesHome(question, copy) {
+  const q = String(question || "").toLowerCase();
+  return [].concat(copy.values?.city || []).some((c) => {
+    const city = String(c || "").split(",")[0].trim().toLowerCase();
+    return city.length >= 3 && q.includes(city);
+  });
+}
+
 /** The earlier "How did you hear" answer as this box would take it: a list's own choice for it, or "" (none fits). */
 function keptHeard(field, answer, copy) {
   if (!CHOICE_KINDS.has(field.kind) && field.kind !== "checkbox_list") return answer;
@@ -734,8 +753,26 @@ function yearsAnswer(field, copy) {
   const offer = learned?.tier === "close" || learned?.tier === "offer" ? { offer: learned.answer } : {};
   // Years WITH something, and the résumé's years in all (091): never
   // written, but what the total already says is one tap away on a card.
-  if (subject && total != null && !offer.offer) {
+  if (subject && total != null) {
     const options = (field.options || []).filter((o) => o?.label);
+    // Years of the résumé's own kind of work (091 climb 2): "at least one
+    // year of desktop support?" with a desktop support job of a year or more
+    // is Yes on a card; "how many years in help desk or similar roles?" is
+    // those jobs' years on a card. A kind no job names stays the user's.
+    const asked = yearsSubject(withoutThreshold(field.question)) || subject;
+    const own = LIKE_THE_RESUME.test(asked) ? null : resumeYearsOf(yearsSubjectList(withoutThreshold(field.question)) || asked, copy.history, copy.now instanceof Date ? copy.now : new Date());
+    const years = (n) => `${n} ${n === 1 ? "year" : "years"}`;
+    const from = own ? `Your résumé shows ${years(own.years)} of this kind of work${own.title ? ` (${own.title})` : ""}.` : "";
+    if (own && need != null && own.years >= need && YES_NO_KINDS.has(field.kind) && !typedBoxOnly(field)) {
+      const yes = options.filter((o) => /^\s*yes\b/i.test(String(o.label)));
+      const said = options.length ? (yes.length === 1 && options.length <= 3 ? yes[0].label : "") : field.kind === "combobox" ? "Yes" : "";
+      if (said) return { skip: "unknown", key: "years_experience", offer: said, note: `${from} Check before you use it.` };
+    }
+    if (own && own.years >= 1 && need == null && /\bhow many\b/i.test(String(field.question || ""))) {
+      if (field.kind === "text") return { skip: "unknown", key: "years_experience", offer: String(own.years), note: `${from} Check it fits what this asks about.` };
+      const i = options.length ? yearsOption(own.years, options) : -1;
+      if (i >= 0) return { skip: "unknown", key: "years_experience", offer: options[i].label, note: `${from} Check it fits what this asks about.` };
+    }
     // "At least 5 years of IT support?" with 4 years of work in all: No.
     if (need != null && Number(total) < need && YES_NO_KINDS.has(field.kind) && !typedBoxOnly(field)) {
       const no = options.filter((o) => /^\s*no\b/i.test(String(o.label)));
@@ -855,7 +892,19 @@ function decide(field, copy) {
   // written. (Seen live: "No" was written for someone who lives there.)
   if (key === "willing_to_relocate" && (isCompoundQuestion(field.question, field.kind) || LIVES_OR_RELOCATES.test(String(field.question || "")))) {
     const mine = (copy.values?.willing_to_relocate || [])[0];
-    return { skip: "unknown", key, ...(typeof mine === "string" && mine ? { offer: mine } : {}) };
+    // (Never a Yes or No offered where it asks which places: 091 climb 2.)
+    const asksWhich = /\b(?:which|what|where)\b/i.test(String(field.question || ""));
+    return { skip: "unknown", key, ...(typeof mine === "string" && mine && !asksWhich ? { offer: mine } : {}) };
+  }
+  // (091 climb 2) Moving for the job, asked with a condition or a place the
+  // reading above leaves alone ("If not currently in the Bay Area, are you
+  // willing to relocate near our office?", "Are you based in New York or
+  // willing to relocate…?", "…open to relocating at your own expense?"):
+  // the profile's answer is one tap away on a card, never written. Not where
+  // the question names the place the profile says the person lives in.
+  if (!key && CHOICE_KINDS.has(field.kind) && asksToRelocate(field.question) && !namesHome(field.question, copy)) {
+    const mine = (copy.values?.willing_to_relocate || [])[0];
+    if (typeof mine === "string" && mine) return { skip: "unknown", key: "willing_to_relocate", offer: mine, note: RELOCATE_CHECK };
   }
   // "Do you need sponsorship for a security clearance?" is not the visa
   // sponsorship the profile knows: never its answer.

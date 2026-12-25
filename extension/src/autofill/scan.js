@@ -100,6 +100,8 @@ function noiseEl(el, help) {
 /** The visible text of a node, leaving out controls and the values they
  *  hold (a select's options, a dropdown's chosen answer, typed text...),
  *  and hidden or status words. `help`: a description line is left out too. */
+const SR_ONLY = /(^|\s)(sr-only|visually-?hidden|screen-?reader(-text|-only)?|show-for-sr|u-hidden-visually)(\s|$)/i;
+const REQUIRED_WORD = /^\W*(this field is )?(required|mandatory)( field)?\W*$/i;
 export function textOf(node, max = 1500, { help = false, choices = false } = {}) {
   let out = "";
   const walk = (n) => {
@@ -111,6 +113,10 @@ export function textOf(node, max = 1500, { help = false, choices = false } = {})
         if (/^(SCRIPT|STYLE|SELECT|OPTION|TEXTAREA|INPUT|SVG|TEMPLATE)$/.test(tag)) continue;
         if (c.getAttribute?.("aria-hidden") === "true") continue;
         if (holdsValue(c) || noiseEl(c, help)) continue;
+        // (091 climb 2) A "Required" said only to screen readers beside the
+        // star (Teamtailor: Phone<sup>*</sup><span class="sr-only">Required</span>)
+        // is the star again, never a word of the question ("Phone Required").
+        if (SR_ONLY.test(c.getAttribute?.("class") || "") && REQUIRED_WORD.test(c.textContent || "")) continue;
         // `choices`: a choice's own label (a radio's or checkbox's), left out whole.
         if (choices && tag === "LABEL" && choiceLabel(c)) continue;
         walk(c);

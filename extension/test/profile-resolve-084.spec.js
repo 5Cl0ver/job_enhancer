@@ -211,6 +211,22 @@ describe("the new path (contracts section 2)", () => {
     expect(flipped).toMatchObject({ key: "no_sponsorship_needed", values: ["Yes"] });
   });
 
+  it("ask on a box today's path fills from the profile as the very field the matcher puts first: filled as today (091 climb 2)", async () => {
+    const field = { id: "city", question: "Town you sleep in most nights", kind: "text", options: [], el: null };
+    const match = { decision: "ask", field_key: "address.city", runner_up: "address.state", layer: "near" };
+    const ask = async (legacy) => {
+      const d = createResolveClient({ send: async (msg) => ({ ok: true, matches: msg.questions.map((q) => ({ ...match, id: q.id })) }), index: INDEX });
+      d.start([field]);
+      await d.wait();
+      return d.decide(field, copyOf(), legacy);
+    };
+    expect(await ask(() => ({ values: ["Harborview"], source: "profile", key: "city" }))).toMatchObject({ key: "city", values: ["Harborview"], source: "profile", matchField: "address.city", matchLayer: "legacy" });
+    // Today's path reads another field, fills from memory, or leaves it: still asked.
+    expect(await ask(() => ({ values: ["OR"], source: "profile", key: "state" }))).toMatchObject({ skip: "unsure_match" });
+    expect(await ask(() => ({ values: ["Harborview"], source: "learned", key: "city" }))).toMatchObject({ skip: "unsure_match" });
+    expect(await ask(() => ({ skip: "unknown" }))).toMatchObject({ skip: "unsure_match" });
+  });
+
   it("ask, never and unknown leave the box with the matcher's reasons; ask offers the two fields", async () => {
     const field = (id) => ({ id, question: "Where?", kind: "text", options: [], el: null });
     expect(await decideWith(field("a"), { decision: "ask", field_key: "address.city", runner_up: "address.state", layer: "near" }, copyOf())).toMatchObject({

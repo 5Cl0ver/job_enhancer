@@ -290,6 +290,11 @@ interface Panel {
 
 const PanelContext = React.createContext<Panel | null>(null);
 
+/** The panel's state where there is one (a view also shown on its own, as the Review is in its tests): null outside the provider. */
+export function usePanelMaybe(): Panel | null {
+  return React.useContext(PanelContext);
+}
+
 export function usePanel(): Panel {
   const p = React.useContext(PanelContext);
   if (!p) throw new Error("usePanel outside PanelProvider");

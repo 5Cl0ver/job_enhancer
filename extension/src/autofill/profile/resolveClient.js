@@ -239,11 +239,15 @@ export function createResolveClient({ send, index, site = "", system = "", compa
    * says that field's opposite: `negate`, so what the user types there is
    * saved the right way round (save.js).
    */
-  function legacyLayer(legacy) {
+  function legacyLayer(legacy, copy = null) {
     const d = legacy();
     if (!d) return d;
     const hit = d.key && byLegacy.has(d.key) ? byLegacy.get(d.key) : null;
-    return { ...d, fieldKey: recordKey(hit?.key || null), matchField: hit?.key || null, matchLayer: "legacy", transform: hit?.negate ? "negate" : null };
+    // (091 climb 2) A fill from the profile says how the answer got there
+    // ("Profile, from your résumé"), as a matched fill does: never the bare word.
+    const entry = hit && !d.skip && d.source === "profile" && !d.origin ? copy?.fields?.[hit.key] : null;
+    const origin = entry && entry.value != null ? matchOrigin({ layer: "legacy", sites_seen: [], answer: entry }, site) : null;
+    return { ...d, fieldKey: recordKey(hit?.key || null), matchField: hit?.key || null, matchLayer: "legacy", transform: hit?.negate ? "negate" : null, ...(origin ? { origin } : {}) };
   }
 
   /**
@@ -282,7 +286,7 @@ export function createResolveClient({ send, index, site = "", system = "", compa
       if (!asking.has(field.id)) late.set(field.id, field);
       return PENDING;
     }
-    if (k.failed) return legacyLayer(legacy);
+    if (k.failed) return legacyLayer(legacy, copy);
     const m = k.match;
     const key = typeof m.field_key === "string" ? m.field_key : null;
     const info = key && ready ? fieldOf(ready, key) : null;
@@ -309,7 +313,7 @@ export function createResolveClient({ send, index, site = "", system = "", compa
         // as today, an answer from memory only offered on its card, and a
         // card with the user's earlier answer kept as it is. Never more than
         // today's path would do.
-        const l = legacyLayer(legacy);
+        const l = legacyLayer(legacy, copy);
         if (l && !l.skip && l.source === "profile") return l;
         if (l && !l.skip && typeof l.values?.[0] === "string") {
           return { skip: "unknown", ...(l.key ? { key: l.key } : {}), offer: l.values[0], fieldKey: l.fieldKey, matchField: l.matchField, matchLayer: l.matchLayer, transform: l.transform };
@@ -318,6 +322,15 @@ export function createResolveClient({ send, index, site = "", system = "", compa
         return { skip: "new_question", ...tag, fieldKey: null, matchField: null };
       }
       case "ask": {
+        // (091 climb 2) Today's path reads the box as the very field the
+        // matcher puts first, and fills it from the profile: two readers
+        // agree, so it is filled as today — never "Which is this?" with a
+        // far-off runner-up (seen live: a disability question asked beside
+        // "How you heard about the job").
+        const agreed = legacyLayer(legacy, copy);
+        // (A self-ID list is the same field on both paths: `sensitive_gender` is `selfid.gender`.)
+        const sameField = agreed && key && (agreed.matchField === key || (/^selfid\./.test(key) && agreed.key === `sensitive_${key.slice(7)}`));
+        if (agreed && !agreed.skip && sameField && (agreed.source === "profile" || agreed.sensitive === true)) return agreed;
         const choices = [key, m.runner_up]
           .filter((x, i, all) => typeof x === "string" && x && all.indexOf(x) === i)
           .map((x) => ({ field_key: x, label: String(fieldOf(ready, x)?.label || x).slice(0, 120) }));
@@ -327,11 +340,11 @@ export function createResolveClient({ send, index, site = "", system = "", compa
       case "check": {
         // A field this index doesn't describe can't be formatted, and a box
         // today's guard keeps for the user is never filled by a match: today's path.
-        if (!info || kept(field, info)) return legacyLayer(legacy);
+        if (!info || kept(field, info)) return legacyLayer(legacy, copy);
         // Today's reading names a key the profile keeps empty, or another
         // name (085-E round 2: "Name Pronunciation" linked to the full name):
         // today's path, never the match.
-        if (legacyContradicts(legacyKeyOf(field), info.legacy_key || null)) return legacyLayer(legacy);
+        if (legacyContradicts(legacyKeyOf(field), info.legacy_key || null)) return legacyLayer(legacy, copy);
         // 091 FR-304: "How did you hear about us?" in any wording. Today's
         // path answers first (where THIS job was found, the profile's usual
         // answer to check, an earlier answer to offer). When it has nothing
@@ -339,7 +352,7 @@ export function createResolveClient({ send, index, site = "", system = "", compa
         // is offered on a card: one tap, never a fill, never a bare
         // "isn't known here" with nothing to press.
         if (key === HOW_HEARD_FIELD) {
-          const l = legacyLayer(legacy);
+          const l = legacyLayer(legacy, copy);
           if (l && (!l.skip || l.hint || l.offer)) return l;
           const said = heardText(m.answer || copy?.fields?.[key] || null);
           if (said) return { ...heardCard(field, said, copy || {}), ...tag };
@@ -354,8 +367,13 @@ export function createResolveClient({ send, index, site = "", system = "", compa
         // waiting for confirmation (`confirm_sensitive`) or the sponsorship
         // note never comes here.
         if (d.skip === "no_answer" && !d.note) {
-          const l = legacyLayer(legacy);
+          const l = legacyLayer(legacy, copy);
           if (l && !l.skip) return l;
+          // (091 climb 2) Today's path has a one-tap card for it (the
+          // résumé's years as one of this list's ranges, an earlier answer to
+          // the same question): the card, never a bare "no answer".
+          // Only the résumé's years: no other offer of today's path rides in here.
+          if (l && l.skip && l.key === "years_experience" && typeof l.offer === "string" && l.offer) return l;
         }
         // Where the user answered it (090 FR-101): "Your answer on <site>" in Review.
         const origin = d.skip ? null : matchOrigin({ ...m, answer: m.answer || copy?.fields?.[key] || null }, site);
@@ -363,7 +381,7 @@ export function createResolveClient({ send, index, site = "", system = "", compa
       }
       default:
         // `fallback`, and anything this Job Catcher doesn't know: today's path.
-        return legacyLayer(legacy);
+        return legacyLayer(legacy, copy);
     }
   }
 

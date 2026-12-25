@@ -39,6 +39,7 @@ import { NextPage, StepModeAsk, StepModeChoice } from "@/views/StepMode";
 import { startPointing } from "@/views/Point";
 import { AnswerOnceCard, OnceFrom } from "@/components/AnswerOnceCard";
 import { MapCard } from "@/components/MapCard";
+import { chipFor } from "@/lib/sources";
 import { usePanel, type FillAlready, type FillCheck, type FillEntry, type FillNeed, type FillStatus, type FillSuggestion, type Focus, type Presence, type SavedAnswer } from "@/lib/store";
 
 const SOURCE: Record<string, { label: string; tone: string }> = {
@@ -1362,7 +1363,11 @@ function EntryRow({ entry }: { entry: FillEntry }) {
   const act = useAction();
   const [editing, setEditing] = React.useState(false);
   const [undoFailed, setUndoFailed] = React.useState(false);
-  const src = entry.fixed ? { label: "You", tone: "bg-muted text-foreground" } : SOURCE[entry.source] || SOURCE.profile;
+  const base = entry.fixed ? { label: "You", tone: "bg-muted text-foreground" } : SOURCE[entry.source] || SOURCE.profile;
+  // (091 climb 2) A profile answer says how it got there ("Profile, from
+  // your résumé"), never the bare word: the same words as the Review.
+  const from = !entry.fixed && entry.source === "profile" && entry.origin?.kind === "profile" && entry.origin.detail ? chipFor({ kind: "profile", detail: entry.origin.detail }) : "";
+  const src = from && from !== "Your profile" ? { ...base, label: from } : base;
   return (
     <li className="px-4 py-2.5">
       <div className="flex items-center gap-2">
@@ -1370,7 +1375,9 @@ function EntryRow({ entry }: { entry: FillEntry }) {
           <ClampText text={entry.label} className="text-xs text-muted-foreground" />
           <ClampText text={entry.value || "—"} className="font-medium" />
         </div>
-        <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-medium", src.tone)}>{src.label}</span>
+        <span className={cn("max-w-[55%] shrink-0 truncate rounded-full px-2 py-0.5 text-[10.5px] font-medium", src.tone)} title={src.label} data-testid="source-chip">
+          {src.label}
+        </span>
         {/* Its box left the page (a section saved, a row removed): nothing there to show or fix. */}
         {entry.saved && <span className="shrink-0 text-[10.5px] text-muted-foreground">Not on the page now</span>}
         {!entry.saved && (
@@ -1826,6 +1833,9 @@ function Learned() {
   const [keepP, setKeepP] = React.useState<Record<string, boolean>>({});
   const [busy, setBusy] = React.useState(false);
   const [note, setNote] = React.useState("");
+  // (091 climb 2) "Saved to your profile" is said about the page it was saved
+  // on: another page (the next site's "Ready to fill") never still shows it.
+  React.useEffect(() => setNote(""), [tab.url]);
   if (!tab.id || (!profileKeys.length && !careerKeys.length && !note)) return null;
   // Only first answers (nothing in the profile yet, 090 FR-108): "Save for next time?".
   const firstOnly = !profileKeys.length && careerKeys.length > 0 && careerKeys.every((k) => career[k].first);

@@ -76,6 +76,11 @@ def vetoes(a: Reading, b: Reading, *, same_company: bool) -> list[str]:
         why.append("how_heard")
     if a.office != b.office:
         why.append("office")
+    # (091 climb 2) One side also asks where the person lives ("Are you
+    # currently based in New York or San Francisco, and able to work out of
+    # our office 2-3 days a week?"): an office-days answer never says that.
+    if a.office and b.office and _lives(a) != _lives(b):
+        why.append("lives")
     # 090 FR-104, 091 FR-308: office days in a named city, for another day
     # count or with another verb ("commute", "work from") are still the
     # user's office days. Each difference is a reason on the card
@@ -88,7 +93,14 @@ def vetoes(a: Reading, b: Reading, *, same_company: bool) -> list[str]:
         for k in a.slots
         if a.slots[k] != b.slots.get(k) and not (office and k in ("place", "verb"))
     ]
-    if a.names is not None and b.names is not None and a.names != b.names:
+    # (An office's own name, "PPIL's Chicago office", is its place: said on
+    # the card like any other city, never a veto. 091 climb 2.)
+    if (
+        a.names is not None
+        and b.names is not None
+        and a.names != b.names
+        and not office
+    ):
         why.append("name")
     if a.neg != b.neg or a.flip != b.flip:
         why.append("polarity")
@@ -98,7 +110,7 @@ def vetoes(a: Reading, b: Reading, *, same_company: bool) -> list[str]:
         why.append("time")
     if a.juris and b.juris and a.juris != b.juris:
         why.append("jurisdiction")
-    if a.topics and b.topics and not (a.topics & b.topics):
+    if a.topics and b.topics and not (a.topics & b.topics) and not office:
         why.append("topic")
     if a.field_key and b.field_key and a.field_key != b.field_key:
         why.append("field")
@@ -340,6 +352,17 @@ def in_entry(question: str, ctx: Ctx) -> bool:
     return bool(_ENTRY_HEADING.search(ctx.section or "")) or any(
         is_entry_label(n) for n in ctx.neighbours
     )
+
+
+_LIVES = re.compile(
+    r"\b(?:based|located|live|living|reside|residing)\b"
+    r"(?: currently)? (?:in|out of|within|near|outside)\b",
+    re.I,
+)
+
+
+def _lives(r: Reading) -> bool:
+    return bool(_LIVES.search(r.text or ""))
 
 
 def _both_heard(a: Reading, b: Reading) -> bool:
