@@ -678,6 +678,8 @@ export function createSession(deps) {
   const aiAsked = new Set();
   // id → a near wording's answer the rules only offered (071 C): the AI may agree with it.
   const tentative = new Map();
+  // Boxes that go to answer once only, never to an AI pass (091: a profile field kept empty).
+  const onceOnly = new Set();
   // Rung 3 (071 B): Chrome's own keys and clicks, only while a fill press
   // the user made runs (`allowTrusted`), never on a step filled by itself.
   let trustedOn = false;
@@ -1563,6 +1565,18 @@ export function createSession(deps) {
         // A list on its first choice, or a box nobody's (a work phone), with
         // nothing to put there: as it was (spec 044).
         if (d.quiet || browserDefault(field) || (NEVER_LISTED.has(d.key) && !field.hints?.required)) return;
+        // (091, a fresh live page) A box read as a profile field the profile
+        // keeps empty ("…work from our office 3 days per week?" as the
+        // on-site preference) was left a bare "New question" though the user
+        // had answered it on another site: it goes to answer once too (a
+        // card or the user's own sure answer), never to the AI passes. Never
+        // a self-identification box, and never one left with its own note.
+        const emptyField = d.skip === "no_answer" && !d.note && !d.sensitive && !!(d.field_key || d.fieldKey) && !/^selfid\./.test(String(d.field_key || d.fieldKey));
+        if (emptyField && AI_KINDS.has(field.kind) && !isPhoneExtension(field)) {
+          leftovers.push(field);
+          onceOnly.add(field.id);
+          tentative.delete(field.id);
+        } else onceOnly.delete(field.id);
         if ((d.skip === "unknown" || d.skip === "new_question") && AI_KINDS.has(field.kind) && !isPhoneExtension(field)) {
           leftovers.push(field);
           // A near wording's answer (offered, never filled by the rules): the
@@ -2247,7 +2261,7 @@ export function createSession(deps) {
       return secretField(f) || fieldGuard(f) || ownQuestionKey(f) || LEGAL_KEYS.has(profileKeyFor(f)) || isMoneyBox(f) || PRIVATE.test(q) || LEGAL_QUESTION.test(q) || isLegalQuestion(q, f.kind) || isHealthQuestion(q);
     };
     for (const f of leftovers || []) {
-      if (filled.has(f.id) || hasValue(f) || !onPage(f) || userEdited(f.el) || onceTaken.has(f.id) || busy?.has(String(f.id))) continue;
+      if (filled.has(f.id) || hasValue(f) || !onPage(f) || userEdited(f.el) || onceTaken.has(f.id) || onceOnly.has(f.id) || busy?.has(String(f.id))) continue;
       if (sensitive(f)) continue;
       open.push(f);
     }
@@ -2366,7 +2380,7 @@ export function createSession(deps) {
     for (const f of leftovers || []) {
       if (ask.length >= PACKET_MAX) break;
       if (aiAsked.has(f.id) || filled.has(f.id) || hasValue(f) || !onPage(f) || userEdited(f.el) || busy?.has(String(f.id))) continue;
-      if (onceTaken.has(f.id)) continue; // the user's own answer (086 A) beats an AI guess
+      if (onceTaken.has(f.id) || onceOnly.has(f.id)) continue; // the user's own answer (086 A) beats an AI guess
       // A drawn list shows its choices only when opened: a look at a few.
       let field = f;
       if (f.kind === "combobox" && !realOptions(f).length && peeked < 12) {

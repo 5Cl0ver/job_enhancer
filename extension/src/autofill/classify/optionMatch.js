@@ -364,7 +364,8 @@ export function sameGroupChoice(kind, answer, options) {
   const rival = labels.some((l, i) => read[i] === "" && words(l).split(" ").some((w) => w.length >= 3 && stems.has(w.slice(0, 5))));
   return rival ? -1 : hits[0];
 }
-const GROUP_STOP = new Set(["and", "the", "not", "non", "other"]);
+// ("origin", "race", "ethnicity", "descent": words of the question, not of one group — 091: "Some other race, ethnicity, or origin".)
+const GROUP_STOP = new Set(["and", "the", "not", "non", "other", "origin", "origins", "race", "races", "ethnicity", "ethnic", "descent", "heritage", "identity"]);
 
 /** For a list whose choices show only when opened: (choices) → index or -1. */
 export function keptPick(kept, page = {}) {

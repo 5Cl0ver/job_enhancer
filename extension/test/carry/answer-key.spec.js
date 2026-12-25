@@ -28,6 +28,15 @@ describe("what a question means", () => {
     expect(id("Are you able to work from our Foster City, CA HQ 3 days per week?", "buttons", ["Yes", "No"])).toBe("onsite"); // not the applicant's city
     expect(id("Are you able to commute 5 days a week to the downtown office?")).toBe("onsite");
     expect(id("Are you willing to work from our New York Office 5 days a week?")).toBe("onsite");
+    // Prove run (fresh pages): a note after the question is not the question; a permit or visa "support" is sponsorship; "working in our … office".
+    const note = meaningOf("Are you authorised to work in the country in which this role is located? (We sponsor immigration for some roles so we encourage you to still apply if you require sponsorship.)");
+    expect(note.id).toBe("work_auth");
+    expect(rightAnswer(note, "I am authorised to work in the country which this role is located (citizen, permanent resident etc)")).toBe(true);
+    const permit = meaningOf("Do you, now or in the future, require a work permit, visa, or additional right to work support for the country where you are applying to work?");
+    expect(permit.id).toBe("sponsorship");
+    expect(rightAnswer(permit, "No")).toBe(true);
+    expect(rightAnswer(permit, "Yes")).toBe(false);
+    expect(id("Are you open to working in our Springfield office, 4 days/week?")).toBe("onsite");
   });
 
   it("knows the many wordings of the same question", () => {

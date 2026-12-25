@@ -1374,10 +1374,12 @@ function EntryRow({ entry }: { entry: FillEntry }) {
         <div className="min-w-0 flex-1">
           <ClampText text={entry.label} className="text-xs text-muted-foreground" />
           <ClampText text={entry.value || "—"} className="font-medium" />
+          {/* Under the answer, never beside it (091 Prove: a long "Profile, from your old
+              profile" beside three buttons squeezed the question to one letter a line). */}
+          <span className={cn("mt-1 inline-block max-w-full truncate rounded-full px-2 py-0.5 align-top text-[10.5px] font-medium", src.tone)} title={src.label} data-testid="source-chip">
+            {src.label}
+          </span>
         </div>
-        <span className={cn("max-w-[55%] shrink-0 truncate rounded-full px-2 py-0.5 text-[10.5px] font-medium", src.tone)} title={src.label} data-testid="source-chip">
-          {src.label}
-        </span>
         {/* Its box left the page (a section saved, a row removed): nothing there to show or fix. */}
         {entry.saved && <span className="shrink-0 text-[10.5px] text-muted-foreground">Not on the page now</span>}
         {!entry.saved && (
