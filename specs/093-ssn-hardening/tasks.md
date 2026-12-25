@@ -43,15 +43,32 @@
   "+", an order or licence number shaped 3-2-4, "Tax ID" answered "N/A".
 - **The database does not apply the nine-digit rule to a custom profile
   field or a history row**: what was asked lives in another table. The app
-  applies it there. In one case the database is stricter than the app (a
-  look-alike letter touching a masked number): that write fails, nothing is
-  stored.
+  applies it there.
+- **The database's word list for nine digits is wider than the app's** (it
+  looks for "job", "tel", "pay" anywhere in the row's words): the app is
+  the strict one, the CHECK is the last net.
 - **A statement that sets a value inside ON CONFLICT ... DO UPDATE, or raw
   SQL text**, does not pass the statement hook; the database's CHECKs and the
   daily scrub are the layers there.
 - **The daily scrub does not read job postings, e-mail subjects or saved
   pages at rest** (large; never the user's answers). They are scrubbed as
   they are written and again on their way out.
+- **Saved jobs and résumés are not rewritten at rest** (a note, a résumé's
+  text and pieces, a made document): a look-alike there would be replaced
+  for good. They are scrubbed as they are written and on every way out; the
+  clean-up logs how many rows it would have changed.
+- **Still kept as an answer, each for a reason**: nine digits glued to a
+  letter or a handle ("A123456789", "wren.123456789", "no.123456789"); a
+  long sentence (over 40 characters) with nine digits and no naming word,
+  as an answer (the AI, the connector and the export lose the number);
+  two boxes "12345" and "6789" with no words anywhere; three answers
+  "123", "45", "6789" sent in one request under labels that name nothing.
+- **A box labelled "Number" with `autocomplete="tel"`** is a phone box on
+  the page (not hidden in a photo), but its nine digits are not learned or
+  taught: an answer is kept only by the box's own words or a name that says
+  "phone".
+- **A saved page is checked more slowly than before** (a 1 MB page takes
+  seconds, inside the request).
 - **A résumé file itself** still holds what it held: only the text read out
   of it is scrubbed. The user is not told yet.
 - **Rows an older version kept under a question that is now a secret by its
