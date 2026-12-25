@@ -6,7 +6,7 @@
 // secrets and sensitive answers are never kept; a new job starts afresh while
 // a Workday host hop with the same job keeps the record. Invented people only.
 import { describe, expect, it } from "vitest";
-import { IDLE_MS, SECRET_MASK, SENSITIVE_MASK, createReviewLog, keyFor, logBox, reviewKey, reviewTabKey } from "../src/background/reviewLog.js";
+import { IDLE_MS, SECRET_MASK, SENSITIVE_MASK, anotherApplication, createReviewLog, keyFor, logBox, reviewKey, reviewTabKey } from "../src/background/reviewLog.js";
 import { hiddenFrameCount, reviewBoxes } from "../src/autofill/reviewSnap.js";
 import { chipFor, cleanOrigin, originOf, reviewCounts, reviewRows } from "../panel/src/lib/sources.ts";
 import { seenForPage } from "../panel/src/lib/aiSeen.ts";
@@ -212,6 +212,46 @@ describe("one record per application (086 C)", () => {
     tick(IDLE_MS + 1);
     expect(await log.forTab(7)).toBeNull();
     expect((await log.note(7, { url: "https://apply.workable.com/fernbrook/j/1", step: "Two", boxes: PAGE1 })).pages).toHaveLength(1);
+  });
+
+  // ── 091 FR-701: a review belongs to one application ───────────────────
+  const GH_A = "https://job-boards.greenhouse.io/northwind/jobs/5386949008";
+  const GH_B = "https://job-boards.greenhouse.io/harborline/jobs/8986901002";
+
+  it("two companies on one shared host with no job are two applications (Chime listed Anthropic's questions)", async () => {
+    const { log } = logWith();
+    await log.note(7, { url: GH_A, step: "", title: "Job Application for IT Support Engineer at Northwind", boxes: PAGE2 });
+    const rec = await log.note(7, { url: GH_B, step: "", boxes: PAGE1 });
+    expect(rec.pages).toHaveLength(1);
+    expect(JSON.stringify(rec)).not.toContain("Northwind");
+    expect(keyFor({ url: GH_A })).not.toBe(keyFor({ url: GH_B }));
+  });
+
+  it("the same saved job picked on another posting starts the review afresh", async () => {
+    const { log } = logWith();
+    await log.note(7, { savedJobId: "job-1", url: GH_A, step: "", boxes: PAGE2 });
+    const rec = await log.note(7, { savedJobId: "job-1", url: GH_B, step: "", boxes: PAGE1 });
+    expect(rec.pages).toHaveLength(1);
+    expect(rec.pages[0].boxes.map((b) => b.id)).toEqual(["first", "email", "cv"]);
+  });
+
+  it("the tab moved to another application before anything was filled there: no record is shown", async () => {
+    const { log } = logWith();
+    await log.note(7, { url: GH_A, step: "", boxes: PAGE2 });
+    expect(await log.forTab(7, GH_A)).not.toBeNull();
+    expect(await log.forTab(7, GH_B)).toBeNull();
+    await log.note(8, { savedJobId: "job-1", url: GH_A, step: "", boxes: PAGE2 });
+    expect(await log.forTab(8, GH_B)).toBeNull();
+    // A step of the same application (no posting id of its own) still shows it.
+    expect(await log.forTab(8, WD2)).not.toBeNull();
+  });
+
+  it("anotherApplication: another posting, or another site with no job", () => {
+    expect(anotherApplication({ key: "job:1", site: "job-boards.greenhouse.io/northwind", posting: "greenhouse:5386949008" }, GH_B)).toBe(true);
+    expect(anotherApplication({ key: "job:1", site: "fernbrook.wd5.myworkdayjobs.com", posting: "" }, WD2)).toBe(false);
+    expect(anotherApplication({ key: "host:jobs.lever.co/kelso", site: "jobs.lever.co/kelso", posting: "" }, "https://jobs.lever.co/marlow/x/apply")).toBe(true);
+    expect(anotherApplication({ key: "host:jobs.lever.co/kelso", site: "jobs.lever.co/kelso", posting: "" }, "https://jobs.lever.co/kelso/x/apply/thanks")).toBe(false);
+    expect(anotherApplication({ key: "job:1", pages: [] }, GH_A)).toBe(false); // a record kept before 0.99.0
   });
 
   it("signing out clears every record", async () => {

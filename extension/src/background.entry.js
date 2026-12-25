@@ -3894,7 +3894,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           return;
         }
         const on = await reviewOn().catch(() => false);
-        sendResponse({ ok: true, on, record: on ? await reviewLog.forTab(msg.tabId).catch(() => null) : null });
+        // 091 FR-701: only the application the tab shows now.
+        const shows = on ? (await chrome.tabs.get(msg.tabId).catch(() => null))?.url || "" : "";
+        sendResponse({ ok: true, on, record: on ? await reviewLog.forTab(msg.tabId, shows).catch(() => null) : null });
       } else if (msg.type === "reviewVerdict") {
         // "Right" / "Not the same question" on a row reusing the user's own
         // earlier answer (086 C): kept on the row, and said to the box's frame

@@ -13,6 +13,7 @@
 //
 // PURE (storage and clock handed in): unit-tested in test/review-log-086c.spec.js.
 import { cleanOrigin, originOf } from "../../panel/src/lib/sources.ts";
+import { postingKey, siteKey } from "../autofill/hosts.js";
 
 export const REVIEW_PREFIX = "je_review:";
 export const REVIEW_TAB_PREFIX = "je_review_tab:";
@@ -42,11 +43,45 @@ export function hostOf(url) {
   }
 }
 
-/** The record's key: the saved job picked for this fill, else the host. */
+/**
+ * 091 FR-701: the site an address belongs to, with the company on hosts that
+ * serve many (job-boards.greenhouse.io/chime is not …/gusto). "" for none.
+ */
+export function siteOf(url) {
+  return String(siteKey(url) || "").toLowerCase().replace(/^www\./, "");
+}
+
+/** The one posting an address surely names (a system's own id), else "". */
+export function postingOf(url) {
+  const k = postingKey(url);
+  return k?.sure ? k.key : "";
+}
+
+/**
+ * The record's key: the saved job picked for this fill, else the site and
+ * its posting (091 FR-701: two companies on one shared host, or two postings
+ * of one company, are two applications).
+ */
 export function keyFor({ savedJobId, url }) {
   if (typeof savedJobId === "string" && savedJobId) return `job:${savedJobId.slice(0, 80)}`;
-  const host = hostOf(url);
-  return host ? `host:${host}` : "";
+  const site = siteOf(url) || hostOf(url);
+  if (!site) return "";
+  const posting = postingOf(url);
+  return `host:${site}${posting ? `#${posting}` : ""}`.slice(0, 300);
+}
+
+/**
+ * Is this record another application than the page at `url`? Another
+ * posting (both named surely), or, with no saved job behind it, another site.
+ * A Workday application hopping hosts under one saved job stays one record.
+ */
+export function anotherApplication(rec, url) {
+  if (!rec || !url) return false;
+  const posting = postingOf(url);
+  if (rec.posting && posting && rec.posting !== posting) return true;
+  const byJob = String(rec.key || "").startsWith("job:");
+  const site = siteOf(url);
+  return !byJob && !!rec.site && !!site && rec.site !== site;
 }
 
 /**
@@ -153,8 +188,8 @@ export function serverVerdict(box, said, site) {
   };
 }
 
-/** A fresh record. */
-const fresh = (key, at) => ({ key, started_at: at, updated_at: at, pages: [] });
+/** A fresh record, with the site and posting it is for (091 FR-701). */
+const fresh = (key, at, url = "") => ({ key, started_at: at, updated_at: at, site: siteOf(url), posting: postingOf(url), pages: [] });
 
 /**
  * Put one frame's boxes of one page into the record (returns a new record).
@@ -199,13 +234,18 @@ export function mergePage(rec, { url, title, step, frame = 0, boxes, hiddenFrame
 export function createReviewLog({ storage, now = () => Date.now() }) {
   const read = async (key) => (await storage.get(key).catch(() => ({})))?.[key] || null;
 
-  /** The tab's record now, or null (none, or idle too long). */
-  async function forTab(tabId) {
+  /**
+   * The tab's record now, or null (none, or idle too long). With `url` (the
+   * page the tab shows, 091 FR-701): null too when the record is another
+   * application's, so one company's questions never list under another's.
+   */
+  async function forTab(tabId, url = "") {
     if (tabId == null) return null;
     const ptr = await read(reviewTabKey(tabId));
     if (!ptr?.key) return null;
     const rec = await read(reviewKey(ptr.key));
     if (!rec || now() - (rec.updated_at || 0) > IDLE_MS) return null;
+    if (url && anotherApplication(rec, url)) return null;
     return rec;
   }
 
@@ -222,7 +262,11 @@ export function createReviewLog({ storage, now = () => Date.now() }) {
     let rec = await read(reviewKey(key));
     // A new job (or a new host with no job) on this tab: the old record goes.
     if (ptr?.key && ptr.key !== key) await storage.remove(reviewKey(ptr.key)).catch(() => {});
-    if (!rec || at - (rec.updated_at || 0) > IDLE_MS || (ptr?.key && ptr.key !== key)) rec = fresh(key, at);
+    // 091 FR-701: the same saved job picked on another posting (Chime after
+    // Anthropic) is another application too: its review starts empty.
+    if (!rec || at - (rec.updated_at || 0) > IDLE_MS || (ptr?.key && ptr.key !== key) || anotherApplication(rec, url)) rec = fresh(key, at, url);
+    if (!rec.site) rec.site = siteOf(url);
+    if (!rec.posting) rec.posting = postingOf(url);
     rec = mergePage(rec, { url, title, step, frame, boxes, hiddenFrames, aiSeen }, at);
     await storage.set({ [reviewKey(key)]: rec, [reviewTabKey(tabId)]: { key, at } });
     return rec;
