@@ -22,8 +22,8 @@
 //
 // PURE but for what is handed in: unit-tested in test/ssn-092.spec.js and
 // test/ssn-093.spec.js.
-import { REMOVED, hasSsnShape, isSsnValue, isSsnValueOf, scrubDeep, scrubOut, scrubSsn } from "../autofill/classify/ssn.js";
-import { asksForSecret, namesASecret, neverKeep, secretAnswer } from "../autofill/classify/secrets.js";
+import { REMOVED, hasSsnShape, isSsnValue, scrubDeep, scrubOut, scrubSsn } from "../autofill/classify/ssn.js";
+import { fingerprintWords, namesASecret, neverKeep, neverKeepIn, secretAnswer } from "../autofill/classify/secrets.js";
 
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 const filled = (v) => v != null && v !== "";
@@ -41,13 +41,14 @@ const GIVEN = ["answer", "value", "a", "now", "shown_value", "val"];
  */
 function refusedEntry(v) {
   if (!isObj(v)) return false;
-  const fp = isObj(v.fingerprint) ? v.fingerprint : null;
-  const asked = [...ASKED.map((k) => v[k]), fp?.label, fp?.placeholder, v.question_key].filter((w) => typeof w === "string" && w);
+  const has = isObj(v.fingerprint);
+  // A taught box: EVERY word its fingerprint keeps is read, each by its own
+  // rule (the box's own words; its HTML names; its section).
+  const fp = fingerprintWords(v.fingerprint);
+  const asked = [...ASKED.map((k) => v[k]), ...fp.words, v.question_key].filter((w) => typeof w === "string" && w);
   const given = GIVEN.map((k) => v[k]).filter(filled);
-  if (!given.length || (!asked.length && !fp)) return false;
-  if (fp && namesASecret(fp.name, fp.id)) return true;
-  const kind = fp ? [fp.type, fp.autocomplete, fp.name, fp.id].filter(Boolean) : null;
-  return given.some((g) => (asked.some((w) => asksForSecret(w) || hasSsnShape(w)) ? true : isSsnValueOf(g, asked, kind)));
+  if (!given.length || (!asked.length && !has)) return false;
+  return given.some((g) => neverKeepIn(g, { words: asked, names: fp.names, around: fp.around, hints: fp.hints }));
 }
 
 /** A JSON value with every refused entry taken out of its lists (the same value when there is none). */
@@ -102,8 +103,9 @@ export function scrubBody(body) {
   return kept === parsed && out === parsed ? body : JSON.stringify(out);
 }
 
-// Worth parsing: three digits, or a mask's marks, somewhere in the body.
-const MAYBE_ONE = /\p{Nd}{3}|[xX*#•●]{3}/u;
+// Worth parsing: two digits, a mask's marks, or a taught box (whose words
+// alone can refuse it: a password box, a card's section) somewhere in the body.
+const MAYBE_ONE = /\p{Nd}{2}|[xX*#•●]{3}|"fingerprint"\s*:/u;
 
 /** A form's fields, each checked (a file is left as it is). The same form when nothing changed. */
 function scrubForm(form, Form) {
@@ -180,13 +182,40 @@ export function guardFetch(scope, apiBase) {
 // Sign-in state is never read as an answer.
 const NOT_ANSWERS = /token|session|auth|jwt|refresh/i;
 
-/** A plain remembered value that IS one (not longer text that mentions one). */
-function wholly(v, key) {
-  if (typeof v !== "string" && typeof v !== "number") return false;
-  const text = String(v).trim();
+// Names Job Catcher gives its own bookkeeping: an id, a count, a time, a
+// link. What sits under one is never an answer somebody typed.
+const OWN_KEY = /(?:^|[_:.-])(?:id|ids|uuid|url|uri|href|link|src|path|slug|host|count|total|size|bytes|ms|ts|time|timestamp|at|version|ref|hash|token|key|seq|index|load|port|pid|rev|etag)$|[a-z](?:Id|Ids|At|Count|Seq|Index|Time|Ts|Ms|Url|Key|Hash|Version)$/;
+
+/**
+ * A plain remembered value that IS one (not longer text that mentions one).
+ *
+ * By its SHAPE, whatever it is stored under: three-two-four with any marks,
+ * a masked one. The nine-plain-digits rule is for what somebody TYPED:
+ * - an answer beside its question (`asked`): judged by the question;
+ * - text under any other name: nine digits go, unless the name is one of
+ *   Job Catcher's own bookkeeping names (OWN_KEY: "external_id", "tabId")
+ *   or says a phone or a ZIP.
+ * A NUMBER is never one by itself: numbers are Job Catcher's own ids,
+ * counts and times. Chrome hands out tab ids up to about two billion, so
+ * on many browsers every tab id is nine digits long; one thrown away here
+ * lost Apply with Claude its tab (spec 093, second round). A number is
+ * judged only as the answer of an asked-and-answered pair.
+ * @param {*} v
+ * @param {string[]|null} asked  the entry's own question(s) when v is its answer (may be empty: an answer nobody labelled)
+ * @param {string} [key]  the name v is stored under (none: an item of a list)
+ */
+function wholly(v, asked = null, key = undefined) {
+  if (asked) {
+    if (typeof v === "number") return asked.length > 0 && neverKeep(v, asked);
+    return typeof v === "string" && neverKeep(v, asked);
+  }
+  if (typeof v !== "string") return false;
+  const text = v.trim();
   const clean = scrubSsn(text).trim();
-  const words = key === undefined ? ["phone"] : Array.isArray(key) ? key : [key];
-  return clean === REMOVED || (clean === text && isSsnValue(v, ...words));
+  if (clean === REMOVED) return true;
+  if (clean !== text) return false;
+  // "phone": the shape rules only, never the nine-digit one.
+  return isSsnValue(text, key === undefined || OWN_KEY.test(key) ? "phone" : key);
 }
 
 // Nine bare digits with no words beside them (a box the user typed in is
@@ -242,10 +271,13 @@ export function purgeValue(value, depth = 0, isAnswer = answerLike, named = true
   const out = {};
   // An entry that says what was asked: its answer is judged by that, not by
   // the name of the field it sits in ("answer").
-  const asked = ASKED.map((a) => value[a]).filter((w) => typeof w === "string" && w);
+  // (A review line, a focused box, a pick keep it as {field: {label}, value}.)
+  const box = isObj(value.field) ? [value.field.label, value.field.question] : [];
+  const asked = [...ASKED.map((a) => value[a]), ...box].filter((w) => typeof w === "string" && w);
   for (const [k, v] of Object.entries(value)) {
-    const words = asked.length && GIVEN.includes(k) ? asked : named ? k : undefined;
-    if (hasSsnShape(k) || isAnswer(v) || wholly(v, words)) {
+    // A key that names an ID outright ({ssn: ...}, {tax_id: ...}): its value goes.
+    const idKey = named && (typeof v === "string" || typeof v === "number") && namesASecret(k) && /\d{4}/.test(String(v));
+    if (hasSsnShape(k) || idKey || isAnswer(v) || wholly(v, GIVEN.includes(k) ? asked : null, named ? k : undefined)) {
       changed = true;
       continue;
     }
@@ -259,7 +291,7 @@ export function purgeValue(value, depth = 0, isAnswer = answerLike, named = true
 /** One stored key's value as it may be kept: {gone} when the whole key goes, {value, changed} otherwise. */
 function cleanStored(key, value) {
   if (NOT_ANSWERS.test(key)) return { value, changed: false };
-  if (wholly(value, key)) return { gone: true };
+  if (wholly(value, null, key)) return { gone: true };
   let got = purgeValue(value);
   if (TYPED_BOXES.test(key) && isObj(got.value?.edits)) {
     const edits = Object.fromEntries(Object.entries(got.value.edits).filter(([, v]) => !nineBare(v)));

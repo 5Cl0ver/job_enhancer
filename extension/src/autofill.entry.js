@@ -20,9 +20,9 @@ import { isPlaceholderOption } from "./autofill/classify/answers.js";
 import { LEGAL_QUESTION, PRIVATE, fieldGuard, profileKeyFor, profileValues } from "./autofill/classify/profileKeys.js";
 import { isHealthQuestion, isLegalQuestion } from "./autofill/classify/learnMeaning.js";
 import { hiddenFrameCount, reviewBoxes } from "./autofill/reviewSnap.js";
-import { secretField, secretValueIn, withoutSecrets } from "./autofill/classify/secrets.js";
+import { secretField, withoutSecrets } from "./autofill/classify/secrets.js";
 import { hidePrivate, privateBoxes, showPrivate } from "./autofill/privateShown.js";
-import { boxOf } from "./autofill/privateBox.js";
+import { privateEdit } from "./autofill/privateBox.js";
 import { fingerprintOf, matchTaught } from "./autofill/fingerprint.js";
 import { createPicker } from "./autofill/pick.js";
 import { frameReport } from "./autofill/report.js";
@@ -159,19 +159,6 @@ const CONTROL = 'input, textarea, select, [role="combobox"], [contenteditable="t
 // A list drawn by the page (a button that opens it, a box that says it is one).
 const DRAWN_LIST = 'button[aria-haspopup], [role="combobox"]:not(input)';
 const controlOf = (e) => (e.composedPath?.()[0] || e.target)?.closest?.(CONTROL) || null;
-
-// Spec 093: a password box, a box any of whose words (label, name, id,
-// group, placeholder) asks for a secret, or a box that holds a Social
-// Security number: nothing typed there is remembered, not even for this tab.
-function privateEdit(el, value) {
-  if (String(el.getAttribute?.("type") || "").toLowerCase() === "password") return true;
-  try {
-    const box = boxOf(el, questionFor);
-    return !!secretField(box) || secretValueIn(box, value);
-  } catch {
-    return true; // a box that cannot be read is never remembered
-  }
-}
 
 function rememberEdit(el) {
   try {

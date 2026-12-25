@@ -214,6 +214,12 @@ const ZIP4 = new RegExp(SSN_ZIP4);
 const LOOSE = new RegExp(SSN_LOOSE);
 const MONEY = new RegExp(SSN_MONEY);
 const bareNine = () => new RegExp(SSN_BARE_NINE, "g");
+// Exactly nine digits in a row with only marks around them, never a letter
+// (a short answer only): "ID:123456789", "123456789.00". "A123456789" is an
+// ID of some other kind, and "wren.123456789" is a handle.
+const gluedNine = () => /(?<![0-9A-Za-z._-])[0-9]{9}(?![0-9A-Za-z])/g;
+// A link or an e-mail address: its own digits are never read as a number.
+const LINKISH = /[/@]|www\.|\.[A-Za-z]{2,}(?![A-Za-z])/;
 // A letter typed for a digit inside a number ("l23-45-6789", "123-45-67O9").
 const LOOKALIKE = /(?<![0-9A-Za-z])(?:[0-9oOlI]{3}[-. ][0-9oOlI]{2}[-. ][0-9oOlI]{4}|[0-9oOlI]{9})(?![0-9A-Za-z])/g;
 const LOOK_TO = { o: "0", O: "0", l: "1", I: "1" };
@@ -308,29 +314,50 @@ const YES_NO = /^[^0-9A-Za-z]*(do|does|did|have|has|are|is|can|could|will|would|
 // programme, never the number (no word for a number anywhere in it).
 const benefits = () => /(?<![a-z])social security (?:benefits?|income|disability|administration|payments?|retirement)(?![a-z])/gi;
 const A_NUMBER = /numbers?(?![a-z])|(?<![a-z])(?:no|num|nbr|nr|digits?|ssn|itin|tin|tax|card|id)(?![a-z])|#|(?:last|final) (?:4|four)/i;
-// A box that clearly asks for something else: a phone, a ZIP or postal code,
-// pay, or an employee, requisition or order style number. The only boxes
-// where nine plain digits are an ordinary answer.
-const NINE_OK = new RegExp(
-  [
-    "phone",
-    "(?<![a-z])tel(?:ephone|efon|efono|\u00e9fono|\u00e9phone)?(?![a-z])",
-    "(?<![a-z])mobile?(?![a-z])|(?<![a-z])m[o\u00f3]vil(?![a-z])",
-    "(?<![a-z])cell(?:ular)?(?![a-z])|(?<![a-z])celular(?![a-z])",
-    "(?<![a-z])handy(?:nummer)?(?![a-z])",
-    "(?<![a-z])fax(?![a-z])",
-    "whats ?app",
-    // "Contact number", "Emergency contact no.": a phone by another name.
-    "(?<![a-z])contact ?(?:numbers?(?![a-z])|no(?![a-z])|num(?![a-z])|nbr(?![a-z])|#)",
-    "(?<![a-z])zip(?: ?code)?(?![a-z])",
-    "(?<![a-z])post(?:al)? ?(?:code|leitzahl)(?![a-z])|(?<![a-z])postal(?![a-z])|(?<![a-z])plz(?![a-z])|c[o\u00f3]digo postal|code postal",
-    "(?<![a-z])(?:salary|salario|salaire|sueldo|gehalt|wages?|compensation|income|earnings|bonus|budget|revenue|quota|pay|rate|amount)(?![a-z])",
-    "(?<![a-z])(?:employee|emp|employer|requisition|req|job|posting|position|vacancy|student|school|membership|member|order|reference|ref|application|" +
-      "badge|staff|personnel|vendor|supplier|customer|client|ticket|confirmation|tracking|npi|linked ?in|git ?hub|invoice|transaction|" +
-      "payroll|clock|purchase|part|serial|model|sku|extension)(?![a-z])",
-  ].join("|"),
-  "i",
-);
+// ── When nine plain digits may stay (spec 093, second round) ────────────
+// Only the box's OWN label or question can say "this is something else",
+// and only in one of these ways:
+// - it names a phone, or a ZIP or postal code (PHONE, ZIP; read by the
+//   word's stem, so "Telefonnummer", "Telemóvel" and "Numéro de portable"
+//   are phones too);
+// - it names pay, and asks for no "number" (PAY);
+// - an ordinary word stands RIGHT BEFORE "ID", "number", "no", "#" or
+//   "code" in one line of at most twelve words ("Employee ID", "Order
+//   number"). The word by itself, in a sentence or between brackets, says
+//   nothing ("Number (for payroll)", "Number required for this job").
+// Never when the same words hold "social", "background check", "federal" or
+// "tax" (NEVER_BESIDE), and never when they name an ID.
+//
+// A section, a legend, a group, an HTML name, an id or a test id can never
+// say it: those only ever add a reason to refuse. The one thing a name, an
+// id or an autocomplete hint may say is a whole phone or ZIP token
+// (NAME_OK). type="tel" proves nothing: many sites use it for any number
+// box, a Social Security number's included. The same lists, word for word,
+// in the app's ssn_guard.py.
+const PHONE =
+  "phone|(?<![a-z])t[eé]l(?![a-z])|(?<![a-z])tel[eé]fo+n[a-z]*" +
+  "|(?<![a-z])telem[oó]vel|(?<![a-z])tlf(?![a-z])" +
+  "|(?<![a-z])mobil(?!it)[a-z]*|(?<![a-z])mob(?![a-z])|(?<![a-z])m[oó]vil(?![a-z])" +
+  "|(?<![a-z])cell(?:ular|ulare|phone)?(?![a-z])|(?<![a-z])celular(?![a-z])" +
+  "|(?<![a-z])handy(?:nummer)?(?![a-z])|(?<![a-z])rufnummer|(?<![a-z])portable(?![a-z])" +
+  "|(?<![a-z])puhelin[a-z]*|(?<![a-z])gsm(?![a-z])|(?<![a-z])fax(?![a-z])|whats ?app" +
+  // "Contact number", "Emergency contact no.": a phone by another name.
+  "|(?<![a-z])contact ?(?:numbers?(?![a-z])|no(?![a-z])|num(?![a-z])|nbr(?![a-z])|#)";
+const ZIP_WORDS = "(?<![a-z])zip(?: ?code)?(?![a-z])|(?<![a-z])post(?:al)? ?(?:code|leitzahl)(?![a-z])|(?<![a-z])postal(?![a-z])|(?<![a-z])plz(?![a-z])|c[oó]digo postal|code postal";
+const PAY = "(?<![a-z])(?:salary|salario|salaire|sueldo|gehalt|wages?|compensation|income|earnings|bonus|budget|revenue|quota|pay|rate|amount)(?![a-z])";
+const ORDINARY =
+  "(?:employee|emp|employer|requisition|req|job|posting|position|vacancy|student|school|membership|member|order|reference|ref|application|" +
+  "badge|staff|personnel|vendor|supplier|customer|client|ticket|confirmation|tracking|npi|linked ?in|git ?hub|invoice|transaction|" +
+  "payroll|clock|purchase|part|serial|model|sku|extension)";
+const PHONE_ZIP_RE = new RegExp(`${PHONE}|${ZIP_WORDS}`, "i");
+const PAY_RE = new RegExp(PAY, "i");
+const ORDINARY_RE = new RegExp(`(?<![a-z])${ORDINARY}s?(?:['’]s)?(?:[ ]+(?:${ID_WORD}(?![a-z])|numbers?(?![a-z])|num(?![a-z])|nbr(?![a-z])|no(?![a-z])|nr(?![a-z])|code(?![a-z]))|[ ]*#)`, "i");
+const ASKS_A_NUMBER = new RegExp(`${NUMBER_WORD}|(?<![a-z])digits?(?![a-z])`, "i");
+const NEVER_BESIDE = /(?<![a-z])(?:social|ssn|background ?checks?|federal|tax(?:es|payer)?)(?![a-z])/i;
+const ORDINARY_WORDS = 12;
+// From a box's HTML name, id, test id or autocomplete hint: only these whole
+// words say the box is a phone or a ZIP box.
+const NAME_OK = new Set(["phone", "telephone", "tel", "mobile", "cell", "cellphone", "fax", "zip", "zipcode", "postal", "postcode", "postalcode", "phonenumber"]);
 
 const plain = (v) => (v == null ? "" : String(v));
 const digitsOf = (t) => t.replace(/[^0-9]/g, "");
@@ -639,18 +666,40 @@ export function idBoxWords(...words) {
   return false;
 }
 
+/** One line of a box's own words (already read by label()): does it clearly ask for a phone, a ZIP, pay, or an employee or order style number? */
+function saysOther(t) {
+  if (PHONE_ZIP_RE.test(t)) return true;
+  if (PAY_RE.test(t) && !ASKS_A_NUMBER.test(t)) return true;
+  return t.split(" ").length <= ORDINARY_WORDS && ORDINARY_RE.test(t);
+}
+
 /**
- * Do the box's words clearly ask for something else that can be nine digits
- * long: a phone, a ZIP or postal code, pay, an employee, requisition or
- * order style number? Never when they also name an ID.
+ * Do the box's OWN words clearly ask for something else that can be nine
+ * digits long: a phone, a ZIP or postal code, pay, an employee, requisition
+ * or order style number? Never when they also name an ID, and never beside
+ * "social", "background check", "federal" or "tax".
  */
 export function nineOkWords(...words) {
   let ok = false;
   for (const w of flat(words)) {
     const t = label(w);
-    if (t && NINE_OK.test(t)) ok = true;
+    if (!t) continue;
+    if (NEVER_BESIDE.test(t)) return false;
+    if (saysOther(t)) ok = true;
   }
   return ok && !idBoxWords(...words);
+}
+
+/**
+ * Does a box's HTML name, id, test id or autocomplete hint say, as a whole
+ * word, that it is a phone or a ZIP box ("phone", "home_tel", "postal-code",
+ * "tel-national")? Nothing else in a name says anything.
+ */
+export function namesOk(...names) {
+  for (const w of flat(names)) {
+    if (typeof w === "string" && label(w).toLowerCase().split(" ").some((tok) => NAME_OK.has(tok))) return true;
+  }
+  return false;
 }
 
 /** A number as its digits (123456789.0 reads as 123456789). */
@@ -726,6 +775,10 @@ function wholeIsOne(text, ok, isNamed) {
   // or with nine digits standing by themselves ("my number is 123456789").
   if (SHAPE_BARE.test(t)) return true;
   for (const m of t.matchAll(bareNine())) if (validSsnDigits(m[0]) && !keptByContext(t, m.index)) return true;
+  // ...or with nine digits glued to a mark ("ID:123456789", "#123456789",
+  // "123456789.00"). Never inside a link or an address.
+  if (LINKISH.test(t)) return false;
+  for (const m of t.matchAll(gluedNine())) if (validSsnDigits(m[0]) && !keptByContext(t, m.index)) return true;
   return false;
 }
 
@@ -743,13 +796,29 @@ const isObj = (v) => {
 };
 const isLeaf = (v) => typeof v === "string" || typeof v === "number" || typeof v === "bigint";
 
-/** What an entry says was asked (a taught box keeps it in its fingerprint). */
-function labelsOf(entry, keys) {
-  const out = keys.filter((k) => typeof entry[k] === "string").map((k) => entry[k]);
-  const fp = entry.fingerprint;
-  if (isObj(fp)) for (const k of ["label", "name", "id", "placeholder"]) if (typeof fp[k] === "string") out.push(fp[k]);
-  return out;
+// A taught box's fingerprint (fingerprint.js): its own words, what its HTML
+// calls it, its autocomplete hint and the section it sits in. A hint is
+// only ever a reason to refuse ("cc-number", "one-time-code"): in a
+// fingerprint it is one more thing the sender says, so "tel" there never
+// lets nine digits through.
+export const FP_OWN = ["label", "placeholder", "aria"];
+export const FP_NAMES = ["name", "id", "testid"];
+export const FP_HINTS = ["autocomplete"];
+export const FP_AROUND = ["section"];
+
+/** The filled-in fields of an entry's fingerprint, by name. */
+export function fpOf(entry, keys) {
+  const fp = entry?.fingerprint;
+  return isObj(fp) ? keys.filter((k) => typeof fp[k] === "string" && fp[k]).map((k) => fp[k]) : [];
 }
+
+/** What an entry says was asked, in the box's own words (a taught box keeps them in its fingerprint). */
+function labelsOf(entry, keys) {
+  return [...keys.filter((k) => typeof entry[k] === "string").map((k) => entry[k]), ...fpOf(entry, FP_OWN)];
+}
+
+/** Do an entry's words, its box's HTML names or its section name an ID? */
+const entryNamed = (entry, labels) => idBoxWords(...labels) || idBoxWords(fpOf(entry, FP_AROUND)) || idNameWords(fpOf(entry, [...FP_NAMES, ...FP_HINTS]));
 
 // A field NAME that says its value is an ID. Short on purpose: a name like
 // "other_id" or "unique_id" is a row's own id, never a person's.
@@ -772,7 +841,7 @@ const has4 = (v) => {
 function keyNamesOne(value, depth = 0) {
   if (depth > 6) return false;
   if (isObj(value)) {
-    const isNamed = idBoxWords(...labelsOf(value, LABEL_KEYS));
+    const isNamed = entryNamed(value, labelsOf(value, LABEL_KEYS));
     for (const [k, v] of Object.entries(value)) {
       if (isLeaf(v)) {
         if (has4(v) && (keyIsId(k) || (isNamed && VALUE_KEYS.includes(k)))) return true;
@@ -791,10 +860,11 @@ function keyNamesOne(value, depth = 0) {
 /**
  * Is this answer a Social Security number?
  * @param {*} value  the answer (text, a number, a list)
- * @param {Array} words  what the box said (its label, its question, its key, its name and id). With none at all, nine plain digits ARE one.
- * @param {*} [kind]  words that can only say what else the box is (type "tel", a profile field's key): never read as an ID box's words
+ * @param {Array} words  what the box ITSELF said (its label, its question, its key). With none at all, nine plain digits ARE one.
+ * @param {*} [kind]  Job Catcher's OWN name for what the box is (a profile field's key; "tel" from an autocomplete hint): read by the same rule as a label, never as an ID box's words
+ * @param {{names?: *, around?: *}} [more]  names: the box's HTML name, id, test id and autocomplete hint (they can name an ID, and can say "phone" or "zip" as a whole word, nothing else); around: its section, legend or group (they can name an ID, and never let anything through)
  */
-export function isSsnValueOf(value, words = [], kind = null) {
+export function isSsnValueOf(value, words = [], kind = null, more = null) {
   if (value == null || value === "" || typeof value === "boolean") return false;
   const texts = [...strings(value)];
   if (texts.some(hasSsnShape)) return true;
@@ -804,8 +874,11 @@ export function isSsnValueOf(value, words = [], kind = null) {
     if ([asStored(value), pieces.join(""), pieces.join("-")].some(hasSsnShape)) return true;
     if (keyNamesOne(value)) return true;
   }
-  const isNamed = idBoxWords(...words);
-  const ok = !isNamed && (nineOkWords(...words) || (kind != null && [...flat([kind])].some((w) => NINE_OK.test(label(w)))));
+  const names = more?.names ?? null;
+  const around = more?.around ?? null;
+  const isNamed = idBoxWords(...words) || (around != null && idBoxWords(around)) || (names != null && idNameWords(names));
+  let ok = !isNamed && (nineOkWords(...words) || (kind != null && [...flat([kind])].some((w) => saysOther(label(w)))) || (names != null && namesOk(names)));
+  if (ok && [...flat(words)].some((w) => NEVER_BESIDE.test(label(w)))) ok = false;
   // A list of numbers, as the database reads it ("[1, 2, 3, ...]").
   if (typeof value === "object") texts.push(spacedJson(value));
   return texts.some((t) => wholeIsOne(t, ok, isNamed));
@@ -875,9 +948,11 @@ export function scrubDeep(value, mark = REMOVED, depth = 0, out = false) {
   }
   if (!isObj(value)) return value; // a Blob, a Date: left as it is
   const labels = labelsOf(value, LABEL_KEYS);
-  const isNamed = idBoxWords(...labels);
+  const isNamed = entryNamed(value, labels);
   const pair = labelsOf(value, PAIR_LABELS);
-  const saidOk = labels.length > 0 && nineOkWords(...labels);
+  const fp = { names: fpOf(value, FP_NAMES), around: fpOf(value, FP_AROUND) };
+  // Its own words say a phone or an order number, or its box's HTML name says a phone or a ZIP.
+  const saidOk = (labels.length > 0 && nineOkWords(...labels)) || (!isNamed && fp.names.length > 0 && namesOk(fp.names));
   let changed = false;
   const res = {};
   for (const [k, v] of Object.entries(value)) {
@@ -885,7 +960,7 @@ export function scrubDeep(value, mark = REMOVED, depth = 0, out = false) {
     let c;
     if (isLeaf(v)) {
       if (has4(v) && (keyIsId(k) || (isNamed && VALUE_KEYS.includes(k)))) c = mark;
-      else if (pair.length && PAIR_VALUES.includes(k) && isSsnValueOf(v, pair)) c = mark;
+      else if (pair.length && PAIR_VALUES.includes(k) && isSsnValueOf(v, pair, null, { names: fp.names.length ? fp.names : null, around: fp.around.length ? fp.around : null })) c = mark;
       else if (typeof v === "string") c = saidOk || PLAIN_KEY.test(k) || nineOkWords(k) ? scrubSsn(v, mark) : text(v, mark);
       else c = v;
     } else c = scrubDeep(v, mark, depth + 1, out);
@@ -901,7 +976,8 @@ export const holdsSsn = (value) => scrubDeep(value) !== value;
 // ── HTML (a saved page) ─────────────────────────────────────────────────
 const tagRe = () => /<[^>]{0,2000}>/g;
 const INPUT_VALUE = /(<(?:input|textarea)\b[^>]{0,2000}?\svalue\s*=\s*)("[^"]*"|'[^']*'|[^\s>]+)/gi;
-const tagNames = () => /\s(?:name|id)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi;
+// What a box's HTML calls it. Never its type: type="tel" proves nothing.
+const tagNames = () => /\s(?:name|id|autocomplete|data-testid|data-automation-id)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi;
 const undo = (text) => {
   const list = items(text, true);
   return list ? list.map((i) => i[0]).join("") : text;
@@ -925,7 +1001,7 @@ export function scrubHtml(page, mark = REMOVED) {
     const end = whole.indexOf(">", at + all.length);
     const tag = whole.slice(at, end !== -1 ? end : at + all.length);
     const names = [...tag.matchAll(tagNames())].map((m) => m[1].replace(/^["']|["']$/g, ""));
-    return idNameWords(names) || isSsnValueOf(inner, [], names.length ? names : null) ? `${head}"${mark}"` : all;
+    return idNameWords(names) || isSsnValueOf(inner, [], null, { names: names.length ? names : null }) ? `${head}"${mark}"` : all;
   });
   // The page as it reads: each tag is one blank, so places stay the same.
   const flatText = t.replace(tagRe(), (m) => " ".repeat(m.length));

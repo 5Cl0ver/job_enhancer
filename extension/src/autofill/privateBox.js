@@ -10,7 +10,7 @@
 // question.
 //
 // Fails CLOSED: an element that cannot be read is private.
-import { secretField } from "./classify/secrets.js";
+import { secretField, secretValueIn } from "./classify/secrets.js";
 import { hasSsnShape, idBoxWords, scrubOut } from "./classify/ssn.js";
 import { elementHints, groupTitle, helpText, questionFor, sectionHeading } from "./scan.js";
 
@@ -48,6 +48,22 @@ export function privateElement(el, questionOf) {
     return secretField(boxOf(el, questionOf));
   } catch {
     return "private";
+  }
+}
+
+/**
+ * Is what the user typed in this box never remembered, not even for this
+ * tab (spec 093)? A password box; a box any of whose words (label, name, id,
+ * group, placeholder) asks for a secret; a box that holds a Social Security
+ * number. A box that cannot be read is never remembered.
+ */
+export function privateEdit(el, value, questionOf = questionFor) {
+  if (String(el?.getAttribute?.("type") || "").toLowerCase() === "password") return true;
+  try {
+    const box = boxOf(el, questionOf);
+    return !!secretField(box) || secretValueIn(box, value);
+  } catch {
+    return true;
   }
 }
 

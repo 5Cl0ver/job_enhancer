@@ -7,20 +7,20 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DIGIT_ZEROS, REMOVED, hasSsnShape, holdsSsn, idBoxWords, idNameWords, isSsnValue, isSsnValueOf, scrubDeep, scrubHtml, scrubOut, scrubSsn } from "../src/autofill/classify/ssn.js";
-import { asksForSecret, namesASecret, neverKeep, secretField, secretKind } from "../src/autofill/classify/secrets.js";
+import { DIGIT_ZEROS, REMOVED, hasSsnShape, holdsSsn, idBoxWords, idNameWords, isSsnValue, isSsnValueOf, nineOkWords, scrubDeep, scrubHtml, scrubOut, scrubSsn } from "../src/autofill/classify/ssn.js";
+import { asksForSecret, namesASecret, neverKeep, neverKeepIn, secretAnswer, secretField, secretKind } from "../src/autofill/classify/secrets.js";
 import { Window } from "happy-dom";
 import { readdirSync } from "node:fs";
 import { profileValues } from "../src/autofill/classify/profileKeys.js";
 import { createSession } from "../src/autofill/session.js";
 import { collectFields, questionFor } from "../src/autofill/scan.js";
 import { privateBoxes } from "../src/autofill/privateShown.js";
-import { privateElement, privateText } from "../src/autofill/privateBox.js";
+import { privateEdit, privateElement, privateText } from "../src/autofill/privateBox.js";
 import { reviewBoxes } from "../src/autofill/reviewSnap.js";
-import { pageAnswers } from "../src/autofill/applyPage.js";
+import { BY_YOU, pageAnswers } from "../src/autofill/applyPage.js";
 import { stepBoxes } from "../src/autofill/stepSheet.js";
 import { scrub, snapshotHtml, stillHoldsSsn } from "../src/autofill/recording.js";
-import { MASKED, shownValue, typedRefusal } from "../src/autofill/shownValue.js";
+import { MASKED, PRIVATE_SAY, SSN_SAY, answerRefusal, shownValue, typedRefusal } from "../src/autofill/shownValue.js";
 import { stepReportBody } from "../src/background/stepReport.js";
 import { maskedValue } from "../src/background/reviewLog.js";
 import { guardFetch, guardStorage, purgeStorage, scrubBody } from "../src/background/ssnNet.js";
@@ -461,5 +461,170 @@ describe("no way out that nobody checks", () => {
     expect(typedRefusal("123-45-6789")).toMatch(/Social Security number/);
     expect(typedRefusal("123456789", "Applicant number")).toMatch(/never keeps or fills/);
     expect(typedRefusal("612345678", "Phone")).toBe("");
+  });
+});
+
+// ── Second round: only a box's OWN words can let nine digits be ────────────
+describe("only what is asked for lets nine digits be", () => {
+  it.each(["Employee ID", "Order number", "Requisition #", "What is your employee ID?", "Phone", "Telefonnummer", "ZIP", "Desired salary"])("%j may hold nine digits", (label) => {
+    expect(nineOkWords(label)).toBe(true);
+    expect(neverKeep(NINE, label)).toBe(false);
+  });
+  it.each([
+    "Number (for payroll)",
+    "Number required for this job",
+    "Background check: number for this job",
+    "Phone (or Social)",
+    "Enter the 9 digit number for this application",
+    "Employee tax number",
+    "Federal employee number",
+    "Number we need to pay you",
+    "Job",
+    "Application",
+  ])("%j: an ordinary word in passing says nothing", (label) => {
+    expect(nineOkWords(label)).toBe(false);
+    expect(neverKeep(NINE, label)).toBe(true);
+  });
+  it("a name, an id, a section or a type can only ever refuse", () => {
+    // A whole phone or ZIP word in a name is the one thing a name may say.
+    expect(isSsnValueOf(NINE, ["Number"], null, { names: ["home_phone"] })).toBe(false);
+    expect(isSsnValueOf(NINE, ["Number"], null, { names: ["postal-code"] })).toBe(false);
+    for (const name of ["job_application[answers_attributes][0][text_value]", "emp_field", "application-field", "customer_field", "form-part-b", "payroll_ref", "telemetry"]) {
+      expect(isSsnValueOf(NINE, ["Number"], null, { names: [name] }), name).toBe(true);
+      expect(neverKeepIn(NINE, { words: ["Number"], names: [name] }), name).toBe(true);
+    }
+    for (const section of ["Application questions", "Employee information", "Phone"]) expect(isSsnValueOf(NINE, ["Number"], null, { around: [section] }), section).toBe(true);
+    expect(neverKeepIn("6789", { words: ["Serial"], around: ["Social Security Number"] })).toBe(true);
+    expect(neverKeepIn("Wren", { words: ["First name"], around: ["Tax information (SSN)"] })).toBe(false);
+    expect(isSsnValueOf(NINE, ["Phone"], null, { names: ["ssn"] })).toBe(true);
+  });
+  it.each(CASES.taught_refused)("a taught box %j with %j is refused by every word it sends", (fingerprint, answer) => {
+    expect(secretAnswer({ fingerprint, answer })).toBe(true);
+    // The fetch net: the answer never leaves.
+    const out = scrubBody(JSON.stringify({ site: "x.example", fingerprint, answer }));
+    expect(JSON.parse(out).answer).not.toBe(answer);
+    const list = JSON.parse(scrubBody(JSON.stringify({ taught: [{ site: "x.example", fingerprint, answer }] })));
+    expect(list.taught).toEqual([]);
+  });
+  it.each(CASES.taught_saved)("an ordinary taught box %j with %j still saves", (fingerprint, answer) => {
+    expect(secretAnswer({ fingerprint, answer })).toBe(false);
+    const body = JSON.stringify({ site: "x.example", fingerprint, answer });
+    expect(scrubBody(body)).toBe(body);
+  });
+  it.each(CASES.pages_ok.map((c) => [c.name, c]))("%s: an ordinary box stays ordinary", async (_name, c) => {
+    const doc = pageOf(c);
+    const s = createSession({ doc, send: async () => ({ ok: true }), visible: () => true });
+    await s.fillKnown({ values: VALUES, answers: [], taught: [] });
+    typeIn(doc, c);
+    const fields = collectFields(doc);
+    const boxes = Object.keys(c.values).map((id) => doc.getElementById(id));
+    expect(fields.filter((f) => boxes.includes(f.el) && secretField(f))).toEqual([]);
+    expect(privateBoxes(fields, doc, questionFor).filter((el) => boxes.includes(el))).toEqual([]);
+    if (c.learned !== false) expect(holds(s.typedAnswers(), Object.values(c.values))).toEqual(Object.values(c.values));
+  });
+});
+
+describe("Job Catcher's own storage: its ids are never read as answers", () => {
+  const areaOf = (store = {}) => ({
+    store,
+    get: async () => structuredClone(store),
+    set: async (items) => void Object.assign(store, structuredClone(items)),
+    remove: async (keys) => [].concat(keys).forEach((k) => delete store[k]),
+  });
+  // Chrome starts its tab ids at a random number up to about two billion:
+  // on many browsers every tab id is nine digits long.
+  const OWN = {
+    "je_app_tab:run1": { tabId: 795083279, url: "https://jobs.example/acme/1/apply", job: "job-1", app: { id: "a1" }, lastId: "a1", linked: true },
+    je_fill_queue: [{ id: "rec-1", tabId: 795083279, windowId: 795083270, seq: 0 }],
+    je_job: { id: "a1", external_id: "123456789", listing: 987654321, count: 123456789 },
+    je_last_tab: 795083279,
+  };
+  it("a write keeps a nine-digit tab id, window id, count and the app's own id", async () => {
+    const area = areaOf();
+    guardStorage(area);
+    await area.set(structuredClone(OWN));
+    expect(area.store).toEqual(OWN);
+  });
+  it("the start-up check keeps them too", async () => {
+    const area = areaOf(structuredClone(OWN));
+    expect(await purgeStorage(area)).toBe(0);
+    expect(area.store).toEqual(OWN);
+  });
+  it("an answer is still dropped, labelled or not", async () => {
+    const area = areaOf();
+    guardStorage(area);
+    await area.set({
+      je_answers: [{ question_text: "Number", answer: "123456789" }, { question_text: "Number", answer: 123456789 }, { question_text: "City", answer: "Bend" }],
+      je_focus: { field: { label: "Number" }, value: "123456789", tabId: 795083279 },
+      je_pick: { value: "123456789" },
+      je_misc: { lastTyped: "123456789" },
+      je_typed: "123456789",
+      je_id: { ssn: 123456789, tax_id: "6789" },
+    });
+    expect(area.store.je_answers).toEqual([{ question_text: "City", answer: "Bend" }]);
+    expect(area.store.je_focus).toEqual({ field: { label: "Number" }, tabId: 795083279 });
+    expect(area.store.je_pick).toEqual({});
+    expect(area.store.je_misc).toEqual({});
+    expect(area.store.je_typed).toBeUndefined();
+    expect(area.store.je_id).toEqual({});
+  });
+});
+
+// ── Claims that had no test of their own (second round) ────────────────────
+describe("three claims, each with its proof", () => {
+  it("Apply's live view says a typed birth date or private number is there, and never reads it out", () => {
+    const doc = pageOf({ html: `<label for="a">Date of birth</label><input id="a"><label for="b">City</label><input id="b"><label for="c">Birthday</label><input id="c" autocomplete="bday">` });
+    doc.getElementById("a").value = "01/02/1990";
+    doc.getElementById("b").value = "Bend";
+    doc.getElementById("c").value = "1990-01-02";
+    const fields = collectFields(doc);
+    const live = pageAnswers(fields, (f) => String(f.el?.value ?? ""));
+    const said = Object.fromEntries(live.map((r) => [r.q, r.a]));
+    expect(BY_YOU).toBe("(filled in by you)");
+    expect(said["Date of birth"]).toBe(BY_YOU);
+    expect(said["Birthday"]).toBe(BY_YOU);
+    expect(said["City"]).toBe("Bend");
+    expect(JSON.stringify(live)).not.toContain("1990");
+    // What Job Catcher itself put there is its own answer: read out as before.
+    const byUs = new Set(fields.filter((f) => f.el.id === "b").map((f) => f.id));
+    expect(pageAnswers(fields, (f) => String(f.el?.value ?? ""), byUs).find((r) => r.q === "City")).toEqual({ q: "City", a: "Bend", by: "job_catcher" });
+  });
+
+  it("the typed-box memory never keeps a password box, a private box or nine digits", () => {
+    const doc = pageOf({
+      html: `<label for="a">Favourite word</label><input id="a" type="password"><label for="b">Passport number</label><input id="b"><label for="c">Number</label><input id="c"><label for="d">City</label><input id="d"><label for="e">Phone</label><input id="e">`,
+    });
+    const el = (id) => doc.getElementById(id);
+    expect(privateEdit(el("a"), "anything", questionFor)).toBe(true); // a password box, whatever it is called
+    expect(privateEdit(el("b"), "X1234567", questionFor)).toBe(true);
+    expect(privateEdit(el("c"), NINE, questionFor)).toBe(true);
+    expect(privateEdit(el("c"), "42", questionFor)).toBe(false);
+    expect(privateEdit(el("d"), "Bend", questionFor)).toBe(false);
+    expect(privateEdit(el("e"), "612345678", questionFor)).toBe(false);
+    // A box that cannot be read is never remembered.
+    expect(privateEdit({ getAttribute: () => "text", get tagName() { throw new Error("gone"); } }, "x", questionFor)).toBe(true);
+  });
+
+  it("Save for next time and an edit of a saved answer refuse a secret, each in its own plain words", () => {
+    expect(answerRefusal({ question_key: "number", question_text: "Number", answer: NINE })).toBe(SSN_SAY);
+    expect(answerRefusal({ question_key: "favourite", question_text: "Favourite number", answer: "123-45-6789" })).toBe(SSN_SAY);
+    expect(answerRefusal({ question_key: "password", question_text: "Password", answer: "hunter2-fake" })).toBe(PRIVATE_SAY);
+    expect(answerRefusal({ question_key: "x.example|passport number", question_text: "", answer: "X1234567" })).toBe(PRIVATE_SAY);
+    expect(answerRefusal({ question_key: "city", question_text: "City", answer: "Bend" })).toBe("");
+    expect(answerRefusal({ question_key: "phone", question_text: "Phone", answer: "612345678" })).toBe("");
+    expect(PRIVATE_SAY).not.toMatch(/Social Security/);
+    // The same two lines for what is typed in the panel.
+    expect(typedRefusal(NINE, "Number")).toBe(SSN_SAY);
+    expect(typedRefusal("hunter2-fake", "Password")).toBe(PRIVATE_SAY);
+    expect(typedRefusal("Bend", "City")).toBe("");
+    // The background uses exactly this check on both paths.
+    const bg = readFileSync(join(HERE, "..", "src", "background.entry.js"), "utf8");
+    expect(bg.match(/answerRefusal\(/g)?.length).toBe(2);
+  });
+
+  it("with no question at all the panel draws nine digits as dots", () => {
+    expect(shownValue(NINE)).toBe(MASKED);
+    expect(shownValue("5035550199")).toBe("5035550199");
+    expect(shownValue("612345678", "Phone")).toBe("612345678");
   });
 });

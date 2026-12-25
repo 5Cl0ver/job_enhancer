@@ -54,6 +54,7 @@ import { keptOptions } from "./autofill/classify/optionMatch.js";
 import { refusedStatus, saveInChunks } from "./background/answerSaves.js";
 import { PROFILE_PREFIX, QUEUE_ALARM, createAnswerQueue, keepTimer, mergeQueued, ownerFrom, ownerlessCount, ownerlessList, signedOutCopy } from "./background/answerQueue.js";
 import { secretAnswer, secretValue, withoutSecrets } from "./autofill/classify/secrets.js";
+import { PRIVATE_SAY, answerRefusal } from "./autofill/shownValue.js";
 import { applicantHost, applyFrameHost, pageId, postingKey, siteKey } from "./autofill/hosts.js";
 import { addressNamesJob, answerLasts, bestJobMatch, carriedJob, confirmKeys, confirmedJob, memoLasts } from "../panel/src/lib/context.ts";
 import { onJobBoard, pageOf, postingLevelId, sameApplication as samePosting } from "./tabJob.js";
@@ -2135,17 +2136,17 @@ async function setJobResume(jobId, resumeId, usual = false) {
  * learn key, and in the local copy at once so the next fill uses it.
  * Returns the answer it replaced, for Undo.
  */
-const SECRET_SAY = "That looks like a Social Security number. Job Catcher never keeps or fills one.";
 
 async function learnAnswer(learn, answer) {
   const { je_autofill: held } = await chrome.storage.local.get("je_autofill");
   const previous = (held?.answers || []).find((a) => a.question_key === learn.key)?.answer ?? null;
   const item = { question_key: learn.key, question_text: String(learn.question_text || learn.key).slice(0, 500), answer: String(answer).slice(0, 2000) };
   // Refused as a secret (spec 093): nothing is kept on this browser either.
-  if (secretAnswer(item)) return { ok: false, error: SECRET_SAY };
+  const refused = answerRefusal(item);
+  if (refused) return { ok: false, error: refused };
   const out = await saveCustomAnswers([item]);
   if (out.error) return { ok: false, error: out.error };
-  if (out.secrets) return { ok: false, error: SECRET_SAY };
+  if (out.secrets) return { ok: false, error: PRIVATE_SAY };
   if (held) {
     held.answers = [...(held.answers || []).filter((a) => a.question_key !== item.question_key), item];
     await chrome.storage.local.set({ je_autofill: held });
@@ -3553,7 +3554,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       } else if (msg.type === "editSavedAnswer") {
         const edited = { question_key: msg.question_key, question_text: msg.question_text, answer: String(msg.answer || "").slice(0, 4000) };
         // Refused as a secret (spec 093): never put in the tab's saved list either.
-        const out = secretAnswer(edited) ? { error: SECRET_SAY } : await keepCustomAnswers([edited]);
+        const refused = answerRefusal(edited);
+        const out = refused ? { error: refused } : await keepCustomAnswers([edited]);
         if (!out.error) {
           autofill.refresh();
           await updateSaved(msg.tabId, (list) => list.map((x) => (x.question_key === msg.question_key ? { ...x, answer: msg.answer } : x)));

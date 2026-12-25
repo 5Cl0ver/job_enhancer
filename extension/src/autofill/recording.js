@@ -147,7 +147,7 @@ export function snapshotHtml(doc, { boxOf = () => null, questionOf = () => null,
       // what it is ("applicant[ssn]"), and nine digits in it are never
       // recorded unless they say a phone or a ZIP (spec 093).
       const names = [el.getAttribute?.("name"), el.getAttribute?.("id")];
-      return namesASecret(names) || isSsnValueOf(String(el.value ?? ""), [], names);
+      return namesASecret(names) || isSsnValueOf(String(el.value ?? ""), [], null, { names });
     }
     // Spec 093: every word the box has (its name, its group, its
     // placeholder's drawing, three boxes side by side), and what it holds.

@@ -7,7 +7,7 @@ import { keptOptions, noMatchNote, readsAsKind } from "./classify/optionMatch.js
 import { LEGAL_KEYS, LEGAL_QUESTION, PRIVATE, addressParts, fieldGuard, isPhoneExtension, otherPhoneBoxes, profileKeyFor } from "./classify/profileKeys.js";
 import { withKeptLocations } from "./classify/jobPlaces.js";
 import { savedValueFor } from "./savedFit.js";
-import { secretField, secretValueIn } from "./classify/secrets.js";
+import { neverKeep, secretField, secretValueIn } from "./classify/secrets.js";
 import { PACKET_MAX, aiAskable, askRow, realOptions } from "./classify/aiPacket.js";
 import { combine } from "./classify/combine.js";
 import { LAYER as ONCE_LAYER, cardOf, decideBox, onceVerdicts, originOf, rowFor as onceRow } from "./answerOnce.js";
@@ -551,6 +551,10 @@ export function keptAnswers(field, actual, site) {
   // digits in any box that does not clearly ask for a phone, a ZIP or pay
   // (spec 093: all of the box's words are read, not only its label).
   if (secretValueIn(field, actual)) return [];
+  // The app is told the question and nothing else about the box: what it
+  // would refuse by the question alone is never learned here either, so an
+  // answer never looks kept and then is not (spec 093, second round).
+  if (neverKeep(actual, field.question)) return [];
   if (!field.key || field.kind === "file" || (PRIVATE.test(field.question) && !kind)) return [];
   if (pointRefusal(field) && !STANDING_CHOICE.has(kind)) return [];
   if (weakQuestion(field) || isJunk(actual)) return [];
